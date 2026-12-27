@@ -20,8 +20,14 @@ internal static class AkashicNative
     [DllImport(DllName, EntryPoint = "wiki_pocket_tick", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int wiki_pocket_tick();
 
+    [DllImport(DllName, EntryPoint = "wiki_pocket_tick_async", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int wiki_pocket_tick_async();
+
     [DllImport(DllName, EntryPoint = "wiki_pocket_copy_rgba", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern nuint wiki_pocket_copy_rgba(byte[] dst_rgba, nuint dst_len);
+
+    [DllImport(DllName, EntryPoint = "wiki_pocket_copy_dirty_rgba", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int wiki_pocket_copy_dirty_rgba(byte[] dst_rgba, nuint dst_len, int force_full, out uint out_y0, out uint out_y1);
 
     [DllImport(DllName, EntryPoint = "wiki_pocket_mouse", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void wiki_pocket_mouse(float x, float y, int pressed);

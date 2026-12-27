@@ -259,12 +259,35 @@ public class AkashicOverlaySystem : ModSystem
 
         ForwardKeyboard(keyboard);
 
-        // Advance PocketJS 60Hz tick & upload 2x Retina 2160x1520 Texture2D ONLY when dirty
-        int dirty = AkashicNative.wiki_pocket_tick();
+        // Non-blocking async 60Hz tick & partial-rect GPU upload (0 bytes uploaded on idle frames,
+        // minimal dirty row band when typing/scrolling, zero main-thread blocking on worker frames!)
+        int dirty = AkashicNative.wiki_pocket_tick_async();
         if ((dirty != 0 || needsInitialUpload) && _rgbaBuffer != null)
         {
-            AkashicNative.wiki_pocket_copy_rgba(_rgbaBuffer, (nuint)_rgbaBuffer.Length);
-            _texture.SetData(_rgbaBuffer);
+            if (AkashicNative.wiki_pocket_copy_dirty_rgba(
+                    _rgbaBuffer,
+                    (nuint)_rgbaBuffer.Length,
+                    needsInitialUpload ? 1 : 0,
+                    out uint y0,
+                    out uint y1) != 0 && y1 > y0 && y1 <= (uint)_texH)
+            {
+                int stride = _texW * 4;
+                int startByte = (int)y0 * stride;
+                int byteCount = (int)(y1 - y0) * stride;
+                if (y0 == 0 && y1 == (uint)_texH)
+                {
+                    _texture.SetData(_rgbaBuffer);
+                }
+                else
+                {
+                    _texture.SetData(
+                        0,
+                        new Rectangle(0, (int)y0, _texW, (int)(y1 - y0)),
+                        _rgbaBuffer,
+                        startByte,
+                        byteCount);
+                }
+            }
         }
 
         // Play authentic Terraria vanilla sound effects
