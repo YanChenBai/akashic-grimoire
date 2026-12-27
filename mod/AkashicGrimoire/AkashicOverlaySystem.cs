@@ -119,7 +119,7 @@ public class AkashicOverlaySystem : ModSystem
 
     public override void PostUpdateInput()
     {
-        if (!AkashicBridge.IsOpen)
+        if (Main.dedServ || !AkashicBridge.IsOpen)
             return;
 
         // Completely lock Terraria's hotbar scroll wheel & hotbar number keys while grimoire is open
@@ -129,6 +129,8 @@ public class AkashicOverlaySystem : ModSystem
 
     public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
     {
+        if (Main.dedServ) return;
+
         int mouseTextIdx = layers.FindIndex(layer => layer.Name.Equals("Vanilla: Mouse Text"));
         int insertIdx = mouseTextIdx >= 0 ? mouseTextIdx : layers.Count;
 
@@ -240,21 +242,15 @@ public class AkashicOverlaySystem : ModSystem
             scrollDelta = 0;
         }
 
+        // Preserve capture outside the book, including the actual release coordinate.
+        float localX = (mx - destRect.X) * (float)LogicalW / destRect.Width;
+        float localY = (my - destRect.Y) * (float)LogicalH / destRect.Height;
+        AkashicNative.wiki_pocket_mouse(localX, localY, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
         if (destRect.Contains(mx, my))
         {
             Main.LocalPlayer.mouseInterface = true;
-            float localX = (mx - destRect.X) * (float)LogicalW / destRect.Width;
-            float localY = (my - destRect.Y) * (float)LogicalH / destRect.Height;
-            AkashicNative.wiki_pocket_mouse(localX, localY, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
-
             if (scrollDelta != 0)
-            {
                 AkashicNative.wiki_pocket_wheel(-scrollDelta * 0.45f);
-            }
-        }
-        else
-        {
-            AkashicNative.wiki_pocket_mouse(-1f, -1f, 0);
         }
 
         ForwardKeyboard(keyboard);
@@ -300,7 +296,7 @@ public class AkashicOverlaySystem : ModSystem
         // Handle user-triggered full-world fuzzy ore scan request on a background thread
         if (AkashicNative.wiki_pocket_take_scan_request() != 0)
         {
-            AkashicOreScanner.ScanWorldAsync();
+            AkashicOreNetSync.RequestRescan();
         }
 
         Main.spriteBatch.Draw(_texture, destRect, Color.White);

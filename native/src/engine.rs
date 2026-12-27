@@ -68,7 +68,7 @@ pub(crate) struct PendingInput {
     pub has_pointer: bool,
     pub scroll_y: f32,
     pub map_capture_rect: Option<[f32; 4]>,
-    pub map_scroll_y: f32,
+    map_events: Vec<[f32; 4]>,
     pub text_events: Vec<TextEvent>,
 }
 
@@ -202,20 +202,7 @@ impl InputSource for GameInputSource {
             });
         }
         if p.scroll_y.abs() > f32::EPSILON {
-            let over_map = p.has_pointer
-                && p.map_capture_rect.is_some_and(|[rx, ry, rw, rh]| {
-                    rw > 0.0
-                        && rh > 0.0
-                        && p.pointer_x >= rx
-                        && p.pointer_x <= rx + rw
-                        && p.pointer_y >= ry
-                        && p.pointer_y <= ry + rh
-                });
-            if over_map {
-                p.map_scroll_y += p.scroll_y;
-            } else {
-                frame.scroll[1] += p.scroll_y;
-            }
+            frame.scroll[1] += p.scroll_y;
             p.scroll_y = 0.0;
         }
         if !p.text_events.is_empty() {
@@ -590,48 +577,43 @@ impl Guest for AkashicGuest {
                 api.set("renderOreMapInfo", f)?;
             }
 
-            // pollMapGesture(hostNodeId) -> [localX, localY, width, height, pressed, wheelDelta]
-            // Pass hostNodeId <= 0 when leaving the divination tab to release map wheel capture.
+            // layout_of is parent-relative. Accumulate the image's ancestors in logical
+            // pixels (the raster scale only applies when painting the framebuffer).
             {
                 let b = Rc::clone(&bridge);
                 let ops_c = ops_for_sprite.clone();
-                let f = Function::new(ctx.clone(), move |host_node_id: i32| -> Vec<f32> {
-                    let inp_rc = Rc::clone(&b.borrow().input);
-                    if host_node_id <= 0 {
-                        let mut inp = inp_rc.borrow_mut();
+                let f = Function::new(ctx.clone(), move |image: i32| -> Vec<f32> {
+                    let input = Rc::clone(&b.borrow().input);
+                    let mut inp = input.borrow_mut();
+                    if image <= 0 {
                         inp.map_capture_rect = None;
-                        inp.map_scroll_y = 0.0;
-                        return vec![-1.0, -1.0, 0.0, 0.0, 0.0, 0.0];
+                        inp.map_events.clear();
+                        return Vec::new();
                     }
-                    let rect = ops_c
-                        .core_mut()
-                        .ok()
-                        .and_then(|core| core.ui.layout_of(host_node_id));
-                    let mut inp = inp_rc.borrow_mut();
-                    let Some((rx, ry, rw, rh)) = rect else {
-                        inp.map_capture_rect = None;
-                        inp.map_scroll_y = 0.0;
-                        return vec![-1.0, -1.0, 0.0, 0.0, 0.0, 0.0];
+                    let Ok(core) = ops_c.core_mut() else {
+                        return Vec::new();
                     };
-                    if rw <= 0.0 || rh <= 0.0 {
-                        inp.map_capture_rect = None;
-                        inp.map_scroll_y = 0.0;
-                        return vec![-1.0, -1.0, 0.0, 0.0, 0.0, 0.0];
+                    let Some((mut x, mut y, w, h)) = core.ui.layout_of(image) else {
+                        return Vec::new();
+                    };
+                    if w <= 0.0 || h <= 0.0 {
+                        return Vec::new();
                     }
-                    inp.map_capture_rect = Some([rx, ry, rw, rh]);
-                    let wheel = inp.map_scroll_y;
-                    inp.map_scroll_y = 0.0;
-                    if !inp.has_pointer {
-                        return vec![-1.0, -1.0, rw, rh, 0.0, wheel];
+                    let mut parent = core.ui.node_parent(image);
+                    while parent > 0 {
+                        let Some((dx, dy, _, _)) = core.ui.layout_of(parent) else {
+                            return Vec::new();
+                        };
+                        x += dx;
+                        y += dy;
+                        parent = core.ui.node_parent(parent);
                     }
-                    vec![
-                        inp.pointer_x - rx,
-                        inp.pointer_y - ry,
-                        rw,
-                        rh,
-                        if inp.pointer_pressed { 1.0 } else { 0.0 },
-                        wheel,
-                    ]
+                    inp.map_capture_rect = Some([x, y, w, h]);
+                    let mut events = Vec::with_capacity(inp.map_events.len() * 6);
+                    for [px, py, down, wheel] in inp.map_events.drain(..) {
+                        events.extend([px - x, py - y, w, h, down, wheel]);
+                    }
+                    events
                 })?;
                 api.set("pollMapGesture", f)?;
             }
@@ -914,6 +896,10 @@ impl PocketEngine {
 
     pub(crate) fn set_mouse(&mut self, x: f32, y: f32, pressed: bool) {
         let mut inp = self.input.borrow_mut();
+        // Async ticks can coalesce. Preserve both button edges and the position of each wheel.
+        if inp.map_capture_rect.is_some() && (pressed || inp.pointer_pressed) {
+            inp.map_events.push([x, y, f32::from(pressed), 0.0]);
+        }
         inp.has_pointer = true;
         inp.pointer_x = x;
         inp.pointer_y = y;
@@ -921,7 +907,16 @@ impl PocketEngine {
     }
 
     pub(crate) fn add_wheel(&mut self, delta_y: f32) {
-        self.input.borrow_mut().scroll_y += delta_y;
+        let mut inp = self.input.borrow_mut();
+        let (x, y, down) = (inp.pointer_x, inp.pointer_y, f32::from(inp.pointer_pressed));
+        if inp
+            .map_capture_rect
+            .is_some_and(|[left, top, w, h]| x >= left && x < left + w && y >= top && y < top + h)
+        {
+            inp.map_events.push([x, y, down, delta_y]);
+        } else {
+            inp.scroll_y += delta_y;
+        }
     }
 
     pub(crate) fn push_text_commit(&mut self, text: &str) {

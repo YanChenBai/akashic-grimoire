@@ -568,8 +568,8 @@ export default function App() {
     const half = 0.5 / z;
     batch(() => {
       setMapZoom(z);
-      setMapCx(Math.max(half, Math.min(1 - half, cx)));
-      setMapCy(Math.max(half, Math.min(1 - half, cy)));
+      setMapCx(Math.max(-half, Math.min(1 + half, cx)));
+      setMapCy(Math.max(-half, Math.min(1 + half, cy)));
     });
   };
   const resetMapView = () => setMapView(1, 0.5, 0.5);
@@ -3339,7 +3339,7 @@ export default function App() {
                           <HStack spacing={4} align="center">
                             <HStack
                               part="button"
-                              padding={[2, 7, 2, 7]}
+                              height={24} align="center" justify="center" padding={[0, 7, 0, 7]}
                               background="#f5e6c8"
                               pressedBackground="#e6cf9f"
                               onPress={() => {
@@ -3350,7 +3350,7 @@ export default function App() {
                               <Text role="caption" color="#3a2312" lines={1}>−</Text>
                             </HStack>
                             <HStack
-                              padding={[2, 6, 2, 6]}
+                              height={24} align="center" justify="center" padding={[0, 6, 0, 6]}
                               background="#fbf0de"
                               borderColor="#b59666"
                               borderWidth={1}
@@ -3361,7 +3361,7 @@ export default function App() {
                             </HStack>
                             <HStack
                               part="button"
-                              padding={[2, 7, 2, 7]}
+                              height={24} align="center" justify="center" padding={[0, 7, 0, 7]}
                               background="#f5e6c8"
                               pressedBackground="#e6cf9f"
                               onPress={() => {
@@ -3373,30 +3373,28 @@ export default function App() {
                             </HStack>
                             <HStack
                               part="button"
-                              padding={[2, 7, 2, 7]}
+                              height={24} align="center" justify="center" padding={[0, 7, 0, 7]}
                               background="#f5e6c8"
                               pressedBackground="#e6cf9f"
                               onPress={() => focusMapOn(oreSummary().playerX, oreSummary().playerY, 3.0)}
                             >
                               <Text role="caption" color="#3a2312" lines={1}>定位我</Text>
                             </HStack>
-                            <Show when={mapZoom() > 1.05}>
-                              <HStack
-                                part="button"
-                                padding={[2, 7, 2, 7]}
-                                background="#f5e6c8"
-                                pressedBackground="#e6cf9f"
-                                onPress={() => {
-                                  sfxClick();
-                                  resetMapView();
-                                }}
-                              >
-                                <Text role="caption" color="#8b2323" lines={1}>复位</Text>
-                              </HStack>
-                            </Show>
                             <HStack
                               part="button"
-                              padding={[2, 8, 2, 8]}
+                              height={24} align="center" justify="center" padding={[0, 7, 0, 7]}
+                              background="#f5e6c8"
+                              pressedBackground="#e6cf9f"
+                              onPress={() => {
+                                sfxClick();
+                                resetMapView();
+                              }}
+                            >
+                              <Text role="caption" color="#8b2323" lines={1}>复位</Text>
+                            </HStack>
+                            <HStack
+                              part="button"
+                              height={24} align="center" justify="center" padding={[0, 8, 0, 8]}
                               background="#f5e6c8"
                               pressedBackground="#e6cf9f"
                               onPress={() => navigateByName(ore().itemName)}

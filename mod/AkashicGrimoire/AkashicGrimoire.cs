@@ -18,8 +18,13 @@ public class AkashicGrimoire : Mod
     public static ModKeybind ToggleGrimoireKey { get; private set; } = null!;
     public static ModKeybind LookupHoveredKey { get; private set; } = null!;
 
+    public override void HandlePacket(BinaryReader reader, int whoAmI) =>
+        AkashicOreNetSync.Receive(reader, whoAmI);
+
     public override void Load()
     {
+        if (Main.dedServ) return;
+
         ToggleGrimoireKey = KeybindLoader.RegisterKeybind(this, "ToggleAkashicGrimoire", "F6");
         LookupHoveredKey = KeybindLoader.RegisterKeybind(this, "LookupHoveredItem", "K");
         AkashicBridge.RegisterResolver();
@@ -27,6 +32,8 @@ public class AkashicGrimoire : Mod
 
     public override void Unload()
     {
+        if (Main.dedServ) return;
+
         ToggleGrimoireKey = null!;
         LookupHoveredKey = null!;
         AkashicBridge.Shutdown();
@@ -145,6 +152,7 @@ public static class AkashicBridge
                 if (rc == 0)
                 {
                     _initialized = true;
+                    PushState("{\"type\":\"ore_scan_ready\"}");
                     return true;
                 }
 

@@ -18,6 +18,8 @@ public class AkashicAutoExportSystem : ModSystem
 {
     public override void PostSetupRecipes()
     {
+        if (Main.dedServ) return;
+
         try
         {
             string primaryPath = Path.Combine(AkashicBridge.GetWebRootDir(), "data", "catalog.json");

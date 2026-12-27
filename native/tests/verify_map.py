@@ -1,0 +1,90 @@
+"""Run from the repo root after building UI and DLL: uv run --with pillow python native/tests/verify_map.py"""
+import ctypes as c
+import os
+from pathlib import Path
+
+from PIL import Image, ImageChops
+
+out = Path("dist")
+out.mkdir(exist_ok=True)
+dll = c.CDLL(str(Path("native/target/release/wiki_pocket_native.dll").resolve()))
+web = Path.home() / "Documents/My Games/Terraria/tModLoader/AkashicGrimoireHost/web"
+root = os.environ.get("AKASHIC_WEB", str(web)).encode()
+pkb = str(Path("ui/dist/ui.pkb").resolve()).encode()
+
+
+def tick(count=5):
+    for _ in range(count):
+        dll.wiki_pocket_tick()
+
+
+def mouse(x, y, pressed=False):
+    dll.wiki_pocket_mouse(c.c_float(x), c.c_float(y), int(pressed))
+
+
+def frame(name):
+    buf = c.create_string_buffer(2160 * 1520 * 4)
+    dll.wiki_pocket_copy_rgba(buf, len(buf))
+    image = Image.frombytes("RGBA", (2160, 1520), buf.raw)
+    image.save(out / f"{name}.png")
+    return image
+
+
+def marker(image):
+    # Sample the red ring of the player crosshair in the right-hand map.
+    pixels = image.load()
+    points = [(x, y) for x in range(1400, 1800) for y in range(360, 600)
+              if pixels[x, y][:3] == (235, 58, 58)]
+    assert points, "Open a world with an ore scan before running this test"
+    return tuple((min(axis) + max(axis)) / 2 for axis in zip(*points))
+
+
+def verify():
+    assert (dll.wiki_pocket_width(), dll.wiki_pocket_height()) == (2160, 1520)
+    tick(15)
+    mouse(505, 32, True)
+    tick()
+    mouse(505, 32)
+    tick(12)
+    event = b'{"type":"player_pos","x":0.75,"y":0.375}'
+    dll.wiki_pocket_push_event(event, len(event))
+    tick(12)
+    atlas = frame("atlas")
+    for x in [1473, 1523, 1595, 1645, 1760, 1847]:
+        # Exclude the buttons' drop shadows.
+        rows = [y for y in range(205, 264) if max(atlas.getpixel((x, y))[:3]) < 200]
+        assert (min(rows), max(rows)) == (210, 257), (x, rows)
+
+    anchor = marker(atlas)
+    mouse(335 + 655 * 0.75, 135 + 328 * 0.375)
+    for n in [-5, 3, -2, 4, -7]:
+        for _ in range(abs(n)):
+            dll.wiki_pocket_wheel(c.c_float(-54 if n < 0 else 54))
+            dll.wiki_pocket_tick_async()
+        tick()
+        zoomed = frame("zoom")
+        assert marker(zoomed) == anchor
+        if n == -5:
+            assert ImageChops.difference(atlas, zoomed).convert("RGB").getbbox()
+
+    mouse(975, 450, True)
+    mouse(1100, 490, True)
+    mouse(925, 420, True)
+    mouse(925, 420)
+    tick()
+    dragged = frame("drag")
+    x, y = marker(dragged)
+    # 512x256 map texels round to the nearest pixel before 2x scaling.
+    assert abs(x - anchor[0] + 100) <= 2 and abs(y - anchor[1] + 60) <= 2
+    mouse(425, 155)
+    tick()
+    assert marker(frame("released")) == (x, y)
+    print(f"2160x1520, toolbar 6 x 48px, anchor {anchor}, drag {(x, y)}, release stable")
+
+
+if __name__ == "__main__":
+    assert dll.wiki_pocket_init(root, len(root), pkb, len(pkb)) == 0
+    try:
+        verify()
+    finally:
+        dll.wiki_pocket_shutdown()

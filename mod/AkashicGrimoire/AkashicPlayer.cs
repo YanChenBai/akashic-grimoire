@@ -33,9 +33,11 @@ public class AkashicPlayer : ModPlayer
 
     public override void OnEnterWorld()
     {
+        if (Main.dedServ) return;
+
         Main.NewText("[阿卡西魔典] 已就绪：按 F6 翻开/合上，悬停物品按 K 直查合成（也可输入 /akashic）", 255, 232, 160);
 
-        if (!Main.dedServ && !_checkedIconsThisSession)
+        if (!_checkedIconsThisSession)
         {
             _checkedIconsThisSession = true;
             try
@@ -62,13 +64,14 @@ public class AkashicPlayer : ModPlayer
 
         // Pre-warm PocketJS runtime, catalog binary cache, CJK fonts, and first frame in background
         AkashicBridge.PrewarmAsync();
-        // Run an initial silent background ore divination for the entered world (~35ms)
-        AkashicOreScanner.ScanWorldAsync(silent: true);
+        AkashicOreNetSync.EnterWorld();
         SyncGameState();
     }
 
     public override void ProcessTriggers(TriggersSet triggersSet)
     {
+        if (Main.dedServ) return;
+
         if (AkashicGrimoire.ToggleGrimoireKey.JustPressed)
         {
             AkashicBridge.Toggle();

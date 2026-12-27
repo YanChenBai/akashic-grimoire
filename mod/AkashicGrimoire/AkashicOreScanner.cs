@@ -6,27 +6,14 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
 using Terraria;
-using Terraria.Audio;
 using Terraria.ID;
 using Terraria.Map;
 using Terraria.ModLoader;
 
 namespace AkashicGrimoire;
 
-/// <summary>
-/// Scans the active Terraria world's tile map on a background thread and aggregates ALL Vanilla,
-/// Calamity, Thorium, and dynamically discovered modded ores into an intentionally coarse (72x28)
-/// fuzzy density grid.
-///
-/// In SinglePlayer, scans <see cref="Main.tile"/> directly on the client.
-/// In Host &amp; Play Multiplayer (keeping <c>side = NoSync</c>), the local server
-/// (<see cref="Main.dedServ"/>) scans the full world's ores into <c>server_ores.json</c> (ores only,
-/// zero terrain), while the client merges those full-world ores with its own explored-only
-/// <see cref="Main.Map"/> fog-of-war so unexplored areas stay dark yet still show all ore veins!
-/// </summary>
 public static class AkashicOreScanner
 {
     public const int GridW = 144;
@@ -34,577 +21,286 @@ public static class AkashicOreScanner
     public const int BiomeW = 256;
     public const int BiomeH = 112;
 
-    private static int _scanning;
-    private static int _serverScanning;
-
-    private sealed class OreSpec
+    internal sealed class OreSpec
     {
         public required string Id;
         public required string Name;
         public required string ItemName;
         public required string ModKey;
-        public required string ColorHex;
+        [JsonPropertyName("color")] public required string ColorHex;
         public required int Tier;
         public required int[] Grid;
         public bool IsPointTreasure;
         public List<int>? Points;
-        public HashSet<long>? PointKeys;
         public int TotalTiles;
     }
 
-    private sealed class ServerOreRecord
+    internal static readonly JsonSerializerOptions Json = new()
     {
-        public string Id { get; set; } = "";
-        public string Name { get; set; } = "";
-        public string ItemName { get; set; } = "";
-        public string ModKey { get; set; } = "";
-        public string Color { get; set; } = "#f5c84b";
-        public int Tier { get; set; }
-        public int TotalTiles { get; set; }
-        public int[] Grid { get; set; } = Array.Empty<int>();
-        public List<int>? Points { get; set; }
-    }
+        IncludeFields = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+    };
 
-    private sealed class ServerOrePayload
+    // Only these two collections cross the network. Terrain and player data are local.
+    internal sealed record Snapshot(OreSpec[] Ores, OreSpec[] Structures);
+    internal sealed record Change(int Ore, int Cell, int Count, List<int>? Points);
+
+    internal sealed class WorldIndex
     {
-        public int WorldId { get; set; }
-        public long UtcTicks { get; set; }
-        public string WorldName { get; set; } = "";
-        public int MaxTilesX { get; set; }
-        public int MaxTilesY { get; set; }
-        public int GridW { get; set; }
-        public int GridH { get; set; }
-        public float SurfaceY { get; set; }
-        public float RockY { get; set; }
-        public float HellY { get; set; }
-        public float SpawnX { get; set; }
-        public float SpawnY { get; set; }
-        public List<ServerOreRecord> Ores { get; set; } = new();
-        public List<ServerOreRecord> Structures { get; set; } = new();
-    }
+        private readonly int width = Main.maxTilesX;
+        private readonly int height = Main.maxTilesY;
+        private readonly OreSpec?[] tiles = BuildOreLookupTable();
+        private readonly OreSpec?[] gems;
+        private readonly OreSpec?[] structures;
+        private readonly OreSpec shimmer;
+        private readonly OreSpec[] landmarks;
+        private readonly OreSpec[] ores;
 
-    private static string GetDataDir() => Path.Combine(AkashicBridge.GetWebRootDir(), "data");
-    internal static string GetServerOrePath() => Path.Combine(GetDataDir(), "server_ores.json");
-    internal static string GetServerRequestFlagPath() => Path.Combine(GetDataDir(), "ore_scan_req.txt");
-
-    /// <summary>
-    /// Runs on the local Host &amp; Play dedicated server (<see cref="Main.dedServ"/>) where the
-    /// entire world's <see cref="Main.tile"/> is loaded in memory, exporting full-world ore grids
-    /// without revealing any unexplored terrain.
-    /// </summary>
-    public static void ScanServerWorldAsync()
-    {
-        if (!Main.dedServ || Main.maxTilesX <= 0 || Main.maxTilesY <= 0)
-            return;
-
-        if (Interlocked.CompareExchange(ref _serverScanning, 1, 0) != 0)
-            return;
-
-        int worldId = Main.worldID;
-        int maxX = Main.maxTilesX;
-        int maxY = Main.maxTilesY;
-        string worldName = string.IsNullOrWhiteSpace(Main.worldName) ? "当前世界" : Main.worldName;
-        float surfaceY = (float)(Main.worldSurface / maxY);
-        float rockY = (float)(Main.rockLayer / maxY);
-        float hellY = Math.Clamp((maxY - 200f) / maxY, rockY + 0.05f, 0.98f);
-        float spawnX = Math.Clamp((float)Main.spawnTileX / maxX, 0f, 1f);
-        float spawnY = Math.Clamp((float)Main.spawnTileY / maxY, 0f, 1f);
-        var tileTable = BuildOreLookupTable();
-        var exposedGemSpecs = BuildExposedGemLookup(tileTable);
-        var (structTileTable, shimmerSpec, allStructSpecs) = BuildStructureLookupTable();
-
-        Task.Run(() =>
+        internal WorldIndex()
         {
-            try
+            gems = BuildExposedGemLookup(tiles);
+            (structures, shimmer, var all) = BuildStructureLookupTable();
+            landmarks = all.ToArray();
+            ores = tiles.OfType<OreSpec>().Distinct().OrderBy(o => o.Tier).ToArray();
+        }
+
+        internal bool Tracks(int type) => type == TileID.ExposedGems ||
+            ((uint)type < tiles.Length && tiles[type] != null);
+
+        internal int Cell(int x, int y) => y * GridH / height * GridW + x * GridW / width;
+
+        private OreSpec? Lookup(Tile tile)
+        {
+            if (!tile.HasTile) return null;
+            int type = tile.TileType;
+            if (type != TileID.ExposedGems) return type < tiles.Length ? tiles[type] : null;
+            int style = tile.TileFrameX / 18;
+            return (uint)style < gems.Length ? gems[style] : null;
+        }
+
+        // Count a 2x2 object exactly once, in the cell owning its top-left tile.
+        private static bool IsOrigin(Tile tile) => tile.TileFrameX % 36 == 0 && tile.TileFrameY % 36 == 0;
+
+        private static void Add(OreSpec ore, int cell)
+        {
+            ore.Grid[cell]++;
+            ore.TotalTiles++;
+        }
+
+        internal Snapshot Scan(CancellationToken token)
+        {
+            for (int x = 0; x < width; x++)
             {
-                for (int x = 10; x < maxX - 10; x += 2)
+                token.ThrowIfCancellationRequested();
+                for (int y = 0; y < height; y++)
                 {
-                    int gx = Math.Clamp(x * GridW / maxX, 0, GridW - 1);
-                    for (int y = 10; y < maxY - 10; y += 2)
+                    Tile tile = Main.tile[x, y];
+                    if (tile.LiquidAmount > 80 && tile.LiquidType == LiquidID.Shimmer)
+                        Add(shimmer, Cell(x, y));
+                    if (!tile.HasTile) continue;
+                    if (tile.TileType < structures.Length && structures[tile.TileType] is { } landmark)
+                        Add(landmark, Cell(x, y));
+                    if (Lookup(tile) is not { } ore) continue;
+                    if (ore.IsPointTreasure)
                     {
-                        Tile tile = Main.tile[x, y];
-                        int gy = Math.Clamp(y * GridH / maxY, 0, GridH - 1);
-
-                        if (tile.LiquidAmount > 80 && tile.LiquidType == LiquidID.Shimmer)
-                        {
-                            shimmerSpec.Grid[gy * GridW + gx] += 4;
-                            shimmerSpec.TotalTiles += 4;
-                        }
-
-                        if (!tile.HasTile)
-                            continue;
-
-                        ushort t = tile.TileType;
-                        if (t < structTileTable.Length)
-                        {
-                            OreSpec? stSpec = structTileTable[t];
-                            if (stSpec != null)
-                            {
-                                stSpec.Grid[gy * GridW + gx] += 4;
-                                stSpec.TotalTiles += 4;
-                            }
-                        }
-
-                        if (t == TileID.ExposedGems)
-                        {
-                            int gemIdx = tile.TileFrameX / 18;
-                            if ((uint)gemIdx < (uint)exposedGemSpecs.Length && exposedGemSpecs[gemIdx] is { } gemSpec)
-                            {
-                                gemSpec.Grid[gy * GridW + gx] += 4;
-                                gemSpec.TotalTiles += 4;
-                            }
-                            continue;
-                        }
-
-                        if (t >= tileTable.Length)
-                            continue;
-                        OreSpec? spec = tileTable[t];
-                        if (spec == null)
-                            continue;
-
-                        if (spec.IsPointTreasure)
-                        {
-                            RecordPointTreasure(spec, tile, x, y, maxX, maxY);
-                        }
-                        else
-                        {
-                            spec.Grid[gy * GridW + gx] += 4;
-                            spec.TotalTiles += 4;
-                        }
+                        if (!IsOrigin(tile)) continue;
+                        ore.Points!.Add(x);
+                        ore.Points.Add(y);
                     }
+                    Add(ore, Cell(x, y));
                 }
-
-                var discovered = tileTable
-                    .Where(s => s != null && s.TotalTiles > 0)
-                    .Distinct()
-                    .OrderBy(s => s!.Tier)
-                    .ThenByDescending(s => s!.TotalTiles)
-                    .Select(s => new ServerOreRecord
-                    {
-                        Id = s!.Id,
-                        Name = s.Name,
-                        ItemName = s.ItemName,
-                        ModKey = s.ModKey,
-                        Color = s.ColorHex,
-                        Tier = s.Tier,
-                        TotalTiles = s.TotalTiles,
-                        Grid = s.Grid,
-                        Points = s.Points
-                    })
-                    .ToList();
-
-                var discoveredStructs = allStructSpecs
-                    .Where(s => s.TotalTiles >= 16)
-                    .OrderBy(s => s.Tier)
-                    .Select(s => new ServerOreRecord
-                    {
-                        Id = s.Id,
-                        Name = s.Name,
-                        ItemName = s.ItemName,
-                        ModKey = s.ModKey,
-                        Color = s.ColorHex,
-                        Tier = s.Tier,
-                        TotalTiles = s.TotalTiles,
-                        Grid = s.Grid
-                    })
-                    .ToList();
-
-                var payload = new ServerOrePayload
-                {
-                    WorldId = worldId,
-                    UtcTicks = DateTime.UtcNow.Ticks,
-                    WorldName = worldName,
-                    MaxTilesX = maxX,
-                    MaxTilesY = maxY,
-                    GridW = GridW,
-                    GridH = GridH,
-                    SurfaceY = surfaceY,
-                    RockY = rockY,
-                    HellY = hellY,
-                    SpawnX = spawnX,
-                    SpawnY = spawnY,
-                    Ores = discovered,
-                    Structures = discoveredStructs
-                };
-
-                string outDir = GetDataDir();
-                Directory.CreateDirectory(outDir);
-                string outPath = GetServerOrePath();
-                string tmpPath = outPath + ".tmp";
-                var opts = new JsonSerializerOptions
-                {
-                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-                };
-                File.WriteAllText(tmpPath, JsonSerializer.Serialize(payload, opts));
-                File.Move(tmpPath, outPath, overwrite: true);
             }
-            catch
+            return new Snapshot(ores, landmarks);
+        }
+
+        // Hooks can run before the edit commits, repeatedly, or during a full scan.
+        // Recount each touched cell once and send absolute values, including removals.
+        internal List<Change> Recount(IEnumerable<int> dirty)
+        {
+            var changes = new List<Change>();
+            var counts = new Dictionary<OreSpec, int>();
+            var points = new Dictionary<OreSpec, List<int>>();
+            foreach (int cell in dirty)
             {
-                // Ignore transient server shutdown errors
+                counts.Clear();
+                points.Clear();
+                int gx = cell % GridW, gy = cell / GridW;
+                int left = (gx * width + GridW - 1) / GridW;
+                int top = (gy * height + GridH - 1) / GridH;
+                for (int x = left; x * GridW < (gx + 1) * width; x++)
+                for (int y = top; y * GridH < (gy + 1) * height; y++)
+                {
+                    Tile tile = Main.tile[x, y];
+                    if (Lookup(tile) is not { } ore) continue;
+                    if (ore.IsPointTreasure)
+                    {
+                        if (!IsOrigin(tile)) continue;
+                        if (!points.TryGetValue(ore, out var list)) points[ore] = list = new();
+                        list.Add(x);
+                        list.Add(y);
+                    }
+                    counts[ore] = counts.GetValueOrDefault(ore) + 1;
+                }
+                for (int i = 0; i < ores.Length; i++)
+                {
+                    var ore = ores[i];
+                    int count = counts.GetValueOrDefault(ore);
+                    if (ore.Points is { } old)
+                    {
+                        var next = points.GetValueOrDefault(ore) ?? new();
+                        int n = 0;
+                        bool same = true;
+                        for (int j = 0; j < old.Count; j += 2)
+                        {
+                            if (Cell(old[j], old[j + 1]) != cell) continue;
+                            if (n >= next.Count || old[j] != next[n] || old[j + 1] != next[n + 1]) same = false;
+                            n += 2;
+                        }
+                        if (!same || n != next.Count || ore.Grid[cell] != count)
+                            changes.Add(new(i, cell, count, next));
+                    }
+                    else if (ore.Grid[cell] != count)
+                        changes.Add(new(i, cell, count, null));
+                }
             }
-            finally
-            {
-                Interlocked.Exchange(ref _serverScanning, 0);
-            }
-        });
+            return changes;
+        }
     }
 
-    public static void ScanWorldAsync(bool silent = false)
+    internal static void Apply(Snapshot snapshot, List<Change> changes)
     {
-        if (Main.dedServ || Main.maxTilesX <= 0 || Main.maxTilesY <= 0)
-            return;
+        foreach (var change in changes)
+        {
+            var ore = snapshot.Ores[change.Ore];
+            ore.TotalTiles += change.Count - ore.Grid[change.Cell];
+            ore.Grid[change.Cell] = change.Count;
+            if (ore.Points is not { } points || change.Points == null) continue;
+            for (int j = points.Count - 2; j >= 0; j -= 2)
+            {
+                int cell = points[j + 1] * GridH / Main.maxTilesY * GridW + points[j] * GridW / Main.maxTilesX;
+                if (cell == change.Cell) points.RemoveRange(j, 2);
+            }
+            points.AddRange(change.Points);
+        }
+    }
 
-        if (Interlocked.CompareExchange(ref _scanning, 1, 0) != 0)
-            return;
-
-        // Snapshot world metadata, player position, and active ore tile table on the main thread
+    internal static Func<string> PrepareFog(CancellationToken token)
+    {
+        int maxX = Main.maxTilesX, maxY = Main.maxTilesY;
         bool isMultiplayerClient = Main.netMode == NetmodeID.MultiplayerClient;
-        int worldId = Main.worldID;
-        int maxX = Main.maxTilesX;
-        int maxY = Main.maxTilesY;
-        string worldName = string.IsNullOrWhiteSpace(Main.worldName) ? "当前世界" : Main.worldName;
-        float surfaceY = (float)(Main.worldSurface / maxY);
-        float rockY = (float)(Main.rockLayer / maxY);
-        float hellY = Math.Clamp((maxY - 200f) / maxY, rockY + 0.05f, 0.98f);
-        float spawnX = Math.Clamp((float)Main.spawnTileX / maxX, 0f, 1f);
-        float spawnY = Math.Clamp((float)Main.spawnTileY / maxY, 0f, 1f);
-        var player = Main.LocalPlayer;
-        float playerX = player != null ? Math.Clamp(player.Center.X / (maxX * 16f), 0f, 1f) : spawnX;
-        float playerY = player != null ? Math.Clamp(player.Center.Y / (maxY * 16f), 0f, 1f) : spawnY;
-        var tileTable = BuildOreLookupTable();
-        var exposedGemSpecs = BuildExposedGemLookup(tileTable);
-        var (structTileTable, shimmerSpec, allStructSpecs) = BuildStructureLookupTable();
         byte[] tileBiomeClass = BuildBiomeClassTable();
-        long requestTicks = DateTime.UtcNow.Ticks;
+        return () => ReadFog(maxX, maxY, isMultiplayerClient, tileBiomeClass, token);
+    }
 
-        if (isMultiplayerClient)
+    private static string ReadFog(int maxX, int maxY, bool isMultiplayerClient, byte[] tileBiomeClass, CancellationToken token)
+    {
+        // Coarse 256x112 terrain/biome vote table (only counts explored tiles where Main.Map[x,y].Light > 0!)
+        int[] biomeVotes = new int[BiomeW * BiomeH * 11];
+        int[] exploredCounts = new int[BiomeW * BiomeH];
+        int surfaceTileY = (int)Main.worldSurface;
+        int hellTileY = maxY - 200;
+
+        // Only the local fog palette is sampled at half resolution.
+        for (int x = 10; x < maxX - 10; x += 2)
         {
-            // Ask the local Host & Play server (if running on this PC) to refresh full-world ores
-            try
-            {
-                Directory.CreateDirectory(GetDataDir());
-                File.WriteAllText(GetServerRequestFlagPath(), $"{worldId}:{requestTicks}");
-            }
-            catch
-            {
-                // Non-fatal if remote server or directory busy
-            }
-        }
+            token.ThrowIfCancellationRequested();
+            int bx = Math.Clamp(x * BiomeW / maxX, 0, BiomeW - 1);
+            bool isOceanEdge = x < (int)(maxX * 0.065f) || x > (int)(maxX * 0.935f);
 
-        Task.Run(() =>
-        {
-            try
+            for (int y = 10; y < maxY - 10; y += 2)
             {
-                // Coarse 256x112 terrain/biome vote table (only counts explored tiles where Main.Map[x,y].Light > 0!)
-                int[] biomeVotes = new int[BiomeW * BiomeH * 11];
-                int[] exploredCounts = new int[BiomeW * BiomeH];
-                int surfaceTileY = (int)Main.worldSurface;
-                int hellTileY = maxY - 200;
+                Tile tile = Main.tile[x, y];
+                int by = Math.Clamp(y * BiomeH / maxY, 0, BiomeH - 1);
+                int bIdx = by * BiomeW + bx;
+                bool explored = Main.Map != null && Main.Map[x, y].Light > 0;
 
-                // Step by 2 in X and Y (~45ms on a Large world, still hits every 2x2 ore cluster / crystal)
-                for (int x = 10; x < maxX - 10; x += 2)
+                if (explored)
                 {
-                    int gx = Math.Clamp(x * GridW / maxX, 0, GridW - 1);
-                    int bx = Math.Clamp(x * BiomeW / maxX, 0, BiomeW - 1);
-                    bool isOceanEdge = x < (int)(maxX * 0.065f) || x > (int)(maxX * 0.935f);
-
-                    for (int y = 10; y < maxY - 10; y += 2)
+                    exploredCounts[bIdx]++;
+                    int bBase = bIdx * 11;
+                    if (!tile.HasTile)
                     {
-                        Tile tile = Main.tile[x, y];
-                        int by = Math.Clamp(y * BiomeH / maxY, 0, BiomeH - 1);
-                        int bIdx = by * BiomeW + bx;
-                        bool explored = Main.Map != null && Main.Map[x, y].Light > 0;
-
-                        if (explored)
-                        {
-                            exploredCounts[bIdx]++;
-                            int bBase = bIdx * 11;
-                            if (!tile.HasTile)
-                            {
-                                // In multiplayer, distant previously-explored chunks may be unloaded locally;
-                                // fall back to depth strata instead of misclassifying unloaded underground as sky.
-                                bool sectionLoaded = !isMultiplayerClient ||
-                                    (Main.sectionManager != null && Main.sectionManager.SectionLoaded(x / 200, y / 150));
-                                if (y >= hellTileY)
-                                    biomeVotes[bBase + 10]++;
-                                else if (!sectionLoaded)
-                                    biomeVotes[bBase + (y < surfaceTileY ? 0 : y < surfaceTileY + 16 ? 1 : 9)]++;
-                                else if (tile.LiquidAmount > 100 && tile.LiquidType == LiquidID.Water && (isOceanEdge || y < surfaceTileY + 90))
-                                    biomeVotes[bBase + 7]++;
-                                else if (y < surfaceTileY + 12 && tile.WallType == WallID.None)
-                                    biomeVotes[bBase + 0]++;
-                                else
-                                    biomeVotes[bBase + 9]++;
-                            }
-                            else
-                            {
-                                ushort tb = tile.TileType;
-                                byte bc = tb < tileBiomeClass.Length ? tileBiomeClass[tb] : (byte)9;
-                                if (y >= hellTileY && bc == 9)
-                                    bc = 10;
-                                else if (bc == 9 && y < surfaceTileY + 16)
-                                    bc = 1;
-                                biomeVotes[bBase + bc]++;
-                            }
-                        }
-
-                        int gy = Math.Clamp(y * GridH / maxY, 0, GridH - 1);
-                        if (tile.LiquidAmount > 80 && tile.LiquidType == LiquidID.Shimmer)
-                        {
-                            shimmerSpec.Grid[gy * GridW + gx] += 4;
-                            shimmerSpec.TotalTiles += 4;
-                        }
-
-                        if (!tile.HasTile)
-                            continue;
-
-                        ushort t = tile.TileType;
-                        if (t < structTileTable.Length)
-                        {
-                            OreSpec? stSpec = structTileTable[t];
-                            if (stSpec != null)
-                            {
-                                stSpec.Grid[gy * GridW + gx] += 4;
-                                stSpec.TotalTiles += 4;
-                            }
-                        }
-
-                        if (t == TileID.ExposedGems)
-                        {
-                            int gemIdx = tile.TileFrameX / 18;
-                            if ((uint)gemIdx < (uint)exposedGemSpecs.Length && exposedGemSpecs[gemIdx] is { } gemSpec)
-                            {
-                                gemSpec.Grid[gy * GridW + gx] += 4;
-                                gemSpec.TotalTiles += 4;
-                            }
-                            continue;
-                        }
-
-                        if (t >= tileTable.Length)
-                            continue;
-                        OreSpec? spec = tileTable[t];
-                        if (spec == null)
-                            continue;
-
-                        if (spec.IsPointTreasure)
-                        {
-                            RecordPointTreasure(spec, tile, x, y, maxX, maxY);
-                        }
+                        // In multiplayer, distant previously-explored chunks may be unloaded locally;
+                        // fall back to depth strata instead of misclassifying unloaded underground as sky.
+                        bool sectionLoaded = !isMultiplayerClient ||
+                            (Main.sectionManager != null && Main.sectionManager.SectionLoaded(x / 200, y / 150));
+                        if (y >= hellTileY)
+                            biomeVotes[bBase + 10]++;
+                        else if (!sectionLoaded)
+                            biomeVotes[bBase + (y < surfaceTileY ? 0 : y < surfaceTileY + 16 ? 1 : 9)]++;
+                        else if (tile.LiquidAmount > 100 && tile.LiquidType == LiquidID.Water && (isOceanEdge || y < surfaceTileY + 90))
+                            biomeVotes[bBase + 7]++;
+                        else if (y < surfaceTileY + 12 && tile.WallType == WallID.None)
+                            biomeVotes[bBase + 0]++;
                         else
-                        {
-                            spec.Grid[gy * GridW + gx] += 4;
-                            spec.TotalTiles += 4;
-                        }
+                            biomeVotes[bBase + 9]++;
+                    }
+                    else
+                    {
+                        ushort tb = tile.TileType;
+                        byte bc = tb < tileBiomeClass.Length ? tileBiomeClass[tb] : (byte)9;
+                        if (y >= hellTileY && bc == 9)
+                            bc = 10;
+                        else if (bc == 9 && y < surfaceTileY + 16)
+                            bc = 1;
+                        biomeVotes[bBase + bc]++;
                     }
                 }
 
-                // Resolve dominant biome code ('0'..'9', 'a') for explored cells, or 'u' for unexplored fog-of-war
-                char[] biomeChars = new char[BiomeW * BiomeH];
-                for (int i = 0; i < BiomeW * BiomeH; i++)
-                {
-                    if (exploredCounts[i] == 0)
-                    {
-                        biomeChars[i] = 'u';
-                        continue;
-                    }
-                    int bBase = i * 11;
-                    int bestCode = 9;
-                    int bestScore = -1;
-                    for (int c = 0; c < 11; c++)
-                    {
-                        int v = biomeVotes[bBase + c];
-                        int weight = (c >= 2 && c <= 8) ? 2 : 1;
-                        int score = v * weight;
-                        if (score > bestScore)
-                        {
-                            bestScore = score;
-                            bestCode = c;
-                        }
-                    }
-                    biomeChars[i] = bestCode < 10 ? (char)('0' + bestCode) : 'a';
-                }
-                string biomeMap = new string(biomeChars);
-
-                // In MultiplayerClient mode, merge full-world ore grids produced by the local Host & Play server
-                // so unexplored regions STILL show all ore veins while keeping terrain hidden under black fog!
-                ServerOrePayload? serverOres = null;
-                if (isMultiplayerClient)
-                {
-                    serverOres = WaitForServerOres(worldId, requestTicks, maxWaitMs: 1400);
-                }
-
-                object oresOut;
-                object structuresOut;
-                if (serverOres != null && serverOres.Ores.Count > 0 &&
-                    serverOres.GridW == GridW && serverOres.GridH == GridH)
-                {
-                    oresOut = serverOres.Ores.Select(s => new
-                    {
-                        id = s.Id,
-                        name = s.Name,
-                        itemName = s.ItemName,
-                        modKey = s.ModKey,
-                        color = s.Color,
-                        tier = s.Tier,
-                        totalTiles = s.TotalTiles,
-                        grid = s.Grid,
-                        points = s.Points
-                    }).ToList();
-                    structuresOut = serverOres.Structures.Select(s => new
-                    {
-                        id = s.Id,
-                        name = s.Name,
-                        itemName = s.ItemName,
-                        modKey = s.ModKey,
-                        color = s.Color,
-                        tier = s.Tier,
-                        totalTiles = s.TotalTiles,
-                        grid = s.Grid
-                    }).ToList();
-                }
-                else
-                {
-                    oresOut = tileTable
-                        .Where(s => s != null && s.TotalTiles > 0)
-                        .Distinct()
-                        .OrderBy(s => s!.Tier)
-                        .ThenByDescending(s => s!.TotalTiles)
-                        .Select(s => new
-                        {
-                            id = s!.Id,
-                            name = s.Name,
-                            itemName = s.ItemName,
-                            modKey = s.ModKey,
-                            color = s.ColorHex,
-                            tier = s.Tier,
-                            totalTiles = s.TotalTiles,
-                            grid = s.Grid,
-                            points = s.Points
-                        })
-                        .ToList();
-                    structuresOut = allStructSpecs
-                        .Where(s => s.TotalTiles >= 16)
-                        .OrderBy(s => s.Tier)
-                        .Select(s => new
-                        {
-                            id = s.Id,
-                            name = s.Name,
-                            itemName = s.ItemName,
-                            modKey = s.ModKey,
-                            color = s.ColorHex,
-                            tier = s.Tier,
-                            totalTiles = s.TotalTiles,
-                            grid = s.Grid
-                        })
-                        .ToList();
-                }
-
-                var payload = new
-                {
-                    worldName,
-                    maxTilesX = maxX,
-                    maxTilesY = maxY,
-                    gridW = GridW,
-                    gridH = GridH,
-                    biomeW = BiomeW,
-                    biomeH = BiomeH,
-                    biomeMap,
-                    surfaceY,
-                    rockY,
-                    hellY,
-                    spawnX,
-                    spawnY,
-                    playerX,
-                    playerY,
-                    scannedAt = DateTime.Now.ToString("HH:mm:ss"),
-                    ores = oresOut,
-                    structures = structuresOut
-                };
-
-                string outDir = GetDataDir();
-                Directory.CreateDirectory(outDir);
-                string outPath = Path.Combine(outDir, "ore_scan.json");
-                string tmpPath = outPath + ".tmp";
-                var jsonOpts = new JsonSerializerOptions
-                {
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-                };
-                string json = JsonSerializer.Serialize(payload, jsonOpts);
-                File.WriteAllText(tmpPath, json);
-                File.Move(tmpPath, outPath, overwrite: true);
-
-                Main.QueueMainThreadAction(() =>
-                {
-                    if (!silent)
-                        SoundEngine.PlaySound(SoundID.Item4);
-                    AkashicBridge.PushState("{\"type\":\"ore_scan_ready\"}");
-                });
             }
-            catch
-            {
-                // Ignore transient errors if player exits world mid-scan
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _scanning, 0);
-            }
-        });
-    }
-
-    private static ServerOrePayload? WaitForServerOres(int worldId, long minTicks, int maxWaitMs)
-    {
-        string path = GetServerOrePath();
-        var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        ServerOrePayload? fallback = null;
-        int waited = 0;
-
-        while (waited <= maxWaitMs)
-        {
-            if (File.Exists(path))
-            {
-                try
-                {
-                    string text = File.ReadAllText(path);
-                    var parsed = JsonSerializer.Deserialize<ServerOrePayload>(text, opts);
-                    if (parsed != null && parsed.WorldId == worldId && parsed.Ores.Count > 0)
-                    {
-                        if (parsed.UtcTicks >= minTicks)
-                            return parsed;
-                        fallback = parsed;
-                    }
-                }
-                catch
-                {
-                    // Server may be mid-replace; retry next poll
-                }
-            }
-
-            if (waited >= maxWaitMs)
-                break;
-            Thread.Sleep(60);
-            waited += 60;
         }
 
-        return fallback;
+        // Resolve dominant biome code ('0'..'9', 'a') for explored cells, or 'u' for unexplored fog-of-war
+        char[] biomeChars = new char[BiomeW * BiomeH];
+        for (int i = 0; i < BiomeW * BiomeH; i++)
+        {
+            if (exploredCounts[i] == 0)
+            {
+                biomeChars[i] = 'u';
+                continue;
+            }
+            int bBase = i * 11;
+            int bestCode = 9;
+            int bestScore = -1;
+            for (int c = 0; c < 11; c++)
+            {
+                int v = biomeVotes[bBase + c];
+                int weight = (c >= 2 && c <= 8) ? 2 : 1;
+                int score = v * weight;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestCode = c;
+                }
+            }
+            biomeChars[i] = bestCode < 10 ? (char)('0' + bestCode) : 'a';
+        }
+        return new string(biomeChars);
     }
 
-    private static void RecordPointTreasure(OreSpec spec, Tile tile, int x, int y, int maxX, int maxY)
+    internal static void Publish(Snapshot snapshot, string biomeMap)
     {
-        // Both TileID.Heart (Life Crystal) and TileID.LifeFruit are 2x2 multi-tiles (18px frame step).
-        // Normalize any hit sub-tile back to its exact top-left tile so every crystal is recorded once!
-        int cx = Math.Clamp(x - ((tile.TileFrameX % 36) / 18), 0, maxX - 1);
-        int cy = Math.Clamp(y - ((tile.TileFrameY % 36) / 18), 0, maxY - 1);
-        long key = ((long)cx << 20) | (uint)cy;
-        if (spec.PointKeys != null && spec.PointKeys.Add(key))
+        if (Main.dedServ) return;
+        int maxX = Main.maxTilesX, maxY = Main.maxTilesY;
+        var payload = new
         {
-            spec.Points!.Add(cx);
-            spec.Points.Add(cy);
-            int gx = Math.Clamp(cx * GridW / maxX, 0, GridW - 1);
-            int gy = Math.Clamp(cy * GridH / maxY, 0, GridH - 1);
-            spec.Grid[gy * GridW + gx] += 4;
-            spec.TotalTiles += 4;
-        }
+            Main.worldName, Main.maxTilesX, Main.maxTilesY, GridW, GridH, BiomeW, BiomeH, biomeMap,
+            surfaceY = Main.worldSurface / maxY, rockY = Main.rockLayer / maxY,
+            hellY = (maxY - 200f) / maxY,
+            spawnX = (float)Main.spawnTileX / maxX, spawnY = (float)Main.spawnTileY / maxY,
+            playerX = Main.LocalPlayer.Center.X / (maxX * 16f),
+            playerY = Main.LocalPlayer.Center.Y / (maxY * 16f),
+            scannedAt = DateTime.Now.ToString("HH:mm:ss"),
+            ores = snapshot.Ores.Where(o => o.TotalTiles > 0),
+            structures = snapshot.Structures.Where(o => o.TotalTiles >= 16)
+        };
+        string dir = Path.Combine(AkashicBridge.GetWebRootDir(), "data");
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "ore_scan.json");
+        File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(payload, Json));
+        File.Move(path + ".tmp", path, true);
+        AkashicBridge.PushState("{\"type\":\"ore_scan_ready\"}");
     }
 
     /// <summary>
@@ -669,7 +365,6 @@ public static class AkashicOreScanner
                 Grid = new int[GridW * GridH],
                 IsPointTreasure = isPointTreasure,
                 Points = isPointTreasure ? new List<int>(256) : null,
-                PointKeys = isPointTreasure ? new HashSet<long>() : null
             };
         }
 
@@ -686,6 +381,7 @@ public static class AkashicOreScanner
 
         string VanillaItemName(int itemId, string fallback)
         {
+            if (Main.dedServ) return fallback;
             string n = Lang.GetItemNameValue(itemId);
             return string.IsNullOrWhiteSpace(n) ? fallback : n;
         }
@@ -1041,6 +737,8 @@ public static class AkashicOreScanner
             // Fall through to map object name
         }
 
+        if (Main.dedServ) return mt.Name;
+
         try
         {
             string mapName = Lang.GetMapObjectName(MapHelper.TileToLookup(tileType, 0));
@@ -1057,6 +755,8 @@ public static class AkashicOreScanner
 
     private static string ResolveModTileColorHex(int tileType, string modKey)
     {
+        if (Main.dedServ) return FallbackColor(modKey);
+
         try
         {
             int lookup = MapHelper.TileToLookup(tileType, 0);
@@ -1073,54 +773,13 @@ public static class AkashicOreScanner
             // Use vibrant fallback below
         }
 
-        return modKey switch
+        return FallbackColor(modKey);
+    }
+
+    private static string FallbackColor(string modKey) => modKey switch
         {
             "calamity" => "#f43f5e",
             "thorium" => "#38bdf8",
             _ => "#eab308"
         };
-    }
-}
-
-/// <summary>
-/// Server-side companion for Host &amp; Play multiplayer (<c>side = NoSync</c>): scans full-world
-/// ores on world load and whenever the local client writes <c>ore_scan_req.txt</c>.
-/// </summary>
-public class AkashicServerOreSystem : ModSystem
-{
-    private int _pollCounter;
-
-    public override void OnWorldLoad()
-    {
-        if (Main.dedServ)
-        {
-            AkashicOreScanner.ScanServerWorldAsync();
-        }
-    }
-
-    public override void PostUpdateWorld()
-    {
-        if (!Main.dedServ)
-            return;
-
-        _pollCounter++;
-        if (_pollCounter < 15)
-            return;
-        _pollCounter = 0;
-
-        string flagPath = AkashicOreScanner.GetServerRequestFlagPath();
-        if (!File.Exists(flagPath))
-            return;
-
-        try
-        {
-            File.Delete(flagPath);
-        }
-        catch
-        {
-            // Another tick will clean up if momentarily locked
-        }
-
-        AkashicOreScanner.ScanServerWorldAsync();
-    }
 }

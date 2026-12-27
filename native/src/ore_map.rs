@@ -39,12 +39,12 @@ impl MapViewport {
         };
         let half = 0.5 / zoom;
         let cx = if center_x.is_finite() {
-            center_x.clamp(half, 1.0 - half)
+            center_x.clamp(-half, 1.0 + half)
         } else {
             0.5
         };
         let cy = if center_y.is_finite() {
-            center_y.clamp(half, 1.0 - half)
+            center_y.clamp(-half, 1.0 + half)
         } else {
             0.5
         };
@@ -168,7 +168,7 @@ pub(crate) struct OreScanSummary {
     pub structures: Vec<OreSummaryItem>,
 }
 
-type RenderCacheKey = (String, u32, i32, i32, i32, i32, i32);
+type RenderCacheKey = (String, u32, i32, i32, u32, u32, u32);
 
 /// Holds the latest world ore scan and renders interactive `512x256` zoomed/panned maps in-place.
 pub(crate) struct OreMapStore {
@@ -436,17 +436,14 @@ impl OreMapStore {
         let vp = MapViewport::clamped(view.zoom, view.center_x, view.center_y);
         let px_bucket = (self.player_x * 256.0).round() as i32;
         let py_bucket = (self.player_y * 128.0).round() as i32;
-        let zoom_q = (vp.zoom * 100.0).round() as i32;
-        let cx_q = (vp.center_x * 2048.0).round() as i32;
-        let cy_q = (vp.center_y * 2048.0).round() as i32;
         let key = (
             ore_id.to_owned(),
             self.scan_rev,
             px_bucket,
             py_bucket,
-            zoom_q,
-            cx_q,
-            cy_q,
+            vp.zoom.to_bits(),
+            vp.center_x.to_bits(),
+            vp.center_y.to_bits(),
         );
 
         if let Some(handle) = self.live_handle
@@ -881,7 +878,7 @@ fn biome_rgb(code: u8, ny: f32, surface_y: f32, rock_y: f32, hell_y: f32) -> [f3
         7 => [68.0, 120.0, 150.0],  // Ocean / Sunken Sea
         8 => [86.0, 90.0, 122.0],   // Dungeon / Astral / Granite
         10 => [82.0, 38.0, 32.0],   // Underworld
-        11 => [22.0, 20.0, 19.0], // Unexplored Fog-of-War (dark ink black, zero terrain spoilers!)
+        11 => [0.0; 3], // Unexplored Fog-of-War (dark ink black, zero terrain spoilers!)
         _ => strata_color(ny, surface_y, rock_y, hell_y),
     }
 }
@@ -965,7 +962,7 @@ fn rasterize_fuzzy_map(
     let ny_step = span / h as f32;
 
     for py in 0..h {
-        let ny = (ny0 + (py as f32 + 0.5) * ny_step).clamp(0.0, 1.0);
+        let ny = ny0 + (py as f32 + 0.5) * ny_step;
         let py_i = py as i32;
         let is_strata_line = py_i == surf_px || py_i == rock_px || py_i == hell_px;
 
@@ -978,7 +975,13 @@ fn rasterize_fuzzy_map(
         };
 
         for px in 0..w {
-            let nx = (nx0 + (px as f32 + 0.5) / w as f32 * span).clamp(0.0, 1.0);
+            let nx = nx0 + (px as f32 + 0.5) / w as f32 * span;
+            // Keep the cursor anchor when zooming out near an edge. Never stretch terrain.
+            if !(0.0..=1.0).contains(&nx) || !(0.0..=1.0).contains(&ny) {
+                let offset = (py * w + px) * 4;
+                rgba[offset..offset + 4].copy_from_slice(&[0, 0, 0, 255]);
+                continue;
+            }
             let px_i = px as i32;
 
             // 1. Crisp Pixel-Art Explored Terrain Map (unexplored fog-of-war stays dark ink black!)
@@ -996,7 +999,7 @@ fn rasterize_fuzzy_map(
                 }
                 c
             } else {
-                [22.0, 20.0, 19.0]
+                [0.0; 3]
             };
 
             // Crisp shoreline / surface outline ONLY within explored areas
@@ -1011,11 +1014,12 @@ fn rasterize_fuzzy_map(
             }
 
             // Delicate dashed depth strata lines & subtle compass meridians
-            if is_strata_line && (px / 6).is_multiple_of(2) {
+            if !is_unexplored && is_strata_line && (px / 6).is_multiple_of(2) {
                 r = r * 0.72 + 115.0 * 0.28;
                 g = g * 0.72 + 95.0 * 0.28;
                 b = b * 0.72 + 70.0 * 0.28;
-            } else if (px_i == m1_px || px_i == m2_px || px_i == m3_px)
+            } else if !is_unexplored
+                && (px_i == m1_px || px_i == m2_px || px_i == m3_px)
                 && (py / 7).is_multiple_of(2)
             {
                 r = r * 0.86 + 90.0 * 0.14;
@@ -1503,7 +1507,7 @@ mod tests {
         );
         // Empty unexplored corner stays dark charcoal fog (no terrain leak)
         let dark_idx = (180 * MAP_W as usize + 40) * 4;
-        assert!(rgba[dark_idx] < 35 && rgba[dark_idx + 1] < 35 && rgba[dark_idx + 2] < 35);
+        assert_eq!(&rgba[dark_idx..dark_idx + 3], &[0, 0, 0]);
         // Ore hotspot inside unexplored fog glows visibly
         let ore_px = ((53.0 / gw as f32) * MAP_W as f32) as usize;
         let ore_py = ((16.0 / gh as f32) * MAP_H as f32) as usize;

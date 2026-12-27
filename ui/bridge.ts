@@ -419,17 +419,17 @@ export interface MapGestureState {
   wheel: number;
 }
 
-export function pollMapGesture(hostNodeId: number): MapGestureState | null {
-  const arr = api()?.pollMapGesture?.(hostNodeId);
-  if (!arr || arr.length < 6) return null;
-  return {
-    localX: arr[0]!,
-    localY: arr[1]!,
-    width: arr[2]!,
-    height: arr[3]!,
-    pressed: arr[4]! > 0.5,
-    wheel: arr[5]!,
-  };
+export function pollMapGesture(imageId: number): MapGestureState[] {
+  const arr = api()?.pollMapGesture?.(imageId) ?? [];
+  const events: MapGestureState[] = [];
+  for (let i = 0; i + 5 < arr.length; i += 6) {
+    events.push({
+      localX: arr[i]!, localY: arr[i + 1]!,
+      width: arr[i + 2]!, height: arr[i + 3]!,
+      pressed: arr[i + 4]! > 0.5, wheel: arr[i + 5]!,
+    });
+  }
+  return events;
 }
 
 export const BOSS_STAGES: readonly BossStage[] = [

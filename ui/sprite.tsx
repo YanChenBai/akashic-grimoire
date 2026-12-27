@@ -4,6 +4,7 @@
 // 3. Per-frame upload budgeting + JS cache so search/filtering stays 60 FPS smooth.
 import { createRenderEffect, onCleanup } from "solid-js";
 import { getOps } from "@pocketjs/framework";
+import { MapGesture } from "./mapGesture.ts";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { HStack, Text, VStack, ZStack, type Instance } from "@pocketjs/framework/ui";
 import {
@@ -153,12 +154,6 @@ export function AssetBackdrop(props: {
   );
 }
 
-function clampMapView(zoom: number, cx: number, cy: number): [number, number, number] {
-  const z = Math.max(1, Math.min(8, zoom));
-  const half = 0.5 / z;
-  return [z, Math.max(half, Math.min(1 - half, cx)), Math.max(half, Math.min(1 - half, cy))];
-}
-
 /** Renders the interactive 512x256 parchment ore/treasure map with cursor-anchored wheel zoom & left-drag pan. */
 export function OreHeatmapCanvas(props: {
   oreId: string;
@@ -173,12 +168,7 @@ export function OreHeatmapCanvas(props: {
   let imgId = 0;
   let hostId = 0;
   let alive = true;
-  let dragging = false;
-  let prevPressed = false;
-  let dragStartX = 0;
-  let dragStartY = 0;
-  let dragStartCx = 0.5;
-  let dragStartCy = 0.5;
+  const gesture = new MapGesture();
 
   const paint = () => {
     const oreId = props.oreId;
@@ -210,65 +200,11 @@ export function OreHeatmapCanvas(props: {
   createRenderEffect(paint);
 
   onFrame(() => {
-    if (!alive || hostId <= 0) return;
-    const g = pollMapGesture(hostId);
-    if (!g || g.width <= 0 || g.height <= 0) return;
-
-    const inside = g.localX >= 0 && g.localX <= g.width && g.localY >= 0 && g.localY <= g.height;
-    let zoom = props.zoom;
-    let cx = props.centerX;
-    let cy = props.centerY;
-    let changed = false;
-
-    // 1. Cursor-anchored smooth wheel zoom
-    if (Math.abs(g.wheel) > 0.01 && inside) {
-      const u = Math.max(0, Math.min(1, g.localX / g.width));
-      const v = Math.max(0, Math.min(1, g.localY / g.height));
-      const oldSpan = 1 / zoom;
-      const wx = cx - oldSpan * 0.5 + u * oldSpan;
-      const wy = cy - oldSpan * 0.5 + v * oldSpan;
-      const steps = Math.max(-3, Math.min(3, Math.round(g.wheel / 40)));
-      const factor = g.wheel < 0 ? Math.pow(1.22, Math.max(1, -steps)) : Math.pow(1 / 1.22, Math.max(1, steps));
-      const [nz, ncx, ncy] = clampMapView(
-        zoom * factor,
-        wx - (u - 0.5) / Math.max(1, Math.min(8, zoom * factor)),
-        wy - (v - 0.5) / Math.max(1, Math.min(8, zoom * factor)),
-      );
-      zoom = nz;
-      cx = ncx;
-      cy = ncy;
-      changed = true;
-    }
-
-    // 2. Left-button drag panning (1:1 world travel with cursor)
-    if (g.pressed && !prevPressed && inside) {
-      dragging = true;
-      dragStartX = g.localX;
-      dragStartY = g.localY;
-      dragStartCx = cx;
-      dragStartCy = cy;
-    } else if (!g.pressed) {
-      dragging = false;
-    } else if (dragging && g.pressed && zoom > 1.001) {
-      const dx = g.localX - dragStartX;
-      const dy = g.localY - dragStartY;
-      const span = 1 / zoom;
-      const [, ncx, ncy] = clampMapView(
-        zoom,
-        dragStartCx - (dx / g.width) * span,
-        dragStartCy - (dy / g.height) * span,
-      );
-      if (Math.abs(ncx - cx) > 0.0004 || Math.abs(ncy - cy) > 0.0004) {
-        cx = ncx;
-        cy = ncy;
-        changed = true;
-      }
-    }
-    prevPressed = g.pressed;
-
-    if (changed) {
-      props.onViewChange(zoom, cx, cy);
-    }
+    if (!alive || imgId <= 0) return;
+    const events = pollMapGesture(imgId);
+    if (!events.length) return;
+    const view = gesture.apply(props.zoom, props.centerX, props.centerY, events);
+    props.onViewChange(...view);
   });
 
   onCleanup(() => {
