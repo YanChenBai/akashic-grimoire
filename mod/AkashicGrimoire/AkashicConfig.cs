@@ -7,6 +7,9 @@ public class AkashicConfig : ModConfig
 {
     public override ConfigScope Mode => ConfigScope.ClientSide;
 
+    [DefaultValue(true)]
+    public bool ShowCoordinates { get; set; } = true;
+
     [DefaultValue(100)]
     [Range(50, 150)]
     [Increment(5)]

@@ -113,6 +113,8 @@ export interface TrackedMaterial {
 }
 
 export interface TrackedGoal {
+  active?: boolean;
+  quantity?: number;
   id: string;
   itemType: number;
   name: string;
@@ -311,6 +313,7 @@ export type GameEvent =
     type: "lookup" | "ore_scan_ready" | "player_pos" | "state";
     x?: number;
     y?: number;
+    worldId?: number;
     defeatedBosses?: string[];
     presentTownNpcs?: string[];
     target?: { name?: string; itemType?: number };
@@ -347,7 +350,11 @@ export function loadTrackedGoals(): TrackedGoal[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as TrackedGoal[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    const goals = parsed as TrackedGoal[];
+    // Older saves used list order. Explicitly untracked lists must stay untracked.
+    const selected = goals.every((g) => g.active === undefined) ? 0 : goals.findIndex((g) => g.active);
+    return goals.map((g, index) => ({ ...g, active: index === selected }));
   } catch {
     return [];
   }

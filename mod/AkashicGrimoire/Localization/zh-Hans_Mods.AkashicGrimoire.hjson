@@ -27,6 +27,11 @@ Configs: {
 	AkashicConfig: {
 		// DisplayName: Akashic Config
 
+		ShowCoordinates: {
+			Label: "全局坐标栏"
+			Tooltip: "显示当前位置和可定位的追踪目标，折叠任务浮窗时仍然显示。"
+		}
+
 		BookScale: {
 			Label: "魔典缩放（%）"
 			Tooltip: "100% 按游戏分辨率自动适配，4K 下显示为两倍大小。鼠标放在书页上按 Ctrl + 滚轮可临时调整。"

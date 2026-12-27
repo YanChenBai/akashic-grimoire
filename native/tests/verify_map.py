@@ -55,6 +55,10 @@ def verify():
         rows = [y for y in range(205, 264) if max(atlas.getpixel((x, y))[:3]) < 200]
         assert (min(rows), max(rows)) == (210, 257), (x, rows)
 
+    for left in (1460, 1588):
+        border = [x for x in range(left - 4, left + 52) if max(atlas.getpixel((x, 210))[:3]) < 200]
+        assert border == list(range(left, left + 48)), "Zoom buttons must be square"
+
     anchor = marker(atlas)
     mouse(335 + 655 * 0.75, 135 + 328 * 0.375)
     for n in [-5, 3, -2, 4, -7]:

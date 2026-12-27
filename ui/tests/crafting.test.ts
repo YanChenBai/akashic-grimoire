@@ -40,3 +40,10 @@ test("deep lookup stops when a recipe loops back to an ancestor", () => {
   const plan = planCraft(target([chain]), {}, rules, () => [item(1, 7)]);
   expect(plan.materials[0]).toMatchObject({ itemType: 1, count: 7 });
 });
+
+test("tracking a custom output count rounds batches and shares intermediate stock", () => {
+  const recipe = target([item(2, 3, [item(1, 4)])]);
+  const batches = { ...rules, yields: { 100: 2, 2: 3 } };
+  const plan = planCraft(recipe, { 2: 3 }, batches, () => [], 5);
+  expect(plan.materials[0]).toMatchObject({ itemType: 1, count: 8 });
+});

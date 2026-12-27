@@ -64,8 +64,8 @@ public class AkashicPlayer : ModPlayer
 
         // Pre-warm PocketJS runtime, catalog binary cache, CJK fonts, and first frame in background
         AkashicBridge.PrewarmAsync();
+        _lastState = null;
         AkashicOreNetSync.EnterWorld();
-        SyncGameState();
     }
 
     public override void ProcessTriggers(TriggersSet triggersSet)
@@ -85,19 +85,25 @@ public class AkashicPlayer : ModPlayer
         }
     }
 
-    private static void SyncGameState()
-    {
-        var defeated = new List<string>();
-        if (NPC.downedSlimeKing) defeated.Add("king-slime");
-        if (NPC.downedBoss1) defeated.Add("eye-of-cthulhu");
-        if (NPC.downedBoss2) defeated.Add("evil-boss");
-        if (NPC.downedBoss3) defeated.Add("skeletron");
-        if (Main.hardMode) defeated.Add("wall-of-flesh");
-        if (NPC.downedMechBoss1 && NPC.downedMechBoss2 && NPC.downedMechBoss3) defeated.Add("mech-bosses");
-        if (NPC.downedPlantBoss) defeated.Add("plantera");
-        if (NPC.downedGolemBoss) defeated.Add("golem-plaguebringer");
-        if (NPC.downedMoonlord) defeated.Add("moon-lord");
+    private string? _lastState;
+    private bool _wasOpen;
 
+    public override void PostUpdate()
+    {
+        if (Main.dedServ || Player.whoAmI != Main.myPlayer) return;
+        bool open = AkashicBridge.IsOpen;
+        if (open && (!_wasOpen || Main.GameUpdateCount % 30 == 0))
+        {
+            SyncGameState();
+            AkashicBridge.PushPlayerPosition();
+        }
+        _wasOpen = open;
+    }
+
+    private void SyncGameState()
+    {
+        if (!AkashicBridge.IsOpen) return;
+        var defeated = ModContent.GetInstance<AkashicBossProgress>().ReadDefeated();
         var presentTownNpcs = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < Main.maxNPCs; i++)
         {
@@ -111,6 +117,7 @@ public class AkashicPlayer : ModPlayer
         var stateObj = new
         {
             type = "state",
+            worldId = Main.worldID,
             worldName = Main.worldName ?? "",
             isHardmode = Main.hardMode,
             enabledMods = ModLoader.Mods.Select(m => m.Name).ToArray(),
@@ -118,7 +125,10 @@ public class AkashicPlayer : ModPlayer
             presentTownNpcs = presentTownNpcs.ToArray()
         };
 
-        AkashicBridge.PushState(JsonSerializer.Serialize(stateObj));
+        string state = JsonSerializer.Serialize(stateObj);
+        if (_lastState == state) return;
+        _lastState = state;
+        AkashicBridge.PushState(state);
     }
 
     private static void LookupHoveredTarget()

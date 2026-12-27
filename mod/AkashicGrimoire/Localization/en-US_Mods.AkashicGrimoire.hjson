@@ -27,6 +27,11 @@ Configs: {
 	AkashicConfig: {
 		DisplayName: Akashic Config
 
+		ShowCoordinates: {
+			Label: "Global coordinates"
+			Tooltip: "Show your position and the tracked destination even when the tracker is collapsed."
+		}
+
 		BookScale: {
 			Label: "Book scale (%)"
 			Tooltip: "100% uses automatic scaling (2x at 4K). Hold Ctrl and scroll over the book to adjust for this session."

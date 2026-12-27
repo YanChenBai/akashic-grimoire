@@ -72,11 +72,11 @@ export const WHUMMUS_GLOBAL_NOTES: readonly string[] = [
 /** Maps live defeated boss ids to the player's current recommended gear stage. */
 export function recommendedStageForDefeated(defeated: Record<string, boolean>): ClassStageId {
   if (defeated["dog"] || defeated["yharon"] || defeated["exo-mechs"]) return "endgame";
-  if (defeated["moon-lord"] || defeated["providence"] || defeated["polterghast"]) return "post-ml";
-  if (defeated["plantera"] || defeated["golem-plaguebringer"] || defeated["lunatic-cultist"]) {
+  if (defeated["moon_lord"] || defeated["providence"] || defeated["polterghast"]) return "post-ml";
+  if (defeated["plantera"] || defeated["golem"] || defeated["lunatic_cultist"]) {
     return "plant-ml";
   }
-  if (defeated["wall-of-flesh"] || defeated["mech-bosses"] || defeated["cryogen"]) {
+  if (defeated["wall_of_flesh"] || defeated["mech_bosses"] || defeated["cryogen"]) {
     return "early-hm";
   }
   return "pre-hm";

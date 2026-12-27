@@ -15,6 +15,7 @@ export function planCraft(
   counts: Record<number, number>,
   rules: CraftingRules,
   lookup: (id: string) => TreeNode[],
+  quantity = 1,
 ) {
   const stock = { ...counts };
   const branches = new Map<TreeNode, Requirement>();
@@ -70,7 +71,8 @@ export function planCraft(
     }
   }
 
-  for (const node of detail.tree) visit(node, detail.itemType, 1, 0);
+  const batches = Math.ceil(quantity / (rules.yields[detail.itemType] ?? 1));
+  for (const node of detail.tree) visit(node, detail.itemType, batches, 0);
   // 汇总只加一次未分配库存，保留超出需求的真实数量。
   const materials = [...totals.values()];
   for (const m of materials) {

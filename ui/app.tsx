@@ -59,15 +59,15 @@ type TabId = "items" | "bosses" | "classes" | "guides" | "ores" | "npcs" | "trac
 type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
 type ClassFilterId = "all" | "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
 
-const CLASS_FILTER_OPTIONS: readonly { id: ClassFilterId; label: string; color: string }[] = [
-  { id: "all", label: "全职业", color: "#5a391c" },
-  { id: "melee", label: "战士", color: "#9e2a2b" },
-  { id: "ranged", label: "射手", color: "#2f6e49" },
-  { id: "mage", label: "法师", color: "#24638c" },
-  { id: "summoner", label: "召唤", color: "#643ca3" },
-  { id: "rogue", label: "盗贼", color: "#8a4b14" },
-  { id: "bard", label: "诗人", color: "#216e75" },
-  { id: "healer", label: "牧师", color: "#9b2c6b" },
+const CLASS_FILTER_OPTIONS: readonly { id: ClassFilterId; label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "melee", label: "战士" },
+  { id: "ranged", label: "射手" },
+  { id: "mage", label: "法师" },
+  { id: "summoner", label: "召唤" },
+  { id: "rogue", label: "盗贼" },
+  { id: "bard", label: "诗人" },
+  { id: "healer", label: "牧师" },
 ];
 
 const ORE_DIRECTIONS: Record<string, string> = {
@@ -138,13 +138,34 @@ const MOD_STYLE: Record<string, ModTheme> = {
   },
 };
 
-const MOD_FILTERS: readonly { bit: number; key: string; label: string }[] = [
-  { bit: 1 << 0, key: "vanilla", label: "原版" },
-  { bit: 1 << 1, key: "calamity", label: "灾厄" },
-  { bit: 1 << 2, key: "thorium", label: "瑟银" },
-  { bit: 1 << 3, key: "magicstorage", label: "魔储" },
-  { bit: 1 << 4, key: "other", label: "辅助" },
+const ALL_MODS = 0b11111;
+const MOD_FILTERS: readonly { bit: number; label: string }[] = [
+  { bit: 1 << 0, label: "原版" },
+  { bit: 1 << 1, label: "灾厄" },
+  { bit: 1 << 2, label: "瑟银" },
+  { bit: 1 << 3, label: "魔法存储" },
+  { bit: 1 << 4, label: "其他" },
 ];
+
+function BookButton(props: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <HStack
+      part="button"
+      variant={props.active ? "filled" : undefined}
+      height={24}
+      padding={[0, 8, 0, 8]}
+      align="center"
+      justify="center"
+      background={props.active ? "#8b2323" : "#f5e6c8"}
+      pressedBackground={props.active ? "#661a1a" : "#e6cf9f"}
+      onPress={props.onPress}
+    >
+      <Text role="caption" color={props.active ? "#fff8eb" : "#3a2312"} lines={1}>
+        {props.label}
+      </Text>
+    </HStack>
+  );
+}
 
 const SOURCE_STYLE: Record<string, { label: string; bg: string; border: string; ink: string }> = {
   craft: { label: "合成制作", bg: "#e6f4ea", border: "#2f6e49", ink: "#1f5938" },
@@ -499,12 +520,26 @@ export default function App() {
   const ui = useUI();
   const [tab, setTab] = createSignal<TabId>("items");
   const [debouncedQuery, setDebouncedQuery] = createSignal("");
-  const [modsMask, setModsMask] = createSignal(0b11111);
+  const [modsMask, setModsMask] = createSignal(ALL_MODS);
   const [category, setCategory] = createSignal<CatId>("all");
   const [classFilter, setClassFilter] = createSignal<ClassFilterId>("all");
   const [loadedLimit, setLoadedLimit] = createSignal(INITIAL_BATCH);
   const [soundOn, setSoundOn] = createSignal(true);
 
+  type FilterPanel = "来源" | "分类" | "职业";
+  const [filterPanel, setFilterPanel] = createSignal<FilterPanel | null>(null);
+  const sourceLabel = createMemo(() => {
+    if (modsMask() === ALL_MODS) return "全部";
+    const selected = MOD_FILTERS.filter((m) => modsMask() & m.bit);
+    return selected.length === 1 ? selected[0]!.label : `${selected.length} 项`;
+  });
+  const filterValue = (name: FilterPanel) => {
+    if (name === "来源") return sourceLabel();
+    if (name === "分类") return CAT_OPTIONS.find((c) => c.id === category())!.label;
+    return CLASS_FILTER_OPTIONS.find((c) => c.id === classFilter())!.label;
+  };
+
+  let searchEditor: { clear(): void } | undefined;
   let pendingQuery = "";
   let queryDirtyFrames = 0;
   let prefetchedMods = false;
@@ -542,7 +577,10 @@ export default function App() {
   const [trackedGoals, setTrackedGoals] = createSignal<TrackedGoal[]>(loadTrackedGoals());
   const [expandedNodes, setExpandedNodes] = createSignal<Record<string, boolean>>({});
   const [expandedUpgrades, setExpandedUpgrades] = createSignal<Record<string, boolean>>({});
-  const [defeated, setDefeated] = createSignal<Record<string, boolean>>({});
+  const [worldDefeated, setWorldDefeated] = createSignal<Record<string, boolean>>({});
+  const [stamps, setStamps] = createSignal<Record<string, boolean>>({});
+  const defeated = createMemo(() => ({ ...stamps(), ...worldDefeated() }));
+  let bossWorld: number | undefined;
   const [presentNpcs, setPresentNpcs] = createSignal<Record<string, boolean>>({});
   const [npcMode, setNpcMode] = createSignal<"pylons" | "list">("pylons");
   const [npcModFilter, setNpcModFilter] = createSignal<string>("all");
@@ -605,7 +643,7 @@ export default function App() {
     requestOreScan();
   };
 
-  const totalCatalogCount = searchItems("", 0b11111, "all", 0, 1).total;
+  const totalCatalogCount = searchItems("", ALL_MODS, "all", 0, 1).total;
 
   let detailScroll: ScrollHandle | undefined;
   let itemFeed: FeedHandle | undefined;
@@ -735,7 +773,9 @@ export default function App() {
       if (Array.isArray(ev.defeatedBosses)) {
         const next: Record<string, boolean> = {};
         for (const id of ev.defeatedBosses) next[id] = true;
-        setDefeated(next);
+        if (bossWorld !== ev.worldId) setStamps({});
+        bossWorld = ev.worldId;
+        setWorldDefeated(next);
       }
       if (Array.isArray(ev.presentTownNpcs)) {
         const nextNpcs: Record<string, boolean> = {};
@@ -838,11 +878,18 @@ export default function App() {
 
   const plan = createMemo(() => computePlan(detail()));
   const materials = createMemo<Requirement[]>(() => plan()?.materials ?? detail()?.totalMaterials ?? []);
-  const isDetailTracked = createMemo(() => {
+  const isInList = createMemo(() => {
     const d = detail();
     return Boolean(d && trackedGoals().some((g) => g.id === d.id));
   });
-  const toggleTrackDetail = () => {
+  const activeGoal = createMemo(() => trackedGoals().find((g) => g.active));
+  const [viewedGoalId, setViewedGoalId] = createSignal("");
+  const [editingQuantity, setEditingQuantity] = createSignal("");
+  const viewedGoal = createMemo(() =>
+    trackedGoals().find((g) => g.id === viewedGoalId()) ?? activeGoal() ?? trackedGoals()[0],
+  );
+
+  const toggleListItem = () => {
     const d = detail();
     if (!d) return;
     sfxClick();
@@ -851,6 +898,11 @@ export default function App() {
     if (prev.some((g) => g.id === d.id)) {
       next = prev.filter((g) => g.id !== d.id);
     } else {
+      if (prev.length >= 6) {
+        setTab("tracker");
+        return;
+      }
+      setViewedGoalId(d.id);
       const rawMats = materials();
       const mats =
         rawMats.length > 0
@@ -861,7 +913,7 @@ export default function App() {
               count: m.count,
             }))
           : [{ id: d.id, itemType: d.itemType, name: d.name, count: 1 }];
-      next = [{ id: d.id, itemType: d.itemType, name: d.name, materials: mats }, ...prev].slice(0, 6);
+      next = [...prev, { id: d.id, itemType: d.itemType, name: d.name, materials: mats, active: prev.length === 0 }];
     }
     setTrackedGoals(next);
     saveTrackedGoals(next);
@@ -872,12 +924,13 @@ export default function App() {
     setTrackedGoals(next);
     saveTrackedGoals(next);
   };
-  const pinTrackedGoalTop = (id: string) => {
+  const toggleActiveGoal = (goal: TrackedGoal) => {
     sfxClick();
-    const prev = trackedGoals();
-    const target = prev.find((g) => g.id === id);
-    if (!target) return;
-    const next = [target, ...prev.filter((g) => g.id !== id)];
+    setViewedGoalId(viewedGoal()?.id ?? "");
+    const next = trackedGoals().map((item) => ({
+      ...item,
+      active: !goal.active && item.id === goal.id,
+    }));
     setTrackedGoals(next);
     saveTrackedGoals(next);
   };
@@ -886,19 +939,41 @@ export default function App() {
     setTrackedGoals([]);
     saveTrackedGoals([]);
   };
+  const isDirectGoal = (goal: TrackedGoal) =>
+    goal.materials.length === 1 && goal.materials[0]?.itemType === goal.itemType;
+
+  const goalQuantity = (goal: TrackedGoal) =>
+    goal.quantity ?? (isDirectGoal(goal) ? goal.materials[0]!.count : 1);
+
+  const changeQuantity = (goal: TrackedGoal, value: number) => {
+    const quantity = Math.min(9999, Math.max(1, Math.trunc(value)));
+    if (!Number.isFinite(quantity) || quantity === goalQuantity(goal)) return;
+    let nextMaterials: TrackedGoal["materials"];
+    if (isDirectGoal(goal)) {
+      nextMaterials = [{ ...goal.materials[0]!, count: quantity }];
+    } else {
+      const item = getItemDetail(goal.id);
+      if (!item?.tree.length) return;
+      const plan = planCraft(item, stock() ?? {}, rules(), (id) => getItemDetail(id)?.tree ?? [], quantity);
+      nextMaterials = plan.materials.map(({ id, name, itemType, count }) => ({ id, name, itemType, count }));
+    }
+    sfxClick();
+    const next = trackedGoals().map((item) => item === goal ? { ...goal, quantity, materials: nextMaterials } : item);
+    setTrackedGoals(next);
+    saveTrackedGoals(next);
+  };
+
   const goalProgress = (goal: TrackedGoal) => {
     const counts = stock();
-    let ready = 0;
-    const missing: (TrackedGoal["materials"][number] & { have?: number })[] = [];
-    for (const m of goal.materials) {
-      const have = counts ? (counts[m.itemType] ?? 0) : undefined;
-      if (have !== undefined && have >= m.count) {
-        ready++;
-      } else {
-        missing.push({ ...m, have });
-      }
+    if (isDirectGoal(goal)) {
+      const need = goal.materials[0]!.count;
+      if (!counts) return `采集目标 · 需要 ${need} 个`;
+      const have = counts[goal.itemType] ?? 0;
+      return have >= need ? `已备齐 · ${have} / ${need}` : `已有 ${have} / ${need} · 还差 ${need - have} 个`;
     }
-    return { ready, total: goal.materials.length, missing };
+    if (!counts) return `合成目标 · ${goal.materials.length} 种材料`;
+    const ready = goal.materials.filter((m) => (counts[m.itemType] ?? 0) >= m.count).length;
+    return ready === goal.materials.length ? "材料已备齐" : `材料已齐 ${ready} / ${goal.materials.length} 种`;
   };
   const materialTriples = createMemo(() => chunkTriples(materials()));
   const usedInTriples = createMemo<[SearchHit, SearchHit | null, SearchHit | null][]>(() => {
@@ -974,17 +1049,27 @@ export default function App() {
     classDetailScroll?.scrollTo(0);
   };
 
-  const toggleModBit = (bit: number) => {
+  const changeFilters = (update: () => void) => {
     sfxClick();
     batch(() => {
+      update();
       resetFeedFilter();
-      setModsMask((m) => {
-        const next = m ^ bit;
-        return next === 0 ? bit : next;
-      });
     });
-    itemFeed?.toKey("0", "start");
+    scrollFeedTop();
   };
+
+  const toggleModBit = (bit: number) => {
+    changeFilters(() => {
+      // “全部”是不限来源，第一次点击直接选中该来源。
+      setModsMask((mask) => mask === ALL_MODS ? bit : (mask ^ bit) || ALL_MODS);
+    });
+  };
+
+  const resetFilters = () => changeFilters(() => {
+    setModsMask(ALL_MODS);
+    setCategory("all");
+    setClassFilter("all");
+  });
 
   const toggleBranch = (key: string) => {
     sfxClick();
@@ -995,6 +1080,7 @@ export default function App() {
     if (tab() === next) return;
     sfxClick();
     clearPendingSprites();
+    setFilterPanel(null);
     setTab(next);
     if (next === "ores" && !oreSummary().available && !scanningOre()) {
       setScanningOre(true);
@@ -1194,9 +1280,9 @@ export default function App() {
       {/* Layer 4: Safe-Area Parchment Content (padBottom=74 stays comfortably inside 4K paper lip at y=695.5) */}
       <VStack width={1080} height={760} padding={[56, 76, 74, 77]}>
         <VStack grow={1} spacing={10} background="#edd9b4">
-        {/* Unified Single-Row Search + Mod + Category Filter Bar (Items Tab Only) */}
+        {/* Item search and filters */}
         <Show when={tab() === "items"}>
-          <HStack height={28} spacing={5} align="stretch">
+          <HStack height={28} spacing={5} align="center">
             <HStack
               part="button"
               width={28}
@@ -1237,7 +1323,9 @@ export default function App() {
               <TextEditor
                 ui={ui}
                 singleLine
-                placeholder="搜名称 / 拼音 / 词条 (如 吸血 / 潜伏 / 灵魂精华)..."
+                handle={(editor) => (searchEditor = editor)}
+                initial={{ text: pendingQuery }}
+                placeholder="搜索物品名、拼音或描述，如：天顶剑、吸血"
                 onChange={(snap) => {
                   pendingQuery = snap.text;
                   queryDirtyFrames = 9;
@@ -1245,100 +1333,66 @@ export default function App() {
               />
             </VStack>
 
-            <For each={MOD_FILTERS}>
-              {(m) => {
-                const st = MOD_STYLE[m.key]!;
-                const on = () => (modsMask() & m.bit) !== 0;
-                return (
-                  <HStack
-                    part="button"
-                    variant={on() ? "filled" : undefined}
-                    height={28}
-                    padding={[0, 8, 0, 8]}
-                    align="center"
-                    justify="center"
-                    background={on() ? st.solidBg : "#f5e6c8"}
+            <Show when={debouncedQuery().length > 0}>
+              <BookButton label="清空" active={false} onPress={() => {
+                sfxClick();
+                searchEditor?.clear();
+                queryDirtyFrames = 1;
+              }} />
+            </Show>
+            <HStack spacing={1} background="#b99c6b" padding={1}>
+              <For each={["来源", "分类", "职业"] as const}>
+                {(name) => (
+                  <HStack width={108} height={26} align="center" justify="between" padding={[0, 9, 0, 9]}
+                    background={filterPanel() === name ? "#76431f" : "#fff4db"}
                     pressedBackground="#e6cf9f"
-                    onPress={() => toggleModBit(m.bit)}
-                  >
-                    <Text role="caption" color={on() ? st.solidInk : "#5c4026"} lines={1}>
-                      {m.label}
+                    onPress={() => {
+                      sfxClick();
+                      setFilterPanel(filterPanel() === name ? null : name);
+                    }}>
+                    <Text role="caption" color={filterPanel() === name ? "#ffdf9a" : "#89623b"}>{name}</Text>
+                    <Text role="strong" color={filterPanel() === name ? "#fffaf0" : filterValue(name) === "全部" ? "#422815" : "#922e1c"}>
+                      {filterValue(name)}
                     </Text>
                   </HStack>
-                );
-              }}
-            </For>
-
-            <For each={CAT_OPTIONS}>
-              {(c) => (
-                <HStack
-                  part="button"
-                  variant={category() === c.id ? "filled" : undefined}
-                  height={28}
-                  padding={[0, 8, 0, 8]}
-                  align="center"
-                  justify="center"
-                  background={category() === c.id ? "#8b2323" : "#f5e6c8"}
-                  pressedBackground="#e6cf9f"
-                  onPress={() => {
-                    sfxClick();
-                    batch(() => {
-                      setCategory(c.id);
-                      resetFeedFilter();
-                    });
-                    scrollFeedTop();
-                  }}
-                >
-                  <Text role="caption" color={category() === c.id ? "#fff8eb" : "#3a2312"} lines={1}>
-                    {c.label}
-                  </Text>
-                </HStack>
-              )}
-            </For>
-          </HStack>
-
-          {/* Compact Class Filter Strip + Result Counter */}
-          <HStack height={23} spacing={4} align="center" justify="between">
-            <HStack spacing={4} align="center">
-              <Text role="caption" color="#6e4c2e" lines={1}>
-                职业筛选：
-              </Text>
-              <For each={CLASS_FILTER_OPTIONS}>
-                {(cf) => {
-                  const active = () => classFilter() === cf.id;
-                  return (
-                    <HStack
-                      part="button"
-                      variant={active() ? "filled" : undefined}
-                      height={22}
-                      padding={[0, 8, 0, 8]}
-                      align="center"
-                      justify="center"
-                      background={active() ? cf.color : "#f5e6c8"}
-                      pressedBackground="#e6cf9f"
-                      onPress={() => {
-                        sfxClick();
-                        batch(() => {
-                          setClassFilter(cf.id);
-                          resetFeedFilter();
-                        });
-                        scrollFeedTop();
-                      }}
-                    >
-                      <Text role="caption" color={active() ? "#fffdf7" : "#3a2312"} lines={1}>
-                        {cf.label}
-                      </Text>
-                    </HStack>
-                  );
-                }}
+                )}
               </For>
             </HStack>
-            <HStack spacing={6} align="center">
-              <Text role="caption" color="#7d5b3b" lines={1}>
-                {`共 ${searchResult().total} 件`}
-              </Text>
+            <HStack width={84} justify="center" align="center">
+              <Text role="caption" color="#624224" lines={1}>{`共 ${searchResult().total} 件`}</Text>
             </HStack>
+            <BookButton label="重置" active={false} onPress={() => {
+              resetFilters();
+              setFilterPanel(null);
+            }} />
           </HStack>
+          <Show when={filterPanel()}>
+            <HStack align="center" spacing={6} padding={[5, 9, 5, 9]} background="#f8ebce">
+              <Show when={filterPanel() === "来源"}>
+                <Text role="caption" color="#75471f">来源可多选</Text>
+                <BookButton label="全部" active={modsMask() === ALL_MODS}
+                  onPress={() => changeFilters(() => setModsMask(ALL_MODS))} />
+                <For each={MOD_FILTERS}>
+                  {(m) => <BookButton label={m.label} active={modsMask() !== ALL_MODS && (modsMask() & m.bit) !== 0}
+                    onPress={() => toggleModBit(m.bit)} />}
+                </For>
+              </Show>
+              <Show when={filterPanel() === "分类"}>
+                <For each={CAT_OPTIONS}>
+                  {(c) => <BookButton label={c.label} active={category() === c.id}
+                    onPress={() => changeFilters(() => { setCategory(c.id); setFilterPanel(null); })} />}
+                </For>
+              </Show>
+              <Show when={filterPanel() === "职业"}>
+                <For each={CLASS_FILTER_OPTIONS}>
+                  {(cf) => <BookButton label={cf.label} active={classFilter() === cf.id}
+                    onPress={() => changeFilters(() => { setClassFilter(cf.id); setFilterPanel(null); })} />}
+                </For>
+              </Show>
+              <VStack grow={1} />
+              <BookButton label="收起" active={false} onPress={() => setFilterPanel(null)} />
+            </HStack>
+          </Show>
         </Show>
 
           {/* TAB 1: ITEM ENCYCLOPEDIA (2-Col Left Grid + 3-Col Materials Right) */}
@@ -1346,6 +1400,12 @@ export default function App() {
             <HStack grow={1} spacing={12} align="stretch">
               {/* Left Column: Recycled Virtual Infinite-Scroll 2-Column Item Grid (Zero remount on filter!) */}
               <VStack width={412}>
+                <Show when={searchResult().total === 0}>
+                  <VStack part="card" padding={16} spacing={6} background="#fffaf0">
+                    <Text role="strong" color="#8b2323">没有找到匹配的物品</Text>
+                    <Text role="caption" color="#624224">试试缩短关键词，或点击右上角的“重置”。</Text>
+                  </VStack>
+                </Show>
                 <Feed
                   grow={1}
                   each={itemPairs()}
@@ -1509,22 +1569,18 @@ export default function App() {
                           <HStack spacing={5} align="center">
                             <HStack
                               part="button"
-                              variant={isDetailTracked() ? "filled" : undefined}
+                              variant={isInList() ? "filled" : undefined}
                               padding={[5, 9, 5, 9]}
-                              background={isDetailTracked() ? "#9e2a2b" : "#f5e6c8"}
+                              background={isInList() ? "#9e2a2b" : "#f5e6c8"}
                               pressedBackground="#e6cf9f"
-                              onPress={toggleTrackDetail}
+                              onPress={toggleListItem}
                             >
                               <Text
                                 role="caption"
-                                color={isDetailTracked() ? "#fff8eb" : "#7c3f0c"}
+                                color={isInList() ? "#fff8eb" : "#7c3f0c"}
                                 lines={1}
                               >
-                                {isDetailTracked()
-                                  ? "★ 已追踪"
-                                  : materials().length > 0
-                                    ? "★ 追踪材料"
-                                    : "★ 追踪目标"}
+                                {isInList() ? "移出清单" : trackedGoals().length >= 6 ? "清单已满" : "加入清单"}
                               </Text>
                             </HStack>
                             <Show when={matchedOreForDetail()}>
@@ -1790,7 +1846,7 @@ export default function App() {
                                       />
                                       <VStack
                                         anchor="trailing"
-                                        width={13}
+                                        width={12}
                                         height={1}
                                         background="#a68557"
                                       />
@@ -1951,13 +2007,13 @@ export default function App() {
                                         <VStack
                                           anchor={node.isFirstRoot ? "bottom" : "top"}
                                           width={1}
-                                          height={node.isFirstRoot ? 22 : node.isLast ? 21 : 42}
+                                          height={node.isFirstRoot ? 21 : node.isLast ? 21 : 42}
                                           background="#6a8fa6"
                                         />
                                       </Show>
                                       <VStack
                                         anchor="trailing"
-                                        width={13}
+                                        width={12}
                                         height={1}
                                         background="#6a8fa6"
                                       />
@@ -2273,7 +2329,9 @@ export default function App() {
 
                       <Scroll grow={1} height="fill">
                         <VStack spacing={14} padding={[0, 4, 8, 0]}>
-                      {/* Stamp Defeated Action Button */}
+                      <Show when={!worldDefeated()[b.id]} fallback={
+                        <Text role="caption" color="#1f5938">已根据当前世界的讨伐进度自动记录</Text>
+                      }>
                       <HStack spacing={8} align="center">
                         <HStack
                           part="button"
@@ -2283,7 +2341,7 @@ export default function App() {
                           pressedBackground="#e6cf9f"
                           onPress={() => {
                             const nextDone = !defeated()[b.id];
-                            setDefeated((prev) => ({ ...prev, [b.id]: nextDone }));
+                            setStamps((prev) => ({ ...prev, [b.id]: nextDone }));
                             if (nextDone) sfxVictory();
                             else sfxClick();
                           }}
@@ -2294,6 +2352,7 @@ export default function App() {
                         </HStack>
                       </HStack>
 
+                      </Show>
                       <Show when={b.desc}>
                         <Text role="caption" color="#4a3019">
                           {b.desc!}
@@ -3003,6 +3062,10 @@ export default function App() {
                       background="#9e2a2b"
                       pressedBackground="#7d1f20"
                       onPress={() => {
+                        pendingQuery = "";
+                        queryDirtyFrames = 0;
+                        setDebouncedQuery("");
+                        setClassFilter("all");
                         setModsMask(activeGuide().modBit);
                         setCategory("all");
                         setLoadedLimit(INITIAL_BATCH);
@@ -3339,7 +3402,7 @@ export default function App() {
                           <HStack spacing={4} align="center">
                             <HStack
                               part="button"
-                              height={24} align="center" justify="center" padding={[0, 7, 0, 7]}
+                              width={24} height={24} align="center" justify="center" padding={0}
                               background="#f5e6c8"
                               pressedBackground="#e6cf9f"
                               onPress={() => {
@@ -3361,7 +3424,7 @@ export default function App() {
                             </HStack>
                             <HStack
                               part="button"
-                              height={24} align="center" justify="center" padding={[0, 7, 0, 7]}
+                              width={24} height={24} align="center" justify="center" padding={0}
                               background="#f5e6c8"
                               pressedBackground="#e6cf9f"
                               onPress={() => {
@@ -3932,243 +3995,185 @@ export default function App() {
 
           {/* TAB 7: DEDICATED CRAFTING & RESOURCE TRACKER */}
           <Show when={tab() === "tracker"}>
-            <VStack grow={1} spacing={8} padding={[0, 0, 12, 0]}>
-              <HStack align="center" justify="between" spacing={8}>
-                <HStack spacing={10} align="center">
-                  <Text role="title" color="#362010" lines={1}>
-                    ★ 刷材料与目标追踪清单
-                  </Text>
-                  <Show when={oreSummary().playerCoord}>
-                    <HStack
-                      padding={[2, 8, 2, 8]}
-                      background="#e6f4ea"
-                      borderColor="#2f6e49"
-                      borderWidth={1}
-                    >
-                      <Text role="caption" color="#1f5938" lines={1}>
-                        {`当前位置：${oreSummary().playerCoord}`}
-                      </Text>
-                    </HStack>
-                  </Show>
+            <HStack grow={1} spacing={16} align="stretch">
+              <VStack width={307} spacing={8}>
+                <HStack align="center" justify="between" height={32}>
+                  <Text role="title" color="#362010">{`我的清单  ${trackedGoals().length}/6`}</Text>
+                  <BookButton label="添加物品" active={true} onPress={() => switchTab("items")} />
                 </HStack>
-                <HStack spacing={6} align="center">
+                <For each={trackedGoals()}>
+                  {(goal) => {
+                    const selected = () => viewedGoal() === goal;
+                    const amount = goalQuantity(goal);
+                    let draft = "";
+                    const submit = () => {
+                      if (/^[1-9][0-9]{0,3}$/.test(draft)) changeQuantity(goal, Number(draft));
+                      setEditingQuantity("");
+                    };
+                    return (
+                      <HStack height={82} align="stretch" background={selected() ? "#fffaf0" : "#f8ebcf"}
+                        borderColor={selected() ? "#996232" : "#c7aa79"} borderWidth={1}>
+                        <VStack width={4} background={goal.active ? "#30684e" : selected() ? "#a36617" : "#e4cfaa"} />
+                        <VStack grow={1} padding={[7, 9, 7, 9]} spacing={6}>
+                          <HStack spacing={8} align="center" height={36} pressedBackground="#ebd6ae"
+                            onPress={() => { sfxClick(); setViewedGoalId(goal.id); }}>
+                            <SpriteSlot itemType={goal.itemType} size={32} />
+                            <VStack grow={1} spacing={2}>
+                              <Text role="strong" color="#362010" lines={1}>{goal.name}</Text>
+                              <Text role="caption" color="#79512c" lines={1}>{goalProgress(goal)}</Text>
+                            </VStack>
+                            <Show when={goal.active}>
+                              <Text role="strong" color="#235e45">追踪中</Text>
+                            </Show>
+                          </HStack>
+                          <HStack height={24} align="center" spacing={5}>
+                            <Show when={editingQuantity() === goal.id} fallback={
+                              <HStack align="center" spacing={2}>
+                                <HStack part="button" width={24} height={24} align="center" justify="center"
+                                  background="#f6e6c6" onPress={() => changeQuantity(goal, amount - 1)}>
+                                  <Text color="#623c1e">−</Text>
+                                </HStack>
+                                <HStack part="well" width={52} height={24} align="center" justify="center"
+                                  background="#fffaf0" onPress={() => { draft = ""; setEditingQuantity(goal.id); }}>
+                                  <Text role="strong" color="#412811">{String(amount)}</Text>
+                                </HStack>
+                                <HStack part="button" width={24} height={24} align="center" justify="center"
+                                  background="#f6e6c6" onPress={() => changeQuantity(goal, amount + 1)}>
+                                  <Text color="#623c1e">+</Text>
+                                </HStack>
+                              </HStack>
+                            }>
+                              <VStack width={72} height={24} justify="center" part="well" background="#fffaf0">
+                                <TextEditor ui={ui} singleLine maxLength={4} placeholder="输入数量"
+                                  handle={(editor) => editor.focus()} onChange={(snap) => { draft = snap.text; }}
+                                  onSubmit={submit} />
+                              </VStack>
+                              <BookButton label="确定" active={false} onPress={submit} />
+                            </Show>
+                            <VStack grow={1} />
+                            <BookButton label={goal.active ? "取消追踪" : "追踪"} active={false}
+                              onPress={() => toggleActiveGoal(goal)} />
+                            <BookButton label="移除" active onPress={() => removeTrackedGoal(goal.id)} />
+                          </HStack>
+                        </VStack>
+                      </HStack>
+                    );
+                  }}
+                </For>
+                <HStack align="center" justify="between">
+                  <Text role="caption" color="#775333">点击数字可直接输入数量</Text>
                   <Show when={trackedGoals().length > 0}>
-                    <HStack
-                      part="button"
-                      padding={[3, 10, 3, 10]}
-                      background="#fbe8e8"
-                      pressedBackground="#f2c9c9"
-                      onPress={clearTrackedGoals}
-                    >
-                      <Text role="caption" color="#8c1d1f" lines={1}>清空全部</Text>
-                    </HStack>
+                    <BookButton label="清空清单" active={false} onPress={clearTrackedGoals} />
                   </Show>
-                  <HStack
-                    part="button"
-                    padding={[3, 10, 3, 10]}
-                    background="#f5e6c8"
-                    pressedBackground="#e6cf9f"
-                    onPress={() => switchTab("items")}
-                  >
-                    <Text role="caption" color="#5a391c" lines={1}>去图鉴添加 →</Text>
-                  </HStack>
                 </HStack>
-              </HStack>
+              </VStack>
 
-              <HStack spacing={0} align="stretch" background="#f7ebd2">
-                <VStack width={3} background="#a36617" />
-                <VStack grow={1} padding={[6, 10, 6, 10]} spacing={2}>
-                  <Text role="caption" color="#5a391c">
-                    • 合上魔典后，列表第 1 项会自动显示在游戏画面浮窗中；浮窗标题栏支持鼠标左键拖拽移动、单击折叠，并实时显示当前坐标与最近矿脉/水晶方位。
-                  </Text>
-                  <Text role="caption" color="#7d5b3b">
-                    • 支持同时追踪最多 6 个合成目标或单件矿物/宝石/生命水晶；在物品详情右上角点击「★ 追踪材料 / 追踪目标」即可加入。
-                  </Text>
+              <Show when={viewedGoal()} keyed fallback={
+                <VStack part="card" grow={1} align="center" justify="center" spacing={12} background="#fffaf0">
+                  <Text role="title" color="#503119">清单还是空的</Text>
+                  <Text color="#78512e">在物品详情中点击「加入清单」，查看材料进度或采集位置。</Text>
                 </VStack>
-              </HStack>
-
-              <Show
-                when={trackedGoals().length > 0}
-                fallback={
-                  <VStack
-                    part="card"
-                    grow={1}
-                    align="center"
-                    justify="center"
-                    spacing={10}
-                    padding={[24, 24, 24, 24]}
-                    background="#fffaf0"
-                  >
-                    <Text role="title" color="#5a391c">暂无追踪中的制作或采集目标</Text>
-                    <Text role="caption" color="#7d5b3b">
-                      前往「物品图鉴」打开任意武器、Boss 召唤物、宝石或生命水晶，点击右上角「★ 追踪」即可固定到这里并同步到屏幕浮窗。
-                    </Text>
-                  </VStack>
-                }
-              >
-                <Scroll grow={1} height="fill">
-                  <VStack spacing={8} padding={[0, 10, 12, 0]}>
-                    <For each={trackedGoals()}>
-                      {(goal, idx) => {
-                        const prog = () => goalProgress(goal);
-                        const isTop = () => idx() === 0;
-                        const goalOre = () => findOreByItemName(goal.name);
-                        return (
-                          <VStack
-                            part="card"
-                            selected={isTop()}
-                            padding={[10, 12, 10, 12]}
-                            spacing={7}
-                            background={isTop() ? "#fffdf7" : "#faf0d7"}
-                          >
-                            <HStack align="center" justify="between" spacing={8}>
-                              <HStack spacing={8} align="center">
-                                <Show when={isTop()}>
-                                  <HStack
-                                    padding={[1, 6, 1, 6]}
-                                    background="#9e2a2b"
-                                    borderColor="#591314"
-                                    borderWidth={1}
-                                  >
-                                    <Text role="caption" color="#fff8eb" lines={1}>浮窗显示中</Text>
-                                  </HStack>
-                                </Show>
-                                <SpriteSlot itemType={goal.itemType} size={30} />
-                                <VStack spacing={1}>
-                                  <Text role="strong" color="#362010" lines={1}>{goal.name}</Text>
-                                  <Text
-                                    role="caption"
-                                    color={prog().missing.length === 0 ? "#1f5938" : "#8c4e0e"}
-                                    lines={1}
-                                  >
-                                    {prog().missing.length === 0
-                                      ? `全部 ${prog().total} 项材料已备齐！`
-                                      : `进度 ${prog().ready}/${prog().total} · 还差 ${prog().missing.length} 项`}
-                                  </Text>
-                                </VStack>
-                              </HStack>
-
-                              <HStack spacing={5} align="center">
-                                <Show when={goalOre()}>
-                                  {(o) => (
-                                    <HStack
-                                      part="button"
-                                      variant="filled"
-                                      padding={[2, 8, 2, 8]}
-                                      background="#a36617"
-                                      pressedBackground="#7c4b0e"
-                                      onPress={() => jumpToOreDivination(o().id)}
-                                    >
-                                      <Text role="caption" color="#fffaf0" lines={1}>◆ 占卜坐标 →</Text>
+              }>
+                {(goal) => {
+                  const ore = createMemo(() => findOreByItemName(goal.name));
+                  const direct = isDirectGoal(goal);
+                  const [preview, setPreview] = createSignal<[number, number, number]>([1, 0.5, 0.5]);
+                  return (
+                    <VStack part="card" width={604} padding={16} spacing={12} background="#fffaf0">
+                      <HStack align="center" spacing={6}>
+                        <Text grow={1} role="title" color="#362010" lines={1}>{goal.name}</Text>
+                        <Text role="caption" color="#794c28">{`目标数量  ${goalQuantity(goal)}`}</Text>
+                        <BookButton label="物品详情" active={false} onPress={() => navigateItem(goal.id)} />
+                      </HStack>
+                      <VStack height={1} background="#c8a978" />
+                      <Show when={direct} fallback={
+                        <VStack grow={1} spacing={8}>
+                          <HStack align="center" justify="between">
+                            <Text role="strong" color="#75471f">所需材料</Text>
+                            <Show when={ore()}>
+                              {(o) => <BookButton label="查看矿区" active={true} onPress={() => jumpToOreDivination(o().id)} />}
+                            </Show>
+                          </HStack>
+                          <Scroll grow={1} height="fill">
+                            <VStack spacing={4} padding={[0, 8, 8, 0]}>
+                              <For each={goal.materials}>
+                                {(m) => {
+                                  const have = () => stock() ? stock()![m.itemType] ?? 0 : undefined;
+                                  const done = () => (have() ?? 0) >= m.count;
+                                  return (
+                                    <HStack height={40} align="center" spacing={10} padding={[0, 8, 0, 8]}
+                                      background={done() ? "#e6f1df" : "#f7edd7"}>
+                                      <HStack grow={1} align="center" spacing={10} pressedBackground="#ebd6ae"
+                                        onPress={() => m.id && navigateItem(m.id)}>
+                                        <SpriteSlot itemType={m.itemType} size={26} />
+                                        <Text grow={1} color="#362010" lines={1}>{m.name}</Text>
+                                        <Text role="caption" color={done() ? "#285c3e" : "#8c421a"} lines={1}>
+                                          {have() === undefined ? `需要 ${m.count}` : `${have()} / ${m.count}`}
+                                        </Text>
+                                      </HStack>
+                                      <Show when={!done() && findOreByItemName(m.name)}>
+                                        {(o) => <BookButton label="占卜" active={false} onPress={() => jumpToOreDivination(o().id)} />}
+                                      </Show>
                                     </HStack>
-                                  )}
-                                </Show>
-                                <Show when={!isTop()}>
-                                  <HStack
-                                    part="button"
-                                    padding={[2, 8, 2, 8]}
-                                    background="#fbf0de"
-                                    pressedBackground="#e6cf9f"
-                                    onPress={() => pinTrackedGoalTop(goal.id)}
-                                  >
-                                    <Text role="caption" color="#804e0d" lines={1}>置顶到浮窗</Text>
-                                  </HStack>
-                                </Show>
-                                <HStack
-                                  part="button"
-                                  padding={[2, 8, 2, 8]}
-                                  background="#f5e6c8"
-                                  pressedBackground="#e6cf9f"
-                                  onPress={() => navigateItem(goal.id)}
-                                >
-                                  <Text role="caption" color="#5a391c" lines={1}>查详情 →</Text>
-                                </HStack>
-                                <HStack
-                                  part="button"
-                                  padding={[2, 8, 2, 8]}
-                                  background="#fbe8e8"
-                                  pressedBackground="#f2c9c9"
-                                  onPress={() => removeTrackedGoal(goal.id)}
-                                >
-                                  <Text role="caption" color="#8c1d1f" lines={1}>移除</Text>
-                                </HStack>
+                                  );
+                                }}
+                              </For>
+                            </VStack>
+                          </Scroll>
+                        </VStack>
+                      }>
+                        <Show when={ore()} fallback={
+                          <VStack spacing={10}>
+                            <Text role="strong" color="#75471f">采集进度</Text>
+                            <Text color="#362010">{goalProgress(goal)}</Text>
+                            <Text color="#79512c">当前地图没有可定位的点位，可在物品详情中查看获取方式。</Text>
+                          </VStack>
+                        }>
+                          {(o) => (
+                            <VStack spacing={10}>
+                              <HStack align="center" spacing={8}>
+                                <Text role="strong" color="#75471f">采集地图</Text>
+                                <Text grow={1} role="caption" color="#78512e" lines={1}>{oreSummary().playerCoord}</Text>
+                                <BookButton label="复位" active={false} onPress={() => setPreview([1, 0.5, 0.5])} />
+                                <BookButton label="地脉占卜" active={true} onPress={() => {
+                                  setMapView(preview()[0], preview()[1], preview()[2]);
+                                  jumpToOreDivination(o().id);
+                                }} />
                               </HStack>
-                            </HStack>
-
-                            <VStack height={1} background="#d4bc92" />
-
-                            <VStack spacing={4}>
-                              <For each={chunkTriples(goal.materials)}>
-                                {(row) => (
-                                  <HStack spacing={5}>
-                                    <For each={row}>
-                                      {(mat) => (
-                                        <Show when={mat} keyed fallback={<VStack grow={1} />}>
-                                          {(m) => {
-                                            const counts = () => stock();
-                                            const have = () => (counts() ? (counts()![m.itemType] ?? 0) : undefined);
-                                            const done = () => have() !== undefined && have()! >= m.count;
-                                            const matOre = () => findOreByItemName(m.name);
-                                            return (
-                                              <HStack
-                                                grow={1}
-                                                padding={[3, 6, 3, 5]}
-                                                spacing={5}
-                                                align="center"
-                                                background={done() ? "#e6f4ea" : "#fffaf0"}
-                                                borderColor={done() ? "#2f6e49" : "#c7ae82"}
-                                                borderWidth={1}
-                                              >
-                                                <HStack
-                                                  grow={1}
-                                                  spacing={5}
-                                                  align="center"
-                                                  pressedBackground="#ebd6ae"
-                                                  onPress={() => m.id && navigateItem(m.id)}
-                                                >
-                                                  <SpriteSlot itemType={m.itemType} size={20} />
-                                                  <Text role="caption" color="#362010" lines={1} grow={1}>
-                                                    {m.name}
-                                                  </Text>
-                                                  <Text
-                                                    role="caption"
-                                                    color={done() ? "#1f5938" : "#a22c21"}
-                                                    lines={1}
-                                                  >
-                                                    {have() !== undefined ? `${have()}/${m.count}` : `×${m.count}`}
-                                                  </Text>
-                                                </HStack>
-                                                <Show when={!done() ? matOre() : null}>
-                                                  {(o) => (
-                                                    <HStack
-                                                      part="button"
-                                                      padding={[1, 5, 1, 5]}
-                                                      background="#a36617"
-                                                      pressedBackground="#7c4b0e"
-                                                      onPress={() => jumpToOreDivination(o().id)}
-                                                    >
-                                                      <Text role="caption" color="#fffaf0" lines={1}>占卜</Text>
-                                                    </HStack>
-                                                  )}
-                                                </Show>
-                                              </HStack>
-                                            );
-                                          }}
-                                        </Show>
-                                      )}
-                                    </For>
+                              <OreHeatmapCanvas
+                                oreId={o().id} rev={oreRev()} width={568} height={284}
+                                zoom={preview()[0]} centerX={preview()[1]} centerY={preview()[2]}
+                                onViewChange={(zoom, x, y) => setPreview([zoom, x, y])}
+                              />
+                              <HStack align="center" justify="between">
+                                <Text role="strong" color="#75471f">{o().isPointTreasure ? "附近点位" : "推荐矿区"}</Text>
+                                <Text role="caption" color="#79512c">点击位置放大地图</Text>
+                              </HStack>
+                              <For each={o().topZones}>
+                                {(zone, i) => (
+                                  <HStack height={40} align="center" spacing={10} padding={[0, 10, 0, 6]}
+                                    background="#f5e8cc" pressedBackground="#e8cf9c"
+                                    onPress={() => {
+                                      sfxClick();
+                                      setPreview([4, zone.normX, zone.normY]);
+                                    }}>
+                                    <OrePin rank={i() + 1} />
+                                    <Text role="strong" color="#81371e">{zone.dirLabel}</Text>
+                                    <Text grow={1} color="#362010" lines={1}>{zone.distLabel}</Text>
+                                    <Text role="caption" color="#79512c" lines={1}>{zone.biomeLabel}</Text>
+                                    <Text role="strong" color="#563419" lines={1}>{zone.coordLabel || zone.depthLabel}</Text>
                                   </HStack>
                                 )}
                               </For>
                             </VStack>
-                          </VStack>
-                        );
-                      }}
-                    </For>
-                  </VStack>
-                </Scroll>
+                          )}
+                        </Show>
+                      </Show>
+                    </VStack>
+                  );
+                }}
               </Show>
-            </VStack>
+            </HStack>
           </Show>
 
           {/* TAB 8: GAME EVENTS */}

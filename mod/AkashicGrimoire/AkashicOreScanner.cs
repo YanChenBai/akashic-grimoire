@@ -285,7 +285,7 @@ public static class AkashicOreScanner
         int maxX = Main.maxTilesX, maxY = Main.maxTilesY;
         var payload = new
         {
-            Main.worldName, Main.maxTilesX, Main.maxTilesY, GridW, GridH, BiomeW, BiomeH, biomeMap,
+            worldId = Main.worldID, Main.worldName, Main.maxTilesX, Main.maxTilesY, GridW, GridH, BiomeW, BiomeH, biomeMap,
             surfaceY = Main.worldSurface / maxY, rockY = Main.rockLayer / maxY,
             hellY = (maxY - 200f) / maxY,
             spawnX = (float)Main.spawnTileX / maxX, spawnY = (float)Main.spawnTileY / maxY,

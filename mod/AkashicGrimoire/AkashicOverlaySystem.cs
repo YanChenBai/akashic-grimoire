@@ -15,7 +15,6 @@ using Terraria.GameInput;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.UI;
-using Terraria.UI.Chat;
 using AkashicGrimoire.Native;
 
 namespace AkashicGrimoire;
@@ -24,7 +23,7 @@ namespace AkashicGrimoire;
 /// Renders the PocketJS RGBA8888 framebuffer directly into a FNA <see cref="Texture2D"/>
 /// inside Terraria's interface pass (works in exclusive fullscreen, zero external window/taskbar).
 /// </summary>
-public class AkashicOverlaySystem : ModSystem
+public partial class AkashicOverlaySystem : ModSystem
 {
     private const int LogicalW = 1080;
     private const int LogicalH = 760;
@@ -68,6 +67,7 @@ public class AkashicOverlaySystem : ModSystem
 
     private sealed class HudTrackedGoal
     {
+        public bool? Active { get; set; }
         public string Id { get; set; } = "";
         public int ItemType { get; set; }
         public string Name { get; set; } = "";
@@ -84,6 +84,7 @@ public class AkashicOverlaySystem : ModSystem
 
     private sealed class HudOreScan
     {
+        public int WorldId { get; set; }
         public int MaxTilesX { get; set; }
         public int MaxTilesY { get; set; }
         public int GridW { get; set; }
@@ -117,12 +118,26 @@ public class AkashicOverlaySystem : ModSystem
         _rgbaBuffer = null;
     }
 
+    private bool _handlingEscape;
+
     public override void PostUpdateInput()
     {
-        if (Main.dedServ || !AkashicBridge.IsOpen)
-            return;
+        if (Main.dedServ) return;
 
-        // Completely lock Terraria's hotbar scroll wheel & hotbar number keys while grimoire is open
+        // Input updates can outnumber draws. Consume the whole press, including
+        // repeats after the book has closed, without taking the next inventory key.
+        if (!Keyboard.GetState().IsKeyDown(Keys.Escape) && !Main.keyState.IsKeyDown(Keys.Escape))
+            _handlingEscape = false;
+        else if (AkashicBridge.IsOpen || _handlingEscape)
+        {
+            _handlingEscape = true;
+            PlayerInput.Triggers.Current.Inventory = false;
+            PlayerInput.Triggers.JustPressed.Inventory = false;
+            if (AkashicBridge.IsOpen) AkashicBridge.Close();
+            return;
+        }
+
+        if (!AkashicBridge.IsOpen) return;
         PlayerInput.LockVanillaMouseScroll("AkashicGrimoire");
         PlayerInput.WritingText = true;
     }
@@ -135,18 +150,15 @@ public class AkashicOverlaySystem : ModSystem
         int insertIdx = mouseTextIdx >= 0 ? mouseTextIdx : layers.Count;
 
         layers.Insert(insertIdx, new LegacyGameInterfaceLayer(
-            "AkashicGrimoire: Corner Tracker HUD",
+            "AkashicGrimoire: Navigation HUD",
             delegate
             {
-                if (!AkashicBridge.IsOpen)
-                {
-                    DrawCornerTrackerHud();
-                }
+                DrawNavigationHud();
                 return true;
             },
             InterfaceScaleType.UI));
 
-        layers.Insert(insertIdx + 1, new LegacyGameInterfaceLayer(
+        layers.Insert(insertIdx, new LegacyGameInterfaceLayer(
             "AkashicGrimoire: Grimoire Overlay",
             delegate
             {
@@ -166,6 +178,14 @@ public class AkashicOverlaySystem : ModSystem
 
     private void DrawGrimoireOverlay()
     {
+        // Paused worlds can still draw the overlay between input updates.
+        if (Keyboard.GetState().IsKeyDown(Keys.Escape))
+        {
+            _handlingEscape = true;
+            AkashicBridge.Close();
+            return;
+        }
+
         if (!AkashicBridge.EnsureInitialized())
             return;
 
@@ -302,68 +322,9 @@ public class AkashicOverlaySystem : ModSystem
         Main.spriteBatch.Draw(_texture, destRect, Color.White);
     }
 
-    /// <summary>
-    /// Draws a crisp, draggable dark-mahogany Crafting Checklist HUD while the main grimoire is closed,
-    /// showing live backpack + Magic Storage counts, live player coordinates, and nearest mineral hints.
-    /// </summary>
-    private void DrawCornerTrackerHud()
+    private Point PositionTracker(int cardW, int cardH, int headerH)
     {
-        if (Main.dedServ || Main.gameMenu || Main.LocalPlayer == null)
-            return;
-
-        if (++_hudPollCounter >= 30)
-        {
-            _hudPollCounter = 0;
-            RefreshHudTrackedGoals();
-            RefreshHudOreScan();
-        }
-        if (_hudGoals.Count == 0)
-            return;
-
         EnsureHudPosLoaded();
-        _stock.Update(Main.LocalPlayer, pushToUi: false);
-
-        var goal = _hudGoals[0];
-        var missing = new List<(HudTrackedMat mat, long have, string? oreHint)>(6);
-        int readyCount = 0;
-        int playerTx = Math.Clamp((int)(Main.LocalPlayer.Center.X / 16f), 0, Math.Max(1, Main.maxTilesX - 1));
-        int playerTy = Math.Clamp((int)(Main.LocalPlayer.Center.Y / 16f), 0, Math.Max(1, Main.maxTilesY - 1));
-
-        foreach (var m in goal.Materials)
-        {
-            long have = _stock.GetOwnedCount(m.ItemType);
-            if (have >= m.Count) readyCount++;
-            else if (missing.Count < 6)
-            {
-                string? hint = FindNearestOreHintForHud(m.Name, playerTx, playerTy);
-                missing.Add((m, have, hint));
-            }
-        }
-
-        const int cardW = 286;
-        const int headerH = 30;
-        const int coordBarH = 22;
-        const int matRowH = 23;
-        const int hintRowH = 18;
-        const int footerH = 22;
-
-        int bodyH = 0;
-        if (missing.Count == 0)
-        {
-            bodyH = 28;
-        }
-        else
-        {
-            foreach (var item in missing)
-            {
-                bodyH += matRowH + (item.oreHint != null ? hintRowH : 0);
-            }
-        }
-
-        int cardH = _hudCollapsed
-            ? headerH
-            : headerH + coordBarH + 6 + bodyH + footerH;
-
         if (_hudX < 0)
         {
             _hudX = Math.Max(12, Main.screenWidth - cardW - 18);
@@ -373,7 +334,6 @@ public class AkashicOverlaySystem : ModSystem
         _hudX = x;
         _hudY = y;
 
-        var cardRect = new Rectangle(x, y, cardW, cardH);
         var headerRect = new Rectangle(x, y, cardW, headerH);
 
         // Drag title bar to reposition anywhere; quick click on title bar toggles collapse!
@@ -407,8 +367,6 @@ public class AkashicOverlaySystem : ModSystem
                 _hudY = Math.Clamp(_hudDragStartY + dy, 8, Math.Max(8, Main.screenHeight - cardH - 8));
                 x = _hudX;
                 y = _hudY;
-                cardRect = new Rectangle(x, y, cardW, cardH);
-                headerRect = new Rectangle(x, y, cardW, headerH);
             }
         }
         else if (_hudDragging && releasedNow)
@@ -425,96 +383,13 @@ public class AkashicOverlaySystem : ModSystem
             }
         }
 
-        Texture2D px = TextureAssets.MagicPixel.Value;
-        // High-contrast dark antique mahogany card + warm brass trim (razor-sharp with Terraria MouseText!)
-        Main.spriteBatch.Draw(px, new Rectangle(x - 2, y - 2, cardW + 4, cardH + 4), new Color(18, 12, 8, 240));
-        Main.spriteBatch.Draw(px, new Rectangle(x - 1, y - 1, cardW + 2, cardH + 2), new Color(196, 154, 84, 235));
-        Main.spriteBatch.Draw(px, cardRect, new Color(28, 20, 15, 228));
-        Main.spriteBatch.Draw(px, headerRect, new Color(142, 34, 34, 240));
-        Main.spriteBatch.Draw(px, new Rectangle(x, y + headerH - 1, cardW, 1), new Color(212, 168, 92, 220));
-
-        var font = FontAssets.MouseText.Value;
-        string goalName = goal.Name.Length > 10 ? goal.Name[..10] + "…" : goal.Name;
-        string title = $"★ {goalName} ({readyCount}/{goal.Materials.Count})";
-        ChatManager.DrawColorCodedStringWithShadow(
-            Main.spriteBatch, font, title, new Vector2(x + 9, y + 6),
-            new Color(255, 248, 232), 0f, Vector2.Zero, new Vector2(0.84f));
-
-        string toggleGlyph = _hudCollapsed ? "[+]" : "[-]";
-        ChatManager.DrawColorCodedStringWithShadow(
-            Main.spriteBatch, font, toggleGlyph, new Vector2(x + cardW - 30, y + 6),
-            new Color(255, 224, 148), 0f, Vector2.Zero, new Vector2(0.82f));
-
-        if (_hudCollapsed)
-            return;
-
-        // Live player compass + depth coordinates strip
-        int coordY = y + headerH;
-        Main.spriteBatch.Draw(px, new Rectangle(x, coordY, cardW, coordBarH), new Color(42, 30, 22, 225));
-        Main.spriteBatch.Draw(px, new Rectangle(x, coordY + coordBarH - 1, cardW, 1), new Color(110, 82, 52, 180));
-        string playerCoord = FormatWorldCoord(playerTx, playerTy);
-        ChatManager.DrawColorCodedStringWithShadow(
-            Main.spriteBatch, font, $"当前坐标: {playerCoord}", new Vector2(x + 9, coordY + 3),
-            new Color(255, 224, 142), 0f, Vector2.Zero, new Vector2(0.76f));
-
-        int ry = coordY + coordBarH + 5;
-        if (missing.Count == 0)
-        {
-            ChatManager.DrawColorCodedStringWithShadow(
-                Main.spriteBatch, font, "✓ 全部材料已备齐！按 F6 查看合成",
-                new Vector2(x + 10, ry + 2), new Color(122, 232, 152), 0f, Vector2.Zero, new Vector2(0.80f));
-        }
-        else
-        {
-            foreach (var (m, have, oreHint) in missing)
-            {
-                if (m.ItemType > ItemID.None && m.ItemType < TextureAssets.Item.Length)
-                {
-                    Main.instance.LoadItem(m.ItemType);
-                    var itex = TextureAssets.Item[m.ItemType]?.Value;
-                    if (itex != null && !itex.IsDisposed)
-                    {
-                        var anim = Main.itemAnimations[m.ItemType];
-                        Rectangle src = anim != null ? anim.GetFrame(itex, 0) : itex.Bounds;
-                        float s = Math.Min(18f / Math.Max(1, src.Width), 18f / Math.Max(1, src.Height));
-                        int dw = Math.Max(4, (int)Math.Round(src.Width * s));
-                        int dh = Math.Max(4, (int)Math.Round(src.Height * s));
-                        Main.spriteBatch.Draw(itex, new Rectangle(x + 8 + (18 - dw) / 2, ry + (18 - dh) / 2, dw, dh), src, Color.White);
-                    }
-                }
-                string label = m.Name.Length > 11 ? m.Name[..11] + "…" : m.Name;
-                ChatManager.DrawColorCodedStringWithShadow(
-                    Main.spriteBatch, font, label, new Vector2(x + 32, ry + 1),
-                    new Color(252, 242, 222), 0f, Vector2.Zero, new Vector2(0.82f));
-                string qty = $"{have}/{m.Count}";
-                Vector2 qSize = font.MeasureString(qty) * 0.82f;
-                ChatManager.DrawColorCodedStringWithShadow(
-                    Main.spriteBatch, font, qty, new Vector2(x + cardW - qSize.X - 9, ry + 1),
-                    new Color(255, 146, 128), 0f, Vector2.Zero, new Vector2(0.82f));
-                ry += matRowH;
-
-                if (oreHint != null)
-                {
-                    ChatManager.DrawColorCodedStringWithShadow(
-                        Main.spriteBatch, font, oreHint, new Vector2(x + 32, ry - 2),
-                        new Color(240, 200, 118), 0f, Vector2.Zero, new Vector2(0.72f));
-                    ry += hintRowH;
-                }
-            }
-        }
-
-        string footer = _hudGoals.Count > 1
-            ? $"拖动顶栏移动 · 共 {_hudGoals.Count} 项追踪 · F6 管理"
-            : "拖动顶栏移动 · 点击折叠 · F6 管理";
-        ChatManager.DrawColorCodedStringWithShadow(
-            Main.spriteBatch, font, footer, new Vector2(x + 9, y + cardH - footerH + 3),
-            new Color(196, 174, 140), 0f, Vector2.Zero, new Vector2(0.72f));
+        return new Point(x, y);
     }
 
     private static string FormatWorldCoord(int tx, int ty)
     {
         int midX = Main.maxTilesX / 2;
-        int surfY = (int)Main.worldSurface;
+        int surfY = (int)Math.Round(Main.worldSurface);
         int rockY = (int)Main.rockLayer;
         int hellY = Math.Max(rockY + 50, Main.maxTilesY - 200);
         int dx = tx - midX;
@@ -527,18 +402,19 @@ public class AkashicOverlaySystem : ModSystem
         return $"{h} · {v}";
     }
 
-    private string? FindNearestOreHintForHud(string matName, int playerTx, int playerTy)
+    private Destination? FindDestination(string matName, int playerTx, int playerTy)
     {
         var scan = _hudOreScan;
         if (scan == null || scan.Ores.Count == 0 || scan.MaxTilesX <= 0 || scan.MaxTilesY <= 0)
             return null;
 
+        string? alias = matName.EndsWith("锭", StringComparison.Ordinal) ? matName[..^1] + "矿" : null;
         HudOreEntry? ore = null;
         foreach (var o in scan.Ores)
         {
             if (string.Equals(o.ItemName, matName, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(o.Name, matName, StringComparison.OrdinalIgnoreCase)
-                || (o.Name.Contains(matName, StringComparison.OrdinalIgnoreCase) && matName.Length >= 2))
+                || (alias != null && (o.ItemName == alias || o.Name == alias)))
             {
                 ore = o;
                 break;
@@ -546,6 +422,8 @@ public class AkashicOverlaySystem : ModSystem
         }
         if (ore == null)
             return null;
+
+        if (_destinations.TryGetValue(ore, out var cached)) return cached;
 
         int bestTx = -1;
         int bestTy = -1;
@@ -600,18 +478,9 @@ public class AkashicOverlaySystem : ModSystem
         if (bestTx < 0)
             return null;
 
-        int dx = bestTx - playerTx;
-        int dy = bestTy - playerTy;
-        int rx = ((Math.Abs(dx) + 5) / 10) * 10;
-        int ry = ((Math.Abs(dy) + 5) / 10) * 10;
-        string rel = (rx < 10, ry < 10) switch
-        {
-            (true, true) => "就在附近",
-            (false, true) => dx < 0 ? $"西{rx}格" : $"东{rx}格",
-            (true, false) => dy < 0 ? $"上{ry}格" : $"下{ry}格",
-            (false, false) => $"{(dx < 0 ? $"西{rx}" : $"东{rx}")}·{(dy < 0 ? $"上{ry}" : $"下{ry}")}"
-        };
-        return $"→ {rel} ({FormatWorldCoord(bestTx, bestTy)})";
+        var result = new Destination(bestTx, bestTy, ore.Points is { Length: >= 2 });
+        _destinations[ore] = result;
+        return result;
     }
 
     private void EnsureHudPosLoaded()
@@ -661,9 +530,11 @@ public class AkashicOverlaySystem : ModSystem
             if (!File.Exists(path)) return;
             DateTime mtime = File.GetLastWriteTimeUtc(path);
             if (mtime == _hudOreScanMtime) return;
-            _hudOreScanMtime = mtime;
             var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            _hudOreScan = JsonSerializer.Deserialize<HudOreScan>(File.ReadAllText(path), opts);
+            var scan = JsonSerializer.Deserialize<HudOreScan>(File.ReadAllText(path), opts);
+            _hudOreScan = scan?.WorldId == Main.worldID ? scan : null;
+            _destinations.Clear();
+            _hudOreScanMtime = mtime;
         }
         catch
         {
@@ -684,11 +555,11 @@ public class AkashicOverlaySystem : ModSystem
             DateTime mtime = File.GetLastWriteTimeUtc(path);
             if (mtime == _hudGoalsMtime)
                 return;
-            _hudGoalsMtime = mtime;
 
             string text = File.ReadAllText(path);
             var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
             _hudGoals = JsonSerializer.Deserialize<List<HudTrackedGoal>>(text, opts) ?? new();
+            _hudGoalsMtime = mtime;
         }
         catch
         {
@@ -784,15 +655,6 @@ public class AkashicOverlaySystem : ModSystem
 
     private void ForwardKeyboard(KeyboardState ks)
     {
-        bool escPressed = ks.IsKeyDown(Keys.Escape) && !_prevKeyState.IsKeyDown(Keys.Escape);
-        bool f6Pressed = ks.IsKeyDown(Keys.F6) && !_prevKeyState.IsKeyDown(Keys.F6);
-        if (escPressed || f6Pressed)
-        {
-            AkashicBridge.Close();
-            _prevKeyState = ks;
-            return;
-        }
-
         // Capture typed text (ASCII / Pinyin / IME) for search input
         Main.instance.HandleIME();
         string typed = Main.GetInputText("");
