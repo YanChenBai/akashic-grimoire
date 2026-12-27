@@ -390,36 +390,33 @@ function SubTabSwitch(props: {
   onSelect: (id: string) => void;
 }) {
   return (
-    <HStack
-      padding={[3, 3, 3, 3]}
-      spacing={3}
-      align="stretch"
-      background="#dfcaa1"
-      borderColor="#9c7446"
-      borderWidth={1}
-    >
+    <HStack spacing={4} align="end">
       <For each={props.options}>
         {(opt) => {
           const active = () => props.activeId === opt.id;
           return (
             <VStack
               spacing={0}
-              background={active() ? "#fffdf7" : "#dfcaa1"}
+              background={active() ? "#fffdf7" : "#e5d3ae"}
               pressedBackground="#ebd6ae"
-              borderColor={active() ? "#8f673c" : "#dfcaa1"}
-              borderWidth={active() ? 1 : 0}
+              borderColor={active() ? "#8f673c" : "#b59666"}
+              borderWidth={1}
               onPress={() => props.onSelect(opt.id)}
             >
-              <HStack padding={[4, 12, 3, 12]} align="center" justify="center">
+              <VStack height={active() ? 3 : 0} background="#9e2a2b" />
+              <HStack
+                padding={active() ? [5, 14, 6, 14] : [4, 12, 4, 12]}
+                align="center"
+                justify="center"
+              >
                 <Text
                   role={active() ? "strong" : "caption"}
                   color={active() ? "#8b2323" : "#6e4c2e"}
                   lines={1}
                 >
-                  {active() ? `◆ ${opt.label}` : opt.label}
+                  {opt.label}
                 </Text>
               </HStack>
-              <VStack height={2} background={active() ? "#9e2a2b" : "#dfcaa1"} />
             </VStack>
           );
         }}
@@ -3433,35 +3430,36 @@ export default function App() {
           {/* TAB 6: TOWN NPC HAPPINESS & PYLON GUIDE */}
           <Show when={tab() === "npcs"}>
             <VStack grow={1} spacing={8} padding={[0, 0, 12, 0]}>
-              <HStack align="center" justify="between" spacing={8}>
-                <SubTabSwitch
-                  options={[
-                    { id: "pylons", label: "8 大晶塔最佳室友" },
-                    { id: "list", label: `全部 NPC 入住条件 (${TOWN_NPCS.length})` },
-                  ]}
-                  activeId={npcMode()}
-                  onSelect={(id) => {
-                    if (id === npcMode()) return;
-                    sfxClick();
-                    setNpcMode(id === "list" ? "list" : "pylons");
-                  }}
-                />
+              <VStack spacing={0}>
+                <HStack align="end" justify="between" spacing={8}>
+                  <SubTabSwitch
+                    options={[
+                      { id: "pylons", label: "8 大晶塔最佳室友" },
+                      { id: "list", label: `全部 NPC 入住条件 (${TOWN_NPCS.length})` },
+                    ]}
+                    activeId={npcMode()}
+                    onSelect={(id) => {
+                      if (id === npcMode()) return;
+                      sfxClick();
+                      setNpcMode(id === "list" ? "list" : "pylons");
+                    }}
+                  />
 
-                <HStack
-                  padding={[3, 9, 3, 9]}
-                  background={presentNpcCount() > 0 ? "#e6f4ea" : "#f5e7cb"}
-                  borderColor={presentNpcCount() > 0 ? "#2f6e49" : "#9c7446"}
-                  borderWidth={1}
-                >
-                  <Text role="caption" color={presentNpcCount() > 0 ? "#1f5938" : "#5a391c"} lines={1}>
-                    {presentNpcCount() > 0
-                      ? `当前世界已入住 ${presentNpcCount()} 位 NPC`
-                      : "进入世界后自动同步已入住状态"}
-                  </Text>
+                  <HStack
+                    padding={[3, 9, 5, 9]}
+                    background={presentNpcCount() > 0 ? "#e6f4ea" : "#f5e7cb"}
+                    borderColor={presentNpcCount() > 0 ? "#2f6e49" : "#9c7446"}
+                    borderWidth={1}
+                  >
+                    <Text role="caption" color={presentNpcCount() > 0 ? "#1f5938" : "#5a391c"} lines={1}>
+                      {presentNpcCount() > 0
+                        ? `当前世界已入住 ${presentNpcCount()} 位 NPC`
+                        : "进入世界后自动同步已入住状态"}
+                    </Text>
+                  </HStack>
                 </HStack>
-              </HStack>
-
-              <VStack height={1} background="#c7ae82" />
+                <VStack height={2} background="#8f673c" />
+              </VStack>
 
               {/* Mode A: 8 Biome Pylon Combos */}
               <Show when={npcMode() === "pylons"}>
