@@ -75,6 +75,7 @@ public static class AkashicOreScanner
         public float SpawnX { get; set; }
         public float SpawnY { get; set; }
         public List<ServerOreRecord> Ores { get; set; } = new();
+        public List<ServerOreRecord> Structures { get; set; } = new();
     }
 
     private static string GetDataDir() => Path.Combine(AkashicBridge.GetWebRootDir(), "data");
@@ -104,6 +105,7 @@ public static class AkashicOreScanner
         float spawnX = Math.Clamp((float)Main.spawnTileX / maxX, 0f, 1f);
         float spawnY = Math.Clamp((float)Main.spawnTileY / maxY, 0f, 1f);
         var tileTable = BuildOreLookupTable();
+        var (structTileTable, shimmerSpec, allStructSpecs) = BuildStructureLookupTable();
 
         Task.Run(() =>
         {
@@ -115,17 +117,34 @@ public static class AkashicOreScanner
                     for (int y = 10; y < maxY - 10; y += 2)
                     {
                         Tile tile = Main.tile[x, y];
+                        int gy = Math.Clamp(y * GridH / maxY, 0, GridH - 1);
+
+                        if (tile.LiquidAmount > 80 && tile.LiquidType == LiquidID.Shimmer)
+                        {
+                            shimmerSpec.Grid[gy * GridW + gx] += 4;
+                            shimmerSpec.TotalTiles += 4;
+                        }
+
                         if (!tile.HasTile)
                             continue;
 
                         ushort t = tile.TileType;
+                        if (t < structTileTable.Length)
+                        {
+                            OreSpec? stSpec = structTileTable[t];
+                            if (stSpec != null)
+                            {
+                                stSpec.Grid[gy * GridW + gx] += 4;
+                                stSpec.TotalTiles += 4;
+                            }
+                        }
+
                         if (t >= tileTable.Length)
                             continue;
                         OreSpec? spec = tileTable[t];
                         if (spec == null)
                             continue;
 
-                        int gy = Math.Clamp(y * GridH / maxY, 0, GridH - 1);
                         spec.Grid[gy * GridW + gx] += 4;
                         spec.TotalTiles += 4;
                     }
@@ -139,6 +158,22 @@ public static class AkashicOreScanner
                     .Select(s => new ServerOreRecord
                     {
                         Id = s!.Id,
+                        Name = s.Name,
+                        ItemName = s.ItemName,
+                        ModKey = s.ModKey,
+                        Color = s.ColorHex,
+                        Tier = s.Tier,
+                        TotalTiles = s.TotalTiles,
+                        Grid = s.Grid
+                    })
+                    .ToList();
+
+                var discoveredStructs = allStructSpecs
+                    .Where(s => s.TotalTiles >= 16)
+                    .OrderBy(s => s.Tier)
+                    .Select(s => new ServerOreRecord
+                    {
+                        Id = s.Id,
                         Name = s.Name,
                         ItemName = s.ItemName,
                         ModKey = s.ModKey,
@@ -163,7 +198,8 @@ public static class AkashicOreScanner
                     HellY = hellY,
                     SpawnX = spawnX,
                     SpawnY = spawnY,
-                    Ores = discovered
+                    Ores = discovered,
+                    Structures = discoveredStructs
                 };
 
                 string outDir = GetDataDir();
@@ -208,6 +244,7 @@ public static class AkashicOreScanner
         float playerX = player != null ? Math.Clamp(player.Center.X / (maxX * 16f), 0f, 1f) : spawnX;
         float playerY = player != null ? Math.Clamp(player.Center.Y / (maxY * 16f), 0f, 1f) : spawnY;
         var tileTable = BuildOreLookupTable();
+        var (structTileTable, shimmerSpec, allStructSpecs) = BuildStructureLookupTable();
         byte[] tileBiomeClass = BuildBiomeClassTable();
         long requestTicks = DateTime.UtcNow.Ticks;
 
@@ -282,17 +319,33 @@ public static class AkashicOreScanner
                             }
                         }
 
+                        int gy = Math.Clamp(y * GridH / maxY, 0, GridH - 1);
+                        if (tile.LiquidAmount > 80 && tile.LiquidType == LiquidID.Shimmer)
+                        {
+                            shimmerSpec.Grid[gy * GridW + gx] += 4;
+                            shimmerSpec.TotalTiles += 4;
+                        }
+
                         if (!tile.HasTile)
                             continue;
 
                         ushort t = tile.TileType;
+                        if (t < structTileTable.Length)
+                        {
+                            OreSpec? stSpec = structTileTable[t];
+                            if (stSpec != null)
+                            {
+                                stSpec.Grid[gy * GridW + gx] += 4;
+                                stSpec.TotalTiles += 4;
+                            }
+                        }
+
                         if (t >= tileTable.Length)
                             continue;
                         OreSpec? spec = tileTable[t];
                         if (spec == null)
                             continue;
 
-                        int gy = Math.Clamp(y * GridH / maxY, 0, GridH - 1);
                         spec.Grid[gy * GridW + gx] += 4;
                         spec.TotalTiles += 4;
                     }
@@ -334,10 +387,22 @@ public static class AkashicOreScanner
                 }
 
                 object oresOut;
+                object structuresOut;
                 if (serverOres != null && serverOres.Ores.Count > 0 &&
                     serverOres.GridW == GridW && serverOres.GridH == GridH)
                 {
                     oresOut = serverOres.Ores.Select(s => new
+                    {
+                        id = s.Id,
+                        name = s.Name,
+                        itemName = s.ItemName,
+                        modKey = s.ModKey,
+                        color = s.Color,
+                        tier = s.Tier,
+                        totalTiles = s.TotalTiles,
+                        grid = s.Grid
+                    }).ToList();
+                    structuresOut = serverOres.Structures.Select(s => new
                     {
                         id = s.Id,
                         name = s.Name,
@@ -368,6 +433,21 @@ public static class AkashicOreScanner
                             grid = s.Grid
                         })
                         .ToList();
+                    structuresOut = allStructSpecs
+                        .Where(s => s.TotalTiles >= 16)
+                        .OrderBy(s => s.Tier)
+                        .Select(s => new
+                        {
+                            id = s.Id,
+                            name = s.Name,
+                            itemName = s.ItemName,
+                            modKey = s.ModKey,
+                            color = s.ColorHex,
+                            tier = s.Tier,
+                            totalTiles = s.TotalTiles,
+                            grid = s.Grid
+                        })
+                        .ToList();
                 }
 
                 var payload = new
@@ -388,7 +468,8 @@ public static class AkashicOreScanner
                     playerX,
                     playerY,
                     scannedAt = DateTime.Now.ToString("HH:mm:ss"),
-                    ores = oresOut
+                    ores = oresOut,
+                    structures = structuresOut
                 };
 
                 string outDir = GetDataDir();
@@ -598,6 +679,91 @@ public static class AkashicOreScanner
         }
 
         return table;
+    }
+
+    /// <summary>
+    /// Builds a lookup table for major Vanilla, Calamity, and Thorium world landmarks/structures
+    /// (Shimmer Aether, Draedon Labs, Jungle Temple, Dungeon, Sky Islands, Bee Hives, Abyss, Aquatic Depths).
+    /// </summary>
+    private static (OreSpec?[] tileTable, OreSpec shimmerSpec, List<OreSpec> allSpecs) BuildStructureLookupTable()
+    {
+        int count = Math.Max(TileLoader.TileCount, (int)TileID.Count);
+        var table = new OreSpec?[count];
+        var specs = new List<OreSpec>(8);
+
+        OreSpec NewSpec(string id, string name, string itemName, string modKey, string colorHex, int tier)
+        {
+            var s = new OreSpec
+            {
+                Id = id,
+                Name = name,
+                ItemName = itemName,
+                ModKey = modKey,
+                ColorHex = colorHex,
+                Tier = tier,
+                Grid = new int[GridW * GridH]
+            };
+            specs.Add(s);
+            return s;
+        }
+
+        void Bind(int tileId, OreSpec spec)
+        {
+            if (tileId >= TileID.Dirt && tileId < table.Length && table[tileId] == null)
+                table[tileId] = spec;
+        }
+
+        var shimmer = NewSpec("struct_shimmer", "微光湖（以太）", "以太块", "vanilla", "#e879f9", 1);
+        var draedonLabs = NewSpec("struct_draedon_labs", "嘉登星流实验室", "星流棱晶", "calamity", "#22d3ee", 2);
+        var temple = NewSpec("struct_temple", "丛林神庙", "丛林蜥蜴砖", "vanilla", "#f59e0b", 3);
+        var dungeon = NewSpec("struct_dungeon", "地牢", "蓝砖", "vanilla", "#818cf8", 4);
+        var skyIslands = NewSpec("struct_sky_islands", "漂浮空岛", "日盘块", "vanilla", "#38bdf8", 5);
+        var beeHives = NewSpec("struct_bee_hive", "地下蜂巢", "蜂巢", "vanilla", "#facc15", 6);
+        var abyss = NewSpec("struct_abyss", "灾厄深渊 / 硫磺海", "深渊战锤", "calamity", "#2dd4bf", 7);
+        var aquaticDepths = NewSpec("struct_aquatic_depths", "瑟银水生深渊", "海洋矿", "thorium", "#0ea5e9", 8);
+
+        Bind(TileID.LihzahrdBrick, temple);
+        Bind(TileID.BlueDungeonBrick, dungeon);
+        Bind(TileID.GreenDungeonBrick, dungeon);
+        Bind(TileID.PinkDungeonBrick, dungeon);
+        Bind(TileID.Sunplate, skyIslands);
+        Bind(TileID.Hive, beeHives);
+
+        for (int t = TileID.Count; t < count; t++)
+        {
+            ModTile? mt = TileLoader.GetTile(t);
+            if (mt == null) continue;
+            string modName = mt.Mod.Name;
+            string name = mt.Name;
+
+            if (modName.Equals("CalamityMod", StringComparison.OrdinalIgnoreCase))
+            {
+                if (name.Contains("Laboratory", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("RustedPlating", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("LabHologram", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Draedon", StringComparison.OrdinalIgnoreCase))
+                {
+                    Bind(t, draedonLabs);
+                }
+                else if (name.Contains("AbyssGravel", StringComparison.OrdinalIgnoreCase) ||
+                         name.Contains("Voidstone", StringComparison.OrdinalIgnoreCase) ||
+                         name.Contains("PlantyMush", StringComparison.OrdinalIgnoreCase))
+                {
+                    Bind(t, abyss);
+                }
+            }
+            else if (modName.Equals("ThoriumMod", StringComparison.OrdinalIgnoreCase))
+            {
+                if (name.Contains("Depths", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Marine", StringComparison.OrdinalIgnoreCase) ||
+                    name.Contains("Brackish", StringComparison.OrdinalIgnoreCase))
+                {
+                    Bind(t, aquaticDepths);
+                }
+            }
+        }
+
+        return (table, shimmer, specs);
     }
 
     private static bool IsNoiseTerrainTile(string name)

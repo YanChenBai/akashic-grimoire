@@ -141,6 +141,7 @@ export interface OreScanSummary {
   playerX: number;
   playerY: number;
   ores: OreSummaryItem[];
+  structures?: OreSummaryItem[];
 }
 
 interface NativeAkashicApi {

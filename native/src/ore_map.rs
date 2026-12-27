@@ -40,6 +40,8 @@ struct RawOreScan {
     scanned_at: String,
     #[serde(default)]
     ores: Vec<RawOreEntry>,
+    #[serde(default)]
+    structures: Vec<RawOreEntry>,
 }
 
 const fn default_tiles_y() -> u32 {
@@ -95,6 +97,7 @@ pub(crate) struct OreScanSummary {
     pub player_x: f32,
     pub player_y: f32,
     pub ores: Vec<OreSummaryItem>,
+    pub structures: Vec<OreSummaryItem>,
 }
 
 /// Holds the latest world ore scan and renders hazy `512x256` parchment biome+ore maps on demand.
@@ -152,6 +155,7 @@ impl OreMapStore {
                 player_x: self.player_x,
                 player_y: self.player_y,
                 ores: Vec::new(),
+                structures: Vec::new(),
             };
         };
 
@@ -166,70 +170,12 @@ impl OreMapStore {
         let ores = scan
             .ores
             .iter()
-            .map(|ore| {
-                let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
-                let depth_pcts = compute_depth_pcts(
-                    &ore.grid,
-                    scan.grid_w,
-                    scan.grid_h,
-                    scan.surface_y,
-                    scan.rock_y,
-                    scan.hell_y,
-                );
-                let peaks = find_top_peaks(&blurred, scan.grid_w, 3);
-                let max_val = peaks.first().map_or(1.0, |p| p.2).max(1e-4);
-                let top_zones = peaks
-                    .into_iter()
-                    .map(|(gx, gy, val)| {
-                        let nx = (gx as f32 + 0.5) / scan.grid_w as f32;
-                        let ny = (gy as f32 + 0.5) / scan.grid_h as f32;
-                        let stars = ((val / max_val) * 4.0).round().clamp(0.0, 4.0) as u8 + 1;
-                        let biome_code = sample_biome_code(scan, nx, ny);
-                        OreZoneHint {
-                            dir_label: relative_dir_label(self.player_x, self.player_y, nx, ny),
-                            biome_label: biome_display_name(biome_code, nx).to_owned(),
-                            depth_label: depth_layer_label(
-                                ny,
-                                scan.surface_y,
-                                scan.rock_y,
-                                scan.hell_y,
-                            ),
-                            dist_label: approx_distance_label(
-                                (self.player_x, self.player_y),
-                                (nx, ny),
-                                scan.max_tiles_x,
-                                scan.max_tiles_y,
-                            ),
-                            stars,
-                        }
-                    })
-                    .collect();
-
-                let abundance = if ore.total_tiles >= 20_000 {
-                    "极丰富"
-                } else if ore.total_tiles >= 6_000 {
-                    "丰富"
-                } else if ore.total_tiles >= 1_200 {
-                    "中等"
-                } else {
-                    "稀有"
-                };
-
-                OreSummaryItem {
-                    id: ore.id.clone(),
-                    name: ore.name.clone(),
-                    item_name: if ore.item_name.is_empty() {
-                        ore.name.clone()
-                    } else {
-                        ore.item_name.clone()
-                    },
-                    mod_key: ore.mod_key.clone(),
-                    color: ore.color.clone(),
-                    abundance,
-                    depth_pcts,
-                    top_zones,
-                }
-            })
+            .map(|ore| self.summarize_entry(scan, ore, false))
+            .collect();
+        let structures = scan
+            .structures
+            .iter()
+            .map(|st| self.summarize_entry(scan, st, true))
             .collect();
 
         OreScanSummary {
@@ -243,10 +189,82 @@ impl OreMapStore {
             player_x: self.player_x,
             player_y: self.player_y,
             ores,
+            structures,
         }
     }
 
-    /// Renders (or retrieves cached) `512x256` RGBA8 parchment biome+ore contour map for `ore_id`.
+    fn summarize_entry(
+        &self,
+        scan: &RawOreScan,
+        ore: &RawOreEntry,
+        is_structure: bool,
+    ) -> OreSummaryItem {
+        let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
+        let depth_pcts = compute_depth_pcts(
+            &ore.grid,
+            scan.grid_w,
+            scan.grid_h,
+            scan.surface_y,
+            scan.rock_y,
+            scan.hell_y,
+        );
+        let peaks = find_top_peaks(&blurred, scan.grid_w, 3);
+        let max_val = peaks.first().map_or(1.0, |p| p.2).max(1e-4);
+        let top_zones: Vec<OreZoneHint> = peaks
+            .into_iter()
+            .map(|(gx, gy, val)| {
+                let nx = (gx as f32 + 0.5) / scan.grid_w as f32;
+                let ny = (gy as f32 + 0.5) / scan.grid_h as f32;
+                let stars = ((val / max_val) * 4.0).round().clamp(0.0, 4.0) as u8 + 1;
+                let biome_code = sample_biome_code(scan, nx, ny);
+                OreZoneHint {
+                    dir_label: relative_dir_label(self.player_x, self.player_y, nx, ny),
+                    biome_label: biome_display_name(biome_code, nx).to_owned(),
+                    depth_label: depth_layer_label(ny, scan.surface_y, scan.rock_y, scan.hell_y),
+                    dist_label: approx_distance_label(
+                        (self.player_x, self.player_y),
+                        (nx, ny),
+                        scan.max_tiles_x,
+                        scan.max_tiles_y,
+                    ),
+                    stars,
+                }
+            })
+            .collect();
+
+        let abundance = if is_structure {
+            match top_zones.len() {
+                0 | 1 => "单处遗迹",
+                2 => "2 处区域",
+                _ => "多处分布",
+            }
+        } else if ore.total_tiles >= 20_000 {
+            "极丰富"
+        } else if ore.total_tiles >= 6_000 {
+            "丰富"
+        } else if ore.total_tiles >= 1_200 {
+            "中等"
+        } else {
+            "稀有"
+        };
+
+        OreSummaryItem {
+            id: ore.id.clone(),
+            name: ore.name.clone(),
+            item_name: if ore.item_name.is_empty() {
+                ore.name.clone()
+            } else {
+                ore.item_name.clone()
+            },
+            mod_key: ore.mod_key.clone(),
+            color: ore.color.clone(),
+            abundance,
+            depth_pcts,
+            top_zones,
+        }
+    }
+
+    /// Renders (or retrieves cached) `512x256` RGBA8 parchment biome+ore/structure map for `ore_id`.
     pub(crate) fn render_texture(&mut self, ui: &mut Ui, ore_id: &str) -> Option<(i32, u32, u32)> {
         let scan = self.scan.as_ref()?;
         let px_bucket = (self.player_x * 64.0).round() as i32;
@@ -260,8 +278,10 @@ impl OreMapStore {
         let ore = scan
             .ores
             .iter()
+            .chain(scan.structures.iter())
             .find(|o| o.id == ore_id)
-            .or_else(|| scan.ores.first())?;
+            .or_else(|| scan.ores.first())
+            .or_else(|| scan.structures.first())?;
 
         let rgba = rasterize_fuzzy_map(scan, ore, self.player_x, self.player_y);
         let handle = ui.upload_texture(&rgba, MAP_W, MAP_H, tex_format::RGBA8);
@@ -940,6 +960,7 @@ mod tests {
                 total_tiles: 1920,
                 grid,
             }],
+            structures: Vec::new(),
         };
 
         let store = OreMapStore {
@@ -1000,6 +1021,7 @@ mod tests {
                 total_tiles: 2400,
                 grid,
             }],
+            structures: Vec::new(),
         };
 
         let store = OreMapStore {

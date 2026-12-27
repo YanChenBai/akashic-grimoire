@@ -454,6 +454,7 @@ export default function App() {
   const [eventLog, setEventLog] = createSignal<EventRecord[]>([]);
   let classDetailScroll: ScrollHandle | undefined;
   const [oreRev, setOreRev] = createSignal(0);
+  const [oreMode, setOreMode] = createSignal<"ores" | "structures">("ores");
   const [selectedOreId, setSelectedOreId] = createSignal<string>("");
   const [oreModFilter, setOreModFilter] = createSignal<string>("all");
   const [scanningOre, setScanningOre] = createSignal(false);
@@ -462,14 +463,17 @@ export default function App() {
     void oreRev();
     return getOreScanSummary();
   });
+  const activeModeList = createMemo<OreSummaryItem[]>(() =>
+    oreMode() === "structures" ? (oreSummary().structures ?? []) : oreSummary().ores,
+  );
   const filteredOres = createMemo<OreSummaryItem[]>(() => {
     const f = oreModFilter();
-    const list = oreSummary().ores;
+    const list = activeModeList();
     return f === "all" ? list : list.filter((o) => o.modKey === f);
   });
   const activeOre = createMemo<OreSummaryItem | null>(() => {
     const list = filteredOres();
-    if (list.length === 0) return oreSummary().ores[0] ?? null;
+    if (list.length === 0) return activeModeList()[0] ?? null;
     const id = selectedOreId();
     return list.find((o) => o.id === id) ?? list[0]!;
   });
@@ -650,6 +654,7 @@ export default function App() {
   const jumpToOreDivination = (oreId: string) => {
     sfxClick();
     batch(() => {
+      setOreMode("ores");
       setOreModFilter("all");
       setSelectedOreId(oreId);
       setTab("ores");
@@ -2841,13 +2846,54 @@ export default function App() {
               >
                 <HStack spacing={8} align="center">
                   <Text role="strong" color="#7c3f0c" lines={1}>
-                    ◆ 阿卡西矿脉占卜
+                    ◆ 阿卡西地脉占卜
                   </Text>
+                  {/* Mode Switcher: Ores vs World Landmarks/Ruins */}
+                  <HStack spacing={3}>
+                    <HStack
+                      part="button"
+                      variant={oreMode() === "ores" ? "filled" : undefined}
+                      padding={[2, 8, 2, 8]}
+                      background={oreMode() === "ores" ? "#a36617" : "#f5e6c8"}
+                      pressedBackground="#e6cf9f"
+                      onPress={() => {
+                        sfxClick();
+                        batch(() => {
+                          setOreMode("ores");
+                          setOreModFilter("all");
+                          setSelectedOreId("");
+                        });
+                      }}
+                    >
+                      <Text role="caption" color={oreMode() === "ores" ? "#fffaf0" : "#3a2312"} lines={1}>
+                        {`矿脉 (${oreSummary().ores.length})`}
+                      </Text>
+                    </HStack>
+                    <HStack
+                      part="button"
+                      variant={oreMode() === "structures" ? "filled" : undefined}
+                      padding={[2, 8, 2, 8]}
+                      background={oreMode() === "structures" ? "#643ca3" : "#f5e6c8"}
+                      pressedBackground="#e6cf9f"
+                      onPress={() => {
+                        sfxClick();
+                        batch(() => {
+                          setOreMode("structures");
+                          setOreModFilter("all");
+                          setSelectedOreId("");
+                        });
+                      }}
+                    >
+                      <Text role="caption" color={oreMode() === "structures" ? "#faf5ff" : "#3a2312"} lines={1}>
+                        {`遗迹结构 (${(oreSummary().structures ?? []).length})`}
+                      </Text>
+                    </HStack>
+                  </HStack>
                   <Show
                     when={oreSummary().available}
                     fallback={
                       <Text role="caption" color="#6e4c2e" lines={1}>
-                        扫描当前世界生成模糊矿脉云图，为你指引挖矿大致方向
+                        扫描当前世界生成模糊矿脉与遗迹方位云图
                       </Text>
                     }
                   >
@@ -2858,7 +2904,7 @@ export default function App() {
                       borderWidth={1}
                     >
                       <Text role="caption" color="#5a391c" lines={1}>
-                        {`${oreSummary().worldName} · ${oreSummary().worldSize} · 探明 ${oreSummary().ores.length} 种矿脉`}
+                        {`${oreSummary().worldName} · ${oreSummary().worldSize}`}
                       </Text>
                     </HStack>
                     <Show when={oreSummary().scannedAt}>
@@ -2900,10 +2946,14 @@ export default function App() {
                     background="#fffaf0"
                   >
                     <Text role="title" color="#5a391c">
-                      {scanningOre() ? "正在感应世界地脉矿物分布..." : "尚未扫描当前世界矿脉"}
+                      {scanningOre()
+                        ? "正在感应世界地脉矿物与遗迹分布..."
+                        : oreMode() === "structures"
+                          ? "尚未探明世界遗迹结构"
+                          : "尚未扫描当前世界矿脉"}
                     </Text>
                     <Text role="caption" color="#7d5b3b">
-                      点击右上角「扫描全图矿脉」，后台约 0.1 秒即可生成原版 + 灾厄 + 瑟银模糊矿脉分布云图。
+                      点击右上角「重新占卜全图」，后台将同步扫描全图矿脉及微光湖、嘉登实验室、神庙、地牢、空岛与蜂巢。
                     </Text>
                   </VStack>
                 }
