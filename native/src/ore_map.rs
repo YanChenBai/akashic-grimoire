@@ -9,7 +9,15 @@ use std::{
 
 use pocket_spec::tex_format;
 use pocketjs_core::Ui;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    T: Default + Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
 
 pub(crate) const MAP_W: u32 = 512;
 pub(crate) const MAP_H: u32 = 256;
@@ -88,9 +96,9 @@ struct RawOreScan {
     player_y: f32,
     #[serde(default)]
     scanned_at: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     ores: Vec<RawOreEntry>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     structures: Vec<RawOreEntry>,
 }
 
@@ -103,15 +111,16 @@ const fn default_tiles_y() -> u32 {
 struct RawOreEntry {
     id: String,
     name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     item_name: String,
     mod_key: String,
     color: String,
     total_tiles: u32,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     grid: Vec<u32>,
     /// Exact flat tile coordinates `[x0, y0, x1, y1, ...]` for standalone 2x2 collectibles
-    /// (e.g., Life Crystal, Life Fruit) rendered as crisp point markers instead of blurred clouds.
-    #[serde(default)]
+    /// (e.g., Life Crystal, Life Fruit, Plantera Bulb) rendered as crisp point markers.
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     points: Vec<u32>,
 }
 
@@ -1565,5 +1574,37 @@ mod tests {
             rgba[mid_idx] > 120,
             "expected bright #1 pin / heart at zoomed center"
         );
+    }
+
+    #[test]
+    fn deserializes_explicit_null_points_from_csharp_json() {
+        let json = r##"{
+            "worldName": "测试世界",
+            "maxTilesX": 8400,
+            "maxTilesY": 2400,
+            "gridW": 2,
+            "gridH": 2,
+            "surfaceY": 0.25,
+            "rockY": 0.42,
+            "hellY": 0.9,
+            "spawnX": 0.5,
+            "spawnY": 0.24,
+            "playerX": 0.5,
+            "playerY": 0.25,
+            "ores": [{
+                "id": "amethyst",
+                "name": "紫晶",
+                "itemName": "紫晶",
+                "modKey": "vanilla",
+                "color": "#a855f7",
+                "totalTiles": 16,
+                "grid": [0, 4, 8, 4],
+                "points": null
+            }],
+            "structures": []
+        }"##;
+        let parsed: RawOreScan = serde_json::from_str(json).expect("must accept points: null");
+        assert_eq!(parsed.ores.len(), 1);
+        assert!(parsed.ores[0].points.is_empty());
     }
 }

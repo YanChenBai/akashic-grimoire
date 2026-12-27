@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
@@ -230,7 +231,11 @@ public static class AkashicOreScanner
                 Directory.CreateDirectory(outDir);
                 string outPath = GetServerOrePath();
                 string tmpPath = outPath + ".tmp";
-                var opts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+                var opts = new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+                };
                 File.WriteAllText(tmpPath, JsonSerializer.Serialize(payload, opts));
                 File.Move(tmpPath, outPath, overwrite: true);
             }
@@ -521,7 +526,11 @@ public static class AkashicOreScanner
                 Directory.CreateDirectory(outDir);
                 string outPath = Path.Combine(outDir, "ore_scan.json");
                 string tmpPath = outPath + ".tmp";
-                string json = JsonSerializer.Serialize(payload);
+                var jsonOpts = new JsonSerializerOptions
+                {
+                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+                };
+                string json = JsonSerializer.Serialize(payload, jsonOpts);
                 File.WriteAllText(tmpPath, json);
                 File.Move(tmpPath, outPath, overwrite: true);
 
