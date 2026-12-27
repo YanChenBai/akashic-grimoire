@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -24,6 +25,9 @@ public class AkashicOverlaySystem : ModSystem
 {
     private readonly CraftingStock _stock = new();
     private Texture2D? _texture;
+    private Texture2D? _bookCover4k;
+    private Texture2D? _bookPaper4k;
+    private bool _triedLoad4kBackdrop;
     private byte[]? _rgbaBuffer;
     private int _texW;
     private int _texH;
@@ -46,10 +50,17 @@ public class AkashicOverlaySystem : ModSystem
         if (!Main.dedServ)
         {
             var tex = _texture;
+            var cover = _bookCover4k;
+            var paper = _bookPaper4k;
             _texture = null;
+            _bookCover4k = null;
+            _bookPaper4k = null;
+            _triedLoad4kBackdrop = false;
             Main.QueueMainThreadAction(() =>
             {
                 tex?.Dispose();
+                cover?.Dispose();
+                paper?.Dispose();
             });
         }
         _rgbaBuffer = null;
@@ -189,7 +200,63 @@ public class AkashicOverlaySystem : ModSystem
             AkashicOreScanner.ScanWorldAsync();
         }
 
-        Main.spriteBatch.Draw(_texture, destRect, Color.White);
+        Ensure4kBackdropLoaded();
+        if (_bookCover4k != null && !_bookCover4k.IsDisposed && _bookPaper4k != null && !_bookPaper4k.IsDisposed)
+        {
+            // 4-Pass Native 4K GPU Book Composition (2160x1488 cover & paper stay razor-sharp on 4K displays!)
+            // Layer 1 (Back): 4K leather cover + brass corners (logical y=16..760)
+            // Layer 2: Bookmark tabs strip (logical y=0..56) sitting in front of the leather cover
+            // Layer 3: 4K cream parchment paper (logical y=16..760) overlapping the tab bottoms cleanly
+            // Layer 4 (Front): UI page content (logical y=56..760)
+            int coverTopPx = (int)Math.Round(destRect.Height * (16.0 / h));
+            var bookRect = new Rectangle(
+                destRect.X,
+                destRect.Y + coverTopPx,
+                destRect.Width,
+                destRect.Height - coverTopPx);
+            int tabSplitH = Math.Min(56, h);
+            int tabDestH = (int)Math.Round(destRect.Height * (tabSplitH / (double)h));
+            var tabSrc = new Rectangle(0, 0, w, tabSplitH);
+            var tabDest = new Rectangle(destRect.X, destRect.Y, destRect.Width, tabDestH);
+            var bodySrc = new Rectangle(0, tabSplitH, w, h - tabSplitH);
+            var bodyDest = new Rectangle(destRect.X, destRect.Y + tabDestH, destRect.Width, destRect.Height - tabDestH);
+
+            Main.spriteBatch.Draw(_bookCover4k, bookRect, Color.White);
+            Main.spriteBatch.Draw(_texture, tabDest, tabSrc, Color.White);
+            Main.spriteBatch.Draw(_bookPaper4k, bookRect, Color.White);
+            Main.spriteBatch.Draw(_texture, bodyDest, bodySrc, Color.White);
+        }
+        else
+        {
+            Main.spriteBatch.Draw(_texture, destRect, Color.White);
+        }
+    }
+
+    private void Ensure4kBackdropLoaded()
+    {
+        if (_triedLoad4kBackdrop)
+            return;
+        _triedLoad4kBackdrop = true;
+        try
+        {
+            string assetsDir = Path.Combine(AkashicBridge.GetWebRootDir(), "assets");
+            string coverPath = Path.Combine(assetsDir, "book-cover-4k.png");
+            string paperPath = Path.Combine(assetsDir, "book-paper-4k.png");
+            if (!File.Exists(coverPath) || !File.Exists(paperPath))
+                return;
+
+            using (var fs = File.OpenRead(coverPath))
+                _bookCover4k = Texture2D.FromStream(Main.graphics.GraphicsDevice, fs);
+            using (var fs = File.OpenRead(paperPath))
+                _bookPaper4k = Texture2D.FromStream(Main.graphics.GraphicsDevice, fs);
+        }
+        catch
+        {
+            _bookCover4k?.Dispose();
+            _bookPaper4k?.Dispose();
+            _bookCover4k = null;
+            _bookPaper4k = null;
+        }
     }
 
     /// <summary>

@@ -37,6 +37,7 @@ pub(crate) enum SpriteLookup {
 pub(crate) struct SpriteCache {
     web_root: PathBuf,
     live_game_mode: bool,
+    native_backdrop: bool,
     item_frames: HashMap<i32, u32>,
     item_handles: HashMap<i32, Option<LoadedTexture>>,
     item_gray_handles: HashMap<i32, Option<LoadedTexture>>,
@@ -53,10 +54,15 @@ impl SpriteCache {
             .and_then(|data| serde_json::from_slice(&data).ok())
             .unwrap_or_default();
 
+        let native_backdrop = std::env::var_os("AKASHIC_OFFLINE_BACKDROP").is_none()
+            && web_root.join("assets").join("book-cover-4k.png").is_file()
+            && web_root.join("assets").join("book-paper-4k.png").is_file();
+
         Self {
             web_root,
             item_frames,
             live_game_mode: false,
+            native_backdrop,
             item_handles: HashMap::with_capacity(512),
             item_gray_handles: HashMap::with_capacity(32),
             boss_handles: HashMap::with_capacity(48),
@@ -74,6 +80,10 @@ impl SpriteCache {
 
     pub(crate) fn set_live_game_mode(&mut self, enabled: bool) {
         self.live_game_mode = enabled;
+    }
+
+    pub(crate) fn has_native_backdrop(&self) -> bool {
+        self.native_backdrop
     }
 
     /// Looks up an item sprite with zero GPU stall:
@@ -238,8 +248,18 @@ impl SpriteCache {
     }
 
     /// Loads a UI layer PNG asset (`book-cover.png` and `book-paper.png` are pre-compiled in DLL).
+    /// When native 4K GPU backdrops exist (`web/assets/book-*-4k.png`), returns `None` so FNA
+    /// renders the razor-sharp 2160x1488 book layers directly while PocketJS stays transparent.
     pub(crate) fn get_or_load_asset(&mut self, ui: &mut Ui, name: &str) -> Option<LoadedTexture> {
         if name.is_empty() || name.contains("..") || name.contains('/') || name.contains('\\') {
+            return None;
+        }
+        if self.native_backdrop
+            && matches!(
+                name,
+                "book-cover.png" | "book-paper.png" | "parchment-frame.png"
+            )
+        {
             return None;
         }
         if let Some(&cached) = self.asset_handles.get(name) {

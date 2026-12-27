@@ -628,6 +628,12 @@ impl PocketEngine {
         let fb = self.fb.borrow();
         let n = dst.len().min(fb.pixels.len()) & !3;
         dst[..n].copy_from_slice(&fb.pixels[..n]);
+        let native_backdrop = self.bridge.borrow().sprites.has_native_backdrop();
+        if native_backdrop {
+            // Key out `#fe01fe` everywhere so FNA's native 4K book cover & parchment shine through.
+            key_chroma_slice(&mut dst[..n]);
+            return n;
+        }
         // Key out `#fe01fe` canvas chroma around the outer book silhouette and top bookmark strip
         // (skipping the guaranteed-opaque book interior `y in 64..730, x in 40..1040` for 5x speed).
         let stride = (FRAME_W * 4) as usize;
