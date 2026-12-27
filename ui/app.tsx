@@ -218,6 +218,35 @@ function chunkTriples<T>(items: readonly T[]): [T, T | null, T | null][] {
   return rows;
 }
 
+function CraftingStation(props: { name: string }) {
+  // 图鉴导出的“恶魔 / 猩红祭坛”省略了第一个祭坛的后缀。
+  const names = () => props.name === "恶魔 / 猩红祭坛"
+    ? ["恶魔祭坛", "猩红祭坛"]
+    : props.name.split(" / ");
+
+  return (
+    <HStack spacing={6} align="center">
+      <Text role="caption" color="#6e4c2e">制作站</Text>
+      <For each={names()}>
+        {(name, index) => {
+          const type = findItemTypeByName(name);
+          return (
+            <HStack spacing={5} align="center">
+              <Show when={index() > 0}>
+                <Text role="caption" color="#805731">/</Text>
+              </Show>
+              <Show when={type > 0}>
+                <SpriteSlot itemType={type} size={32} />
+              </Show>
+              <Text role="caption" color="#7c4a0c" lines={1}>{name}</Text>
+            </HStack>
+          );
+        }}
+      </For>
+    </HStack>
+  );
+}
+
 function Quantity(props: { material: Requirement }) {
   const color = () => {
     const { count, available } = props.material;
@@ -1638,7 +1667,7 @@ export default function App() {
                                     onPress={() => navigateByName(sName)}
                                   >
                                     <HStack spacing={6} align="center" grow={1}>
-                                      <SpriteSlot itemType={sType()} size={28} />
+                                      <SpriteSlot itemType={sType()} size={36} />
                                       <Text role="strong" color="#362010" lines={1}>
                                         {sName}
                                       </Text>
@@ -1657,15 +1686,8 @@ export default function App() {
                                     }
                                   >
                                     <VStack spacing={4}>
-                                      <Show when={sDetail()?.station}>
-                                        <HStack spacing={4} align="center">
-                                          <Text role="caption" color="#6e4c2e" lines={1}>
-                                            制作站：
-                                          </Text>
-                                          <Text role="caption" color="#7c4a0c" lines={1}>
-                                            {sDetail()!.station!}
-                                          </Text>
-                                        </HStack>
+                                      <Show keyed when={sDetail()?.station}>
+                                        {(name) => <CraftingStation name={name} />}
                                       </Show>
 
                                       <VStack spacing={4}>
@@ -1687,7 +1709,7 @@ export default function App() {
                                                 }
                                               >
                                                 <HStack spacing={4} align="center" grow={1}>
-                                                  <SpriteSlot itemType={i1.itemType} size={24} />
+                                                  <SpriteSlot itemType={i1.itemType} size={32} />
                                                   <Text role="caption" color="#362010" lines={1}>
                                                     {i1.name}
                                                   </Text>
@@ -1714,7 +1736,7 @@ export default function App() {
                                                     <HStack spacing={4} align="center" grow={1}>
                                                       <SpriteSlot
                                                         itemType={ing2().itemType}
-                                                        size={24}
+                                                        size={32}
                                                       />
                                                       <Text role="caption" color="#362010" lines={1}>
                                                         {ing2().name}
