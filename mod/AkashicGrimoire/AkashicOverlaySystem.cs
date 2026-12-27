@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using ReLogic.Content;
 using ReLogic.Graphics;
 using Terraria;
 using Terraria.Audio;
@@ -30,6 +31,7 @@ public class AkashicOverlaySystem : ModSystem
     private Texture2D? _texture;
     private Texture2D? _bookCover4k;
     private Texture2D? _bookPaper4k;
+    private bool _owns4kTextures;
     private bool _triedLoad4kBackdrop;
     private byte[]? _rgbaBuffer;
     private int _texW;
@@ -73,11 +75,12 @@ public class AkashicOverlaySystem : ModSystem
         if (!Main.dedServ)
         {
             var tex = _texture;
-            var cover = _bookCover4k;
-            var paper = _bookPaper4k;
+            var cover = _owns4kTextures ? _bookCover4k : null;
+            var paper = _owns4kTextures ? _bookPaper4k : null;
             _texture = null;
             _bookCover4k = null;
             _bookPaper4k = null;
+            _owns4kTextures = false;
             _triedLoad4kBackdrop = false;
             Main.QueueMainThreadAction(() =>
             {
@@ -262,23 +265,47 @@ public class AkashicOverlaySystem : ModSystem
         _triedLoad4kBackdrop = true;
         try
         {
+            if (ModContent.HasAsset("AkashicGrimoire/Assets/book-cover-4k")
+                && ModContent.HasAsset("AkashicGrimoire/Assets/book-paper-4k"))
+            {
+                _bookCover4k = ModContent.Request<Texture2D>(
+                    "AkashicGrimoire/Assets/book-cover-4k",
+                    AssetRequestMode.ImmediateLoad).Value;
+                _bookPaper4k = ModContent.Request<Texture2D>(
+                    "AkashicGrimoire/Assets/book-paper-4k",
+                    AssetRequestMode.ImmediateLoad).Value;
+                _owns4kTextures = false;
+                Mod.Logger.Info($"[AkashicGrimoire] Loaded embedded 4K book backdrop ({_bookCover4k.Width}x{_bookCover4k.Height}).");
+                return;
+            }
+
             string assetsDir = Path.Combine(AkashicBridge.GetWebRootDir(), "assets");
             string coverPath = Path.Combine(assetsDir, "book-cover-4k.png");
             string paperPath = Path.Combine(assetsDir, "book-paper-4k.png");
             if (!File.Exists(coverPath) || !File.Exists(paperPath))
+            {
+                Mod.Logger.Warn($"[AkashicGrimoire] 4K book backdrop assets missing at {assetsDir}");
                 return;
+            }
 
             using (var fs = File.OpenRead(coverPath))
                 _bookCover4k = Texture2D.FromStream(Main.graphics.GraphicsDevice, fs);
             using (var fs = File.OpenRead(paperPath))
                 _bookPaper4k = Texture2D.FromStream(Main.graphics.GraphicsDevice, fs);
+            _owns4kTextures = true;
+            Mod.Logger.Info($"[AkashicGrimoire] Loaded external 4K book backdrop ({_bookCover4k.Width}x{_bookCover4k.Height}).");
         }
-        catch
+        catch (Exception ex)
         {
-            _bookCover4k?.Dispose();
-            _bookPaper4k?.Dispose();
+            Mod.Logger.Warn($"[AkashicGrimoire] Failed to load 4K book backdrop: {ex}");
+            if (_owns4kTextures)
+            {
+                _bookCover4k?.Dispose();
+                _bookPaper4k?.Dispose();
+            }
             _bookCover4k = null;
             _bookPaper4k = null;
+            _owns4kTextures = false;
         }
     }
 
