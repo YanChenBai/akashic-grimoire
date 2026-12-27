@@ -3664,13 +3664,13 @@ export default function App() {
                                         <Text role="caption" color="#6e4c2e">
                                           {n().unlockDetail}
                                         </Text>
-                                        <Show when={(n().reqItems?.length ?? 0) > 0 || (n().reqBosses?.length ?? 0) > 0}>
+                                        <Show when={(n().reqItems?.length ?? 0) > 0}>
                                           <HStack spacing={4} align="center">
                                             <For each={(n().reqItems ?? []).slice(0, 2)}>
                                               {(ref) => (
                                                 <HStack
                                                   part="button"
-                                                  padding={[1, 6, 1, 3]}
+                                                  padding={[1, 5, 1, 3]}
                                                   spacing={3}
                                                   align="center"
                                                   background="#fbf0de"
@@ -3684,11 +3684,15 @@ export default function App() {
                                                 </HStack>
                                               )}
                                             </For>
-                                            <For each={(n().reqBosses ?? []).slice(0, 1)}>
+                                          </HStack>
+                                        </Show>
+                                        <Show when={(n().reqBosses?.length ?? 0) > 0}>
+                                          <HStack spacing={4} align="center">
+                                            <For each={(n().reqBosses ?? []).slice(0, 2)}>
                                               {(b) => (
                                                 <HStack
                                                   part="button"
-                                                  padding={[1, 6, 1, 4]}
+                                                  padding={[1, 5, 1, 3]}
                                                   spacing={3}
                                                   align="center"
                                                   background={defeated()[b.bossId] ? "#e6f4ea" : "#fbe8e8"}
