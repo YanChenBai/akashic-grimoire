@@ -1,22 +1,62 @@
-# [AkashicGrimoire](https://github.com/YanChenBai/akashic-grimoire)
+<div align="center">
+  <img src="mod/AkashicGrimoire/icon.png" width="88" alt="阿卡西魔典">
+  <h1>阿卡西魔典 · AkashicGrimoire</h1>
+  <p>在 Terraria 里查配方、找矿脉、追踪下一件装备。</p>
+  <p><strong>v0.0.1</strong> · tModLoader 1.4.4 · Windows x64 客户端 · Windows / Linux 独立服务器</p>
+</div>
 
-阿卡西魔典是 tModLoader 1.4.4 的游戏内图鉴，提供物品检索、合成树、Boss 进度、地脉占卜和目标追踪。
+## 从一件物品开始
 
-| 模块 | 源码 | 构建产物 |
+把鼠标悬停在物品上，按 **K** 打开详情。沿合成树展开缺少的材料，把想做的装备加入清单，再为需要采集的材料打开地脉占卜。合上书后，浮窗会继续显示目标进度、当前坐标和目的地方向。
+
+| 功能 | 用法 |
+| --- | --- |
+| 物品图鉴 | 按名称、拼音或描述搜索，按模组来源、分类和职业筛选。来源支持多选。 |
+| 合成树 | 向下查看原料、合成站和材料缺口，向上查看可以做成哪些物品。 |
+| 地脉占卜 | 查看矿区、宝石和生命水晶等点位。滚轮围绕鼠标缩放，左键拖动，缩回 1.0× 恢复全图。 |
+| 追踪清单 | 点击数量直接编辑，在卡片上切换追踪或移除。可保存多个目标，同时导航一个目标。 |
+| Boss 流程 | 根据当前世界的讨伐进度更新节点，查看召唤方式、配方和掉落。 |
+| 职业、模组与城镇 | 查阅职业阶段建议、模组手册和城镇 NPC 入住条件。 |
+
+**常用操作**　按 **F6** 或输入 `/akashic` 开关魔典。按 **Esc** 先收起筛选浮层，再关闭魔典。拖动浮窗标题栏可移动，单击可折叠。快捷键可在 tModLoader 的按键设置里修改。
+
+## 安装
+
+源码仓库不包含编译产物、第三方模组或世界存档。已有客户端安装包时，可在退出游戏后运行包内的 `一键安装.bat`，也可以按下方目录手动安装。从源码构建请跳到[开发与构建](#开发与构建)。
+
+### Windows 客户端
+
+将下列文件放到“文档”下的 `My Games/Terraria/tModLoader/`，在模组管理中启用 **阿卡西魔典** 并重新加载。更新时一起替换这三个文件。
+
+```text
+tModLoader/
+├── Mods/
+│   └── AkashicGrimoire.tmod
+└── AkashicGrimoireHost/
+    └── pocket/
+        ├── akashic_grimoire_native.dll
+        └── ui.pkb
+```
+
+词典、追踪清单、浮窗位置和地图快照保存在 `AkashicGrimoireHost/resources/data/`。更新时保留这个目录。更换模组组合后，如果词条或物品图标对应不上，可在游戏聊天框输入 `/akashicexport` 重新导出词典并重启游戏。
+
+### 联机与独立服务器
+
+模组使用 `side = Both`。服务器和所有玩家都需要启用同一版本的 `AkashicGrimoire.tmod`。独立服务器只需把该文件放进服务器使用的 `Mods/` 目录，并将 `AkashicGrimoire` 加入已有的 `Mods/enabled.json` 列表。无需安装原生渲染库或 UI 包。
+
+- 服务器加载世界后扫描并缓存矿脉和点位，玩家进服时分片接收压缩快照。
+- 采矿和放置方块后按批次同步变化。进入困难模式、砸祭坛或击败相关 Boss 后，自动安排重新扫描。
+- 客户端叠加自己的探索记录。**未探索的地形保持黑色，但资源点位仍然可见。** 开服前请确认这符合团队的探索规则。
+
+## 开发与构建
+
+| 目录 | 职责 | 产物 |
 | --- | --- | --- |
-| tModLoader 模组 | `mod/AkashicGrimoire` | `AkashicGrimoire.tmod` |
-| SolidJS / PocketJS 界面 | `ui` | `ui/dist/ui.pkb` |
-| Rust 渲染库 | `native` | `native/target/release/akashic_grimoire_native.dll` |
+| [mod/AkashicGrimoire](mod/AkashicGrimoire) | C# 游戏接入、世界扫描、联机同步和浮窗 | `AkashicGrimoire.tmod` |
+| [ui](ui) | SolidJS 和 PocketJS 书页界面 | `ui/dist/ui.pkb` |
+| [native](native) | Rust 渲染、索引、地图与纹理缓存 | `native/target/release/akashic_grimoire_native.dll` |
 
-联机时客户端和服务端应启用同一版本的 `AkashicGrimoire.tmod`。独立服务器使用 C# 扫描世界并同步矿脉。Windows 客户端还需要将界面包和渲染库放入 tModLoader 用户目录下的 `AkashicGrimoireHost/pocket/`。
-
-在游戏中按 F6 或输入 `/akashic` 打开魔典。`AkashicGrimoireHost/resources/data/` 存放词典、地图快照和追踪清单。更新时请同时替换模组、原生库和界面包，保留个人数据。
-
-书页背景已内嵌在原生库中。可见物品和 Boss 头像直接取自游戏纹理，每帧最多回读 4 张，耗时达到 1 毫秒后暂停发起新的回读。魔典使用 LRU 缓存，最多保留 384 张图标，RGBA 像素数据上限为 24 MiB。该上限不包括游戏自身的纹理、临时缓冲区和书页。
-
-## 构建与验证
-
-在仓库根目录使用 PowerShell 7 运行下列命令。无头测试默认读取本机的 `AkashicGrimoireHost/resources`，可通过环境变量 `AKASHIC_RESOURCES` 指定测试数据目录。
+在 Windows 上准备 tModLoader、.NET SDK、Bun、支持 Rust 2024 edition 的工具链和 PowerShell 7。在仓库根目录运行以下命令。
 
 ```powershell
 Push-Location ui
@@ -26,9 +66,33 @@ Pop-Location
 Push-Location native
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo build --release
 Pop-Location
-
-uv run --with pillow python native/tests/verify_map.py
-uv run --with pillow python native/tests/verify_sprites.py
 ```
 
-将 `mod/AkashicGrimoire` 同步至 tModLoader 的 `ModSources` 后，可在模组开发菜单中编译模组。构建前请退出正在使用客户端文件的游戏实例。
+将 `mod/AkashicGrimoire` 复制到 tModLoader 的 `ModSources/`，在「模组开发」菜单编译。也可用以下命令在临时目录构建，按需修改 Steam 安装路径。
+
+```powershell
+$game = "C:\Program Files (x86)\Steam\steamapps\common\tModLoader"
+$stage = Join-Path $env:TEMP ("AkashicGrimoire-" + [guid]::NewGuid())
+$src = Join-Path $stage "ModSources\AkashicGrimoire"
+New-Item -ItemType Directory -Path $src -Force | Out-Null
+Copy-Item "mod\AkashicGrimoire\*" $src -Recurse
+Push-Location $game
+dotnet tModLoader.dll -build "$src" -savedirectory "$stage"
+Pop-Location
+Get-Item "$stage\tModLoader\Mods\AkashicGrimoire.tmod"
+```
+
+### 无头验证
+
+先进入一个世界，等地脉扫描完成，生成词典和地图快照。安装 [uv](https://docs.astral.sh/uv/) 后，在仓库根目录运行以下命令。默认读取本机的 `AkashicGrimoireHost/resources`，也可将环境变量 `AKASHIC_RESOURCES` 指向包含 `data/` 的测试目录。
+
+```powershell
+uv run --with pillow python -B native/tests/verify_map.py
+uv run --with pillow python -B native/tests/verify_sprites.py
+```
+
+地图测试以 2160×1520 渲染，检查筛选浮层、工具栏、鼠标锚点、拖拽和复位。纹理测试模拟游戏回传，检查离屏请求、缓存复用和淘汰。真实帧耗时与多人同步仍需在游戏内验证。
+
+### 图标缓存
+
+书页背景内嵌在原生库中。魔典按可见区域请求物品和 Boss 纹理，每帧最多回读 4 张，累计耗时达到 1 毫秒后停止发起新请求。LRU 缓存最多保留 384 张图标，解码后的 RGBA 像素上限为 24 MiB，不含游戏自身纹理、书页和临时缓冲区。

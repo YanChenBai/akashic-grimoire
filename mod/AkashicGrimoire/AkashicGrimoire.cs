@@ -47,6 +47,8 @@ public static class AkashicBridge
     private static volatile bool _initialized;
     private static bool _prewarmStarted;
     private static IntPtr _loadedDllHandle;
+    private static bool _incompatibleEngine;
+    private static bool _mismatchReported;
 
     public static bool IsOpen { get; private set; }
 
@@ -132,6 +134,9 @@ public static class AkashicBridge
             if (_initialized)
                 return true;
 
+            if (_incompatibleEngine)
+                return ReportEngineMismatch(silent);
+
             string dllPath = GetNativeDllPath();
             if (!File.Exists(dllPath))
             {
@@ -150,6 +155,18 @@ public static class AkashicBridge
 
             try
             {
+                // Multiplayer can replace the tmod without replacing the external DLL.
+                // Validate every binding before the render loop calls any of them.
+                var handle = ResolveNativeLibrary("akashic_grimoire_native", typeof(AkashicNative).Assembly, null);
+                if (handle == IntPtr.Zero)
+                    throw new DllNotFoundException(dllPath);
+                foreach (var method in typeof(AkashicNative).GetMethods(BindingFlags.NonPublic | BindingFlags.Static))
+                {
+                    var import = method.GetCustomAttribute<DllImportAttribute>();
+                    if (import != null && !NativeLibrary.TryGetExport(handle, import.EntryPoint ?? method.Name, out _))
+                        return ReportEngineMismatch(silent);
+                }
+
                 byte[] resourceBytes = Encoding.UTF8.GetBytes(GetResourceRootDir());
                 byte[] pkbBytes = Encoding.UTF8.GetBytes(pkbPath);
                 int rc = AkashicNative.Init(
@@ -170,6 +187,10 @@ public static class AkashicBridge
                     Main.NewText($"[阿卡西魔典] PocketJS 初始化失败: {errMsg}", 255, 110, 110);
                 }
             }
+            catch (EntryPointNotFoundException)
+            {
+                return ReportEngineMismatch(silent);
+            }
             catch (Exception ex)
             {
                 if (!silent)
@@ -178,6 +199,17 @@ public static class AkashicBridge
 
             return false;
         }
+    }
+
+    private static bool ReportEngineMismatch(bool silent)
+    {
+        _incompatibleEngine = true;
+        if (!silent && !_mismatchReported)
+        {
+            _mismatchReported = true;
+            Main.NewText("[阿卡西魔典] 模组和原生库版本不匹配。请退出游戏，安装与服务器一致的完整客户端包。", 255, 110, 110);
+        }
+        return false;
     }
 
     public static void Toggle()
@@ -256,6 +288,8 @@ public static class AkashicBridge
         lock (_initLock)
         {
             _prewarmStarted = false;
+            _incompatibleEngine = false;
+            _mismatchReported = false;
             if (_initialized)
             {
                 try

@@ -1,5 +1,6 @@
 {
   "name": "AkashicGrimoire",
+  "version": "0.0.1",
   "private": true,
   "repository": "github:YanChenBai/akashic-grimoire",
   "type": "module",

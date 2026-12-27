@@ -1,6 +1,6 @@
 [package]
 name = "AkashicGrimoire"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 repository = "https://github.com/YanChenBai/akashic-grimoire"
 description = "AkashicGrimoire PocketJS + Rust software-rasterized FNA Texture2D overlay DLL for Terraria tModLoader"
