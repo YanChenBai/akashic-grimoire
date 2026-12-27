@@ -1515,7 +1515,7 @@ export default function App() {
                         (b.summonItems?.length ?? 0) >= 2
                           ? 586
                           : (b.summonItems?.length ?? 0) === 1
-                            ? 476
+                            ? 456
                             : 360
                       }
                       padding={[12, 12, 12, 14]}
@@ -1562,19 +1562,22 @@ export default function App() {
 
                         <HStack
                           part="button"
-                          padding={[2, 7, 2, 7]}
+                          width={24}
+                          height={24}
+                          align="center"
+                          justify="center"
                           background="#f5e6c8"
                           pressedBackground="#e6cf9f"
                           onPress={() => setOpenBossId(null)}
                         >
-                          <Text role="caption" color="#362010" lines={1}>
+                          <Text role="strong" color="#362010" lines={1}>
                             ×
                           </Text>
                         </HStack>
                       </HStack>
 
                       <Scroll grow={1} height="fill">
-                        <VStack spacing={8} padding={[0, 4, 8, 0]}>
+                        <VStack spacing={14} padding={[0, 4, 8, 0]}>
                       {/* Stamp Defeated Action Button */}
                       <HStack spacing={8} align="center">
                         <HStack
@@ -1602,7 +1605,6 @@ export default function App() {
                         </Text>
                       </Show>
 
-                      <VStack height={1} background="#d4bc92" />
 
                       <VStack spacing={4}>
                         <Text role="caption" color="#362010">
@@ -1614,10 +1616,9 @@ export default function App() {
                       </VStack>
 
                       <Show when={(b.summonItems?.length ?? 0) > 0}>
-                        <VStack height={1} background="#d4bc92" />
                         <VStack spacing={6}>
                           <Text role="strong" color="#8c4e0e">
-                            召唤物品与合成配方
+                            召唤物品
                           </Text>
                           <For each={b.summonItems ?? []}>
                             {(sName) => {
@@ -1626,13 +1627,7 @@ export default function App() {
                               const summonPlan = createMemo(() => computePlan(sDetail()));
                               const sType = () => sDetail()?.itemType ?? findItemTypeByName(sName);
                               return (
-                                <VStack
-                                  padding={[6, 8, 6, 8]}
-                                  spacing={5}
-                                  background="#fff9eb"
-                                  borderColor="#b89764"
-                                  borderWidth={1}
-                                >
+                                <VStack spacing={6}>
                                   <HStack
                                     part="button"
                                     padding={[3, 7, 3, 5]}
@@ -1644,7 +1639,7 @@ export default function App() {
                                     onPress={() => navigateByName(sName)}
                                   >
                                     <HStack spacing={6} align="center" grow={1}>
-                                      <SpriteSlot itemType={sType()} size={20} />
+                                      <SpriteSlot itemType={sType()} size={28} />
                                       <Text role="strong" color="#362010" lines={1}>
                                         {sName}
                                       </Text>
@@ -1668,16 +1663,9 @@ export default function App() {
                                           <Text role="caption" color="#6e4c2e" lines={1}>
                                             制作站：
                                           </Text>
-                                          <HStack
-                                            padding={[1, 5, 1, 5]}
-                                            background="#f5e7cb"
-                                            borderColor="#b89764"
-                                            borderWidth={1}
-                                          >
-                                            <Text role="caption" color="#7c4a0c" lines={1}>
-                                              {sDetail()!.station!}
-                                            </Text>
-                                          </HStack>
+                                          <Text role="caption" color="#7c4a0c" lines={1}>
+                                            {sDetail()!.station!}
+                                          </Text>
                                         </HStack>
                                       </Show>
 
@@ -1691,10 +1679,8 @@ export default function App() {
                                                 spacing={4}
                                                 align="center"
                                                 justify="between"
-                                                background="#faf0d7"
+                                                background="#f5e7cb"
                                                 pressedBackground="#e6cf9f"
-                                                borderColor="#c9ad7e"
-                                                borderWidth={1}
                                                 onPress={() =>
                                                   i1.id
                                                     ? navigateItem(i1.id)
@@ -1702,7 +1688,7 @@ export default function App() {
                                                 }
                                               >
                                                 <HStack spacing={4} align="center" grow={1}>
-                                                  <SpriteSlot itemType={i1.itemType} size={16} />
+                                                  <SpriteSlot itemType={i1.itemType} size={24} />
                                                   <Text role="caption" color="#362010" lines={1}>
                                                     {i1.name}
                                                   </Text>
@@ -1718,10 +1704,8 @@ export default function App() {
                                                     spacing={4}
                                                     align="center"
                                                     justify="between"
-                                                    background="#faf0d7"
+                                                    background="#f5e7cb"
                                                     pressedBackground="#e6cf9f"
-                                                    borderColor="#c9ad7e"
-                                                    borderWidth={1}
                                                     onPress={() =>
                                                       ing2().id
                                                         ? navigateItem(ing2().id!)
@@ -1731,7 +1715,7 @@ export default function App() {
                                                     <HStack spacing={4} align="center" grow={1}>
                                                       <SpriteSlot
                                                         itemType={ing2().itemType}
-                                                        size={16}
+                                                        size={24}
                                                       />
                                                       <Text role="caption" color="#362010" lines={1}>
                                                         {ing2().name}
@@ -1754,11 +1738,10 @@ export default function App() {
                         </VStack>
                       </Show>
 
-                      <VStack height={1} background="#d4bc92" />
 
                       <VStack spacing={5}>
-                        <Text role="strong" color="#5a391c">
-                          核心掉落（点击查合成）
+                        <Text role="strong" color="#8c4e0e">
+                          核心掉落
                         </Text>
                         <VStack spacing={5}>
                           <For each={chunkPairs(b.drops)}>
@@ -1774,7 +1757,7 @@ export default function App() {
                                   pressedBackground="#e6cf9f"
                                   onPress={() => navigateByName(d1)}
                                 >
-                                  <SpriteSlot itemType={findItemTypeByName(d1)} size={18} />
+                                  <SpriteSlot itemType={findItemTypeByName(d1)} size={26} />
                                   <Text role="caption" color="#362010" lines={1}>
                                     {d1}
                                   </Text>
@@ -1791,7 +1774,7 @@ export default function App() {
                                       pressedBackground="#e6cf9f"
                                       onPress={() => navigateByName(drop2())}
                                     >
-                                      <SpriteSlot itemType={findItemTypeByName(drop2())} size={18} />
+                                      <SpriteSlot itemType={findItemTypeByName(drop2())} size={26} />
                                       <Text role="caption" color="#362010" lines={1}>
                                         {drop2()}
                                       </Text>
@@ -1806,7 +1789,7 @@ export default function App() {
 
                       <Show when={b.tips && b.tips!.length > 0}>
                         <VStack spacing={3}>
-                          <Text role="strong" color="#5a391c">
+                          <Text role="strong" color="#8c4e0e">
                             讨伐要点
                           </Text>
                           <For each={b.tips ?? []}>
