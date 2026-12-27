@@ -37,7 +37,6 @@ public partial class AkashicOverlaySystem : ModSystem
     private int _prevScrollWheel;
     private int _zoomOffset;
     private int _configuredZoom;
-    private bool _liveSpritesEnabled;
     private bool _loggedViewport;
     private Color[] _spriteColorScratch = Array.Empty<Color>();
     private byte[] _spriteByteScratch = Array.Empty<byte>();
@@ -195,13 +194,6 @@ public partial class AkashicOverlaySystem : ModSystem
         if (!AkashicBridge.EnsureInitialized())
             return;
 
-        if (!_liveSpritesEnabled)
-        {
-            AkashicNative.SetLiveSprites(1);
-            _liveSpritesEnabled = true;
-        }
-
-        _stock.Update(Main.LocalPlayer);
         DrainLiveSpriteRequests();
 
         int w = (int)AkashicNative.Width();
@@ -573,37 +565,35 @@ public partial class AkashicOverlaySystem : ModSystem
         }
     }
 
-    /// <summary>
-    /// Serves item textures not found on disk directly from Terraria's live `TextureAssets.Item`
-    /// at a 1-per-frame GPU readback budget (prevents GPU pipeline stalls while covering 100% of mods).
-    /// </summary>
+    // Read back at most four textures, stopping earlier if the GPU is busy.
     private void DrainLiveSpriteRequests()
     {
-        for (int served = 0; served < 1; served++)
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (int served = 0; served < 4; served++)
         {
-            int itemType = AkashicNative.PollSpriteRequest();
-            if (itemType <= 0)
+            if (served > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 1)
                 break;
-
-            if (itemType >= TextureAssets.Item.Length)
-            {
-                AkashicNative.UploadSpriteRgba(itemType, Array.Empty<byte>(), 0, 0, 0);
-                continue;
-            }
+            int key = AkashicNative.PollSpriteRequest();
+            if (key == 0) break;
 
             try
             {
-                Main.instance.LoadItem(itemType);
-                var asset = TextureAssets.Item[itemType];
-                var tex = asset?.Value;
+                Texture2D? tex = null;
+                if (key < 0)
+                    tex = AkashicDataExporter.GetBossHead((-key - 1) / 2);
+                else if (key < TextureAssets.Item.Length)
+                {
+                    Main.instance.LoadItem(key);
+                    tex = TextureAssets.Item[key]?.Value;
+                }
+
                 if (tex == null || tex.IsDisposed || tex.Width <= 0 || tex.Height <= 0)
                 {
-                    AkashicNative.UploadSpriteRgba(itemType, Array.Empty<byte>(), 0, 0, 0);
+                    AkashicNative.UploadSpriteRgba(key, Array.Empty<byte>(), 0, 0, 0);
                     continue;
                 }
 
-                // For animated items (Souls, Gels, Calamity weapons, etc.), extract Frame 0 only
-                var anim = Main.itemAnimations[itemType];
+                var anim = key > 0 ? Main.itemAnimations[key] : null;
                 Rectangle frame = anim != null ? anim.GetFrame(tex, 0) : tex.Bounds;
                 int fw = Math.Clamp(frame.Width, 1, tex.Width);
                 int fh = Math.Clamp(frame.Height, 1, tex.Height);
@@ -630,7 +620,7 @@ public partial class AkashicOverlaySystem : ModSystem
                 }
 
                 AkashicNative.UploadSpriteRgba(
-                    itemType,
+                    key,
                     _spriteByteScratch,
                     (nuint)byteCount,
                     (uint)fw,
@@ -638,7 +628,7 @@ public partial class AkashicOverlaySystem : ModSystem
             }
             catch
             {
-                AkashicNative.UploadSpriteRgba(itemType, Array.Empty<byte>(), 0, 0, 0);
+                AkashicNative.UploadSpriteRgba(key, Array.Empty<byte>(), 0, 0, 0);
             }
         }
     }

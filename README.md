@@ -10,7 +10,9 @@
 
 联机时客户端和服务端应启用同一版本的 `AkashicGrimoire.tmod`。独立服务器使用 C# 扫描世界并同步矿脉。Windows 客户端还需要将界面包和渲染库放入 tModLoader 用户目录下的 `AkashicGrimoireHost/pocket/`。
 
-在游戏中按 F6 或输入 `/akashic` 打开魔典。资源目录为 `AkashicGrimoireHost/resources/`，其中 `assets/` 存放书页素材，`sprites/` 存放图标，`data/` 存放词典、地图快照和追踪清单。更新时请同时替换模组、原生库和界面包，保留个人数据。
+在游戏中按 F6 或输入 `/akashic` 打开魔典。`AkashicGrimoireHost/resources/data/` 存放词典、地图快照和追踪清单。更新时请同时替换模组、原生库和界面包，保留个人数据。
+
+书页背景已内嵌在原生库中。可见物品和 Boss 头像直接取自游戏纹理，每帧最多回读 4 张，耗时达到 1 毫秒后暂停发起新的回读。魔典使用 LRU 缓存，最多保留 384 张图标，RGBA 像素数据上限为 24 MiB。该上限不包括游戏自身的纹理、临时缓冲区和书页。
 
 ## 构建与验证
 
@@ -26,6 +28,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && 
 Pop-Location
 
 uv run --with pillow python native/tests/verify_map.py
+uv run --with pillow python native/tests/verify_sprites.py
 ```
 
 将 `mod/AkashicGrimoire` 同步至 tModLoader 的 `ModSources` 后，可在模组开发菜单中编译模组。构建前请退出正在使用客户端文件的游戏实例。

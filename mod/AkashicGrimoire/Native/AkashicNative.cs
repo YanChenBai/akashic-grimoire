@@ -56,9 +56,6 @@ internal static class AkashicNative
     [DllImport(DllName, EntryPoint = "akashic_grimoire_take_scan_request", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int TakeScanRequest();
 
-    [DllImport(DllName, EntryPoint = "akashic_grimoire_set_live_sprites", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    internal static extern void SetLiveSprites(int enabled);
-
     [DllImport(DllName, EntryPoint = "akashic_grimoire_poll_sprite_request", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int PollSpriteRequest();
 

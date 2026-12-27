@@ -9,7 +9,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -33,7 +33,7 @@ use crate::{
     font::RuntimeFontProvider,
     ore_map::{MapViewport, OreMapStore},
     pocket_profile,
-    sprites::{BookBackdrop4k, SpriteCache, SpriteLookup, alpha_over_premul},
+    sprites::{BookBackdrop4k, SpriteCache, alpha_over_premul},
 };
 
 pub(crate) const LOGICAL_W: u32 = 1080;
@@ -343,117 +343,14 @@ impl Guest for AkashicGuest {
                 api.set("topGlyphChars", f)?;
             }
 
-            // loadSprite(itemType) -> i32 texture handle
             {
                 let b = Rc::clone(&bridge);
-                let ops_c = ops_for_sprite.clone();
-                let f = Function::new(ctx.clone(), move |item_type: i32| -> i32 {
-                    let Ok(mut core) = ops_c.core_mut() else {
-                        return -1;
-                    };
-                    let mut hb = b.borrow_mut();
-                    let res = hb.sprites.get_or_load_item(&mut core.ui, item_type);
-                    PENDING_SPRITE_REQUESTS
-                        .store(hb.sprites.pending_request_count(), Ordering::Release);
-                    match res {
-                        SpriteLookup::Ready(t) => t.handle,
-                        SpriteLookup::PendingFromGame => -2,
-                        SpriteLookup::Missing => -1,
-                    }
-                })?;
-                api.set("loadSprite", f)?;
-            }
-
-            // loadSpriteInfo(itemType) -> [handle, width, height] (-2 = pending live game upload)
-            {
-                let b = Rc::clone(&bridge);
-                let ops_c = ops_for_sprite.clone();
-                let f = Function::new(ctx.clone(), move |item_type: i32| -> Vec<i32> {
-                    let Ok(mut core) = ops_c.core_mut() else {
-                        return vec![-1, 0, 0];
-                    };
-                    let mut hb = b.borrow_mut();
-                    let res = hb.sprites.get_or_load_item(&mut core.ui, item_type);
-                    PENDING_SPRITE_REQUESTS
-                        .store(hb.sprites.pending_request_count(), Ordering::Release);
-                    match res {
-                        SpriteLookup::Ready(t) => vec![t.handle, t.width as i32, t.height as i32],
-                        SpriteLookup::PendingFromGame => vec![-2, 0, 0],
-                        SpriteLookup::Missing => vec![-1, 0, 0],
-                    }
-                })?;
-                api.set("loadSpriteInfo", f)?;
-            }
-
-            // spriteRevision() -> u32 incremented whenever live game sprites arrive
-            {
-                let f = Function::new(ctx.clone(), move || -> u32 {
-                    SPRITE_REVISION.load(Ordering::Acquire)
-                })?;
-                api.set("spriteRevision", f)?;
-            }
-
-            // loadBossInfo(bossId, gray) -> [handle, width, height] from exported TextureAssets.NpcHeadBoss
-            {
-                let b = Rc::clone(&bridge);
-                let ops_c = ops_for_sprite.clone();
-                let f = Function::new(
-                    ctx.clone(),
-                    move |boss_id: String, gray: bool| -> Vec<i32> {
-                        let Ok(mut core) = ops_c.core_mut() else {
-                            return vec![-1, 0, 0];
-                        };
-                        match b
-                            .borrow_mut()
-                            .sprites
-                            .get_or_load_boss(&mut core.ui, &boss_id, gray)
-                        {
-                            Some(t) => vec![t.handle, t.width as i32, t.height as i32],
-                            None => vec![-1, 0, 0],
-                        }
-                    },
+                api.set(
+                    "bindSprite",
+                    Function::new(ctx.clone(), move |image: i32, key: i32, fallback: i32| {
+                        b.borrow_mut().sprites.bind(image, key, fallback);
+                    })?,
                 )?;
-                api.set("loadBossInfo", f)?;
-            }
-
-            // loadSpriteGrayInfo(itemType) -> [handle, width, height] grayscale fallback for defeated bosses
-            {
-                let b = Rc::clone(&bridge);
-                let ops_c = ops_for_sprite.clone();
-                let f = Function::new(ctx.clone(), move |item_type: i32| -> Vec<i32> {
-                    let Ok(mut core) = ops_c.core_mut() else {
-                        return vec![-1, 0, 0];
-                    };
-                    match b
-                        .borrow_mut()
-                        .sprites
-                        .get_or_load_item_gray(&mut core.ui, item_type)
-                    {
-                        Some(t) => vec![t.handle, t.width as i32, t.height as i32],
-                        None => vec![-1, 0, 0],
-                    }
-                })?;
-                api.set("loadSpriteGrayInfo", f)?;
-            }
-
-            // loadAssetInfo(name) -> [handle, width, height]
-            {
-                let b = Rc::clone(&bridge);
-                let ops_c = ops_for_sprite.clone();
-                let f = Function::new(ctx.clone(), move |name: String| -> Vec<i32> {
-                    let Ok(mut core) = ops_c.core_mut() else {
-                        return vec![-1, 0, 0];
-                    };
-                    match b
-                        .borrow_mut()
-                        .sprites
-                        .get_or_load_asset(&mut core.ui, &name)
-                    {
-                        Some(t) => vec![t.handle, t.width as i32, t.height as i32],
-                        None => vec![-1, 0, 0],
-                    }
-                })?;
-                api.set("loadAssetInfo", f)?;
             }
 
             // rasterAtlas(chars, sizePx, bold, density, slot) -> zero-copy Uint8Array (FONT ATLAS v3)
@@ -736,7 +633,7 @@ impl PocketEngine {
             resource_root: resource_root.clone(),
             catalog,
             fonts,
-            sprites: SpriteCache::new(resource_root.clone()),
+            sprites: SpriteCache::new(),
             ore_map: OreMapStore::new(resource_root),
             input: Rc::clone(&input),
             events: VecDeque::new(),
@@ -805,6 +702,16 @@ impl PocketEngine {
             pair
         };
 
+        {
+            let mut bridge = self.bridge.borrow_mut();
+            if let Some(ops) = bridge.ops.clone()
+                && let Ok(mut core) = ops.core_mut()
+            {
+                bridge
+                    .sprites
+                    .refresh(&mut core.ui, flushed_y0 < flushed_y1);
+            }
+        }
         let (scan_y0, scan_y1) = if !self.has_composited {
             (0u32, FRAME_H)
         } else if flushed_y0 < flushed_y1 {
@@ -984,25 +891,12 @@ impl PocketEngine {
         }
     }
 
-    pub(crate) fn set_live_sprites(&mut self, enabled: bool) {
-        self.bridge.borrow_mut().sprites.set_live_game_mode(enabled);
-    }
-
-    pub(crate) fn poll_sprite_request(&mut self) -> i32 {
-        let mut hb = self.bridge.borrow_mut();
-        let item_type = hb.sprites.poll_request();
-        PENDING_SPRITE_REQUESTS.store(hb.sprites.pending_request_count(), Ordering::Release);
-        item_type
-    }
-
     pub(crate) fn upload_live_sprite(&mut self, item_type: i32, rgba: &[u8], w: u32, h: u32) {
         let mut b = self.bridge.borrow_mut();
         if let Some(ops) = b.ops.clone()
             && let Ok(mut core) = ops.core_mut()
         {
-            b.sprites
-                .upload_live_item_rgba(&mut core.ui, item_type, rgba, w, h);
-            SPRITE_REVISION.fetch_add(1, Ordering::Release);
+            b.sprites.upload(&mut core.ui, item_type, rgba, w, h);
         }
     }
 }
@@ -1021,10 +915,6 @@ enum EngineCmd {
     TextCommit(String),
     KeyDown(u32),
     GameEvent(String),
-    SetLiveSprites(bool),
-    PollSpriteRequest {
-        reply: mpsc::Sender<i32>,
-    },
     UploadSprite {
         item_type: i32,
         rgba: Vec<u8>,
@@ -1058,8 +948,6 @@ pub(crate) fn dismiss_filter() -> bool {
 static INITIALIZED: AtomicBool = AtomicBool::new(false);
 static PENDING_SFX: AtomicU32 = AtomicU32::new(0);
 static ORE_SCAN_REQUESTED: AtomicBool = AtomicBool::new(false);
-static SPRITE_REVISION: AtomicU32 = AtomicU32::new(0);
-static PENDING_SPRITE_REQUESTS: AtomicUsize = AtomicUsize::new(0);
 static TICK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static COMPLETED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
 static CONSUMED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
@@ -1086,42 +974,6 @@ pub(crate) fn take_pending_sfx() -> u32 {
 
 pub(crate) fn take_ore_scan_request() -> bool {
     ORE_SCAN_REQUESTED.swap(false, Ordering::AcqRel)
-}
-
-pub(crate) fn set_live_sprites(enabled: bool) {
-    if !INITIALIZED.load(Ordering::Acquire) {
-        return;
-    }
-    if let Some(tx) = WORKER
-        .lock()
-        .expect("worker mutex poisoned")
-        .as_ref()
-        .map(|w| w.tx.clone())
-    {
-        let _ = tx.send(EngineCmd::SetLiveSprites(enabled));
-    }
-}
-
-pub(crate) fn poll_sprite_request() -> i32 {
-    if !INITIALIZED.load(Ordering::Acquire) || PENDING_SPRITE_REQUESTS.load(Ordering::Acquire) == 0
-    {
-        return 0;
-    }
-    let tx = {
-        let guard = WORKER.lock().expect("worker mutex poisoned");
-        guard.as_ref().map(|w| w.tx.clone())
-    };
-    let Some(tx) = tx else {
-        return 0;
-    };
-    let (reply_tx, reply_rx) = mpsc::channel();
-    if tx
-        .send(EngineCmd::PollSpriteRequest { reply: reply_tx })
-        .is_err()
-    {
-        return 0;
-    }
-    reply_rx.recv().unwrap_or(0)
 }
 
 pub(crate) fn upload_live_sprite(item_type: i32, rgba: Vec<u8>, w: u32, h: u32) {
@@ -1229,10 +1081,6 @@ pub(crate) fn init_on_current_thread(
                     EngineCmd::TextCommit(s) => eng.push_text_commit(&s),
                     EngineCmd::KeyDown(k) => eng.push_key_down(k),
                     EngineCmd::GameEvent(ev) => eng.push_game_event(ev),
-                    EngineCmd::SetLiveSprites(on) => eng.set_live_sprites(on),
-                    EngineCmd::PollSpriteRequest { reply } => {
-                        let _ = reply.send(eng.poll_sprite_request());
-                    }
                     EngineCmd::UploadSprite {
                         item_type,
                         rgba,

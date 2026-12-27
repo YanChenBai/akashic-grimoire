@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Microsoft.Xna.Framework;
@@ -29,38 +28,11 @@ public class AkashicHoverTracker : GlobalItem
 
 public class AkashicPlayer : ModPlayer
 {
-    private static bool _checkedIconsThisSession;
-
     public override void OnEnterWorld()
     {
         if (Main.dedServ) return;
 
         Main.NewText("[阿卡西魔典] 已就绪：按 F6 翻开/合上，悬停物品按 K 直查合成（也可输入 /akashic）", 255, 232, 160);
-
-        if (!_checkedIconsThisSession)
-        {
-            _checkedIconsThisSession = true;
-            try
-            {
-                // Extract all 22 official in-game map Boss Head icons (~15ms) BEFORE prewarming UI
-                AkashicDataExporter.ExportBossHeadIcons();
-
-                string hostSprites = Path.Combine(AkashicBridge.GetResourceRootDir(), "sprites", "items");
-                int existing = Directory.Exists(hostSprites)
-                    ? Directory.GetFiles(hostSprites, "*.png").Length
-                    : 0;
-                if (existing < Terraria.ID.ContentSamples.ItemsByType.Count - 50)
-                {
-                    Main.NewText("[阿卡西魔典] 正在补全剩余自定义贴图物品的 PNG 图标...", 255, 230, 120);
-                    int count = AkashicDataExporter.ExportAllItemIcons();
-                    Main.NewText($"[阿卡西魔典] 全量图标补齐完成！共 {count} 张本地 PNG！", 120, 255, 160);
-                }
-            }
-            catch
-            {
-                // User can manually run /akashicexporticons anytime
-            }
-        }
 
         // Pre-warm PocketJS runtime, catalog binary cache, CJK fonts, and first frame in background
         AkashicBridge.PrewarmAsync();

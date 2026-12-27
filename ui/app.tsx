@@ -56,7 +56,7 @@ import {
   type WeaponBranch,
 } from "./classes.ts";
 import { PYLON_COMBOS, TOWN_NPCS, type PylonCombo, type TownNpcEntry } from "./npcs.ts";
-import { AssetBackdrop, BossSlot, clearPendingSprites, OreHeatmapCanvas, OrePin, pumpSpriteLoads, SpriteSlot } from "./sprite.tsx";
+import { BossSlot, OreHeatmapCanvas, OrePin, SpriteSlot } from "./sprite.tsx";
 
 type TabId = "items" | "bosses" | "classes" | "guides" | "ores" | "npcs" | "tracker" | "events";
 type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
@@ -568,7 +568,6 @@ export default function App() {
   let loadMoreCooldown = 12;
 
   const resetFeedFilter = () => {
-    clearPendingSprites();
     wantLoadMore = false;
     loadMoreCooldown = 12;
     setLoadedLimit(INITIAL_BATCH);
@@ -744,10 +743,6 @@ export default function App() {
         setHoveredOption(x >= 6 && x < menuWidth - 6 && y >= 0 && y % 30 < 28 ? Math.floor(y / 30) : -1);
       }
     }
-
-    // Pause sprite decodes while user is actively typing so intermediate results never fetch images;
-    // drain up to 4 visible sprites/frame once typing settles.
-    pumpSpriteLoads(queryDirtyFrames > 0);
 
     // Once after initial paint, prefetch top ~650 high-frequency CJK glyphs across the entire
     // catalog (covers ~87% of all 11.6k item names) so typing searches rarely rebuild font atlases.
@@ -1108,7 +1103,6 @@ export default function App() {
   const switchTab = (next: TabId) => {
     if (tab() === next) return;
     sfxClick();
-    clearPendingSprites();
     setFilterPanel(null);
     setTab(next);
     if (next === "ores" && !oreSummary().available && !scanningOre()) {

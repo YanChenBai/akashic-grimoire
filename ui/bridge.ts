@@ -177,12 +177,7 @@ interface NativeAkashicApi {
   detail(id: string): string;
   findByName(name: string): string;
   findItemTypeByName?(name: string): number;
-  loadSprite(itemType: number): number;
-  loadSpriteInfo(itemType: number): number[];
-  loadSpriteGrayInfo(itemType: number): number[];
-  loadBossInfo(bossId: string, gray: boolean): number[];
-  spriteRevision(): number;
-  loadAssetInfo(name: string): number[];
+  bindSprite(image: number, key: number, fallback: number): void;
   rasterAtlas(chars: string, sizePx: number, bold: boolean, density: number, slot: number): Uint8Array | number[];
   topGlyphChars?(limit: number): string;
   setFilterOpen(open: boolean): void;
@@ -260,43 +255,8 @@ export function findItemTypeByName(name: string): number {
   return itemType;
 }
 
-export type SpriteLookupResult =
-  | { kind: "ready"; info: TextureInfo }
-  | { kind: "pending" }
-  | { kind: "missing" };
-
-export function loadSpriteLookup(itemType: number): SpriteLookupResult {
-  if (itemType <= 0) return { kind: "missing" };
-  const arr = api()?.loadSpriteInfo(itemType);
-  if (!arr || arr.length < 3) return { kind: "missing" };
-  const handle = arr[0]!;
-  if (handle === -2) return { kind: "pending" };
-  if (handle < 0 || arr[1]! <= 0 || arr[2]! <= 0) return { kind: "missing" };
-  return { kind: "ready", info: { handle, width: arr[1]!, height: arr[2]! } };
-}
-
-export function getSpriteRevision(): number {
-  return api()?.spriteRevision() ?? 0;
-}
-
-export function loadBossInfo(bossId: string, gray = false): TextureInfo | null {
-  if (!bossId) return null;
-  const arr = api()?.loadBossInfo(bossId, gray);
-  if (!arr || arr.length < 3 || arr[0]! < 0 || arr[1]! <= 0 || arr[2]! <= 0) return null;
-  return { handle: arr[0]!, width: arr[1]!, height: arr[2]! };
-}
-
-export function loadSpriteGrayInfo(itemType: number): TextureInfo | null {
-  if (itemType <= 0) return null;
-  const arr = api()?.loadSpriteGrayInfo(itemType);
-  if (!arr || arr.length < 3 || arr[0]! < 0 || arr[1]! <= 0 || arr[2]! <= 0) return null;
-  return { handle: arr[0]!, width: arr[1]!, height: arr[2]! };
-}
-
-export function loadAssetInfo(name: string): TextureInfo | null {
-  const arr = api()?.loadAssetInfo(name);
-  if (!arr || arr.length < 3 || arr[0]! < 0 || arr[1]! <= 0 || arr[2]! <= 0) return null;
-  return { handle: arr[0]!, width: arr[1]!, height: arr[2]! };
+export function bindSprite(image: number, key: number, fallback = 0) {
+  api()?.bindSprite(image, key, fallback);
 }
 
 export function topGlyphChars(limit = 650): string {

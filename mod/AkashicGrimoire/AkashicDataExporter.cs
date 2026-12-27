@@ -27,7 +27,6 @@ public class AkashicAutoExportSystem : ModSystem
             {
                 AkashicDataExporter.ExportFullCatalog();
             }
-            AkashicDataExporter.ExportItemFrames();
         }
         catch (Exception ex)
         {
@@ -52,28 +51,6 @@ public class AkashicExportCommand : ModCommand
         catch (Exception ex)
         {
             Main.NewText($"[阿卡西魔典] 导出失败: {ex.Message}", 255, 100, 100);
-        }
-    }
-}
-
-public class AkashicExportIconsCommand : ModCommand
-{
-    public override string Command => "akashicexporticons";
-    public override CommandType Type => CommandType.Chat;
-    public override string Description => "导出当前已加载的所有原版与 Mod 物品 PNG 图标到阿卡西魔典本地素材目录";
-
-    public override void Action(CommandCaller caller, string input, string[] args)
-    {
-        try
-        {
-            Main.NewText("[阿卡西魔典] 正在导出全量物品与 Boss 头像图标（可能需要几秒）...", 255, 230, 120);
-            int count = AkashicDataExporter.ExportAllItemIcons();
-            int bossCount = AkashicDataExporter.ExportBossHeadIcons(forceOverwrite: true);
-            Main.NewText($"[阿卡西魔典] 图标导出完成！共导出 {count} 张物品图标、{bossCount} 张真实 Boss 头像！", 120, 255, 160);
-        }
-        catch (Exception ex)
-        {
-            Main.NewText($"[阿卡西魔典] 图标导出失败: {ex.Message}", 255, 100, 100);
         }
     }
 }
@@ -287,148 +264,47 @@ public static class AkashicDataExporter
         return (items.Count, recipesByResult.Count, primaryPath);
     }
 
-    // 由当前模组组合决定物品编号，每次加载都要刷新，不能沿用上次的帧数。
-    public static void ExportItemFrames()
+    // The order matches ALL_BOSSES in ui/bridge.ts. The renderer uses two keys per head.
+    private static readonly (string BossId, int VanillaNpcId, string[] ModCandidates)[] BossMap =
     {
-        var frames = new Dictionary<int, int>();
-        for (int type = 1; type < Main.itemAnimations.Length; type++)
-        {
-            if (Main.itemAnimations[type] is { FrameCount: > 1 } animation)
-                frames[type] = animation.FrameCount;
-        }
+        ("king_slime", NPCID.KingSlime, Array.Empty<string>()),
+        ("grand_thunder_bird", 0, new[] { "ThoriumMod/TheGrandThunderBird", "ThoriumMod/TheGrandThunderBirdv2", "ThunderBird" }),
+        ("eye_of_cthulhu", NPCID.EyeofCthulhu, Array.Empty<string>()),
+        ("desert_scourge", 0, new[] { "CalamityMod/DesertScourgeHead", "DesertScourge" }),
+        ("crabulon", 0, new[] { "CalamityMod/Crabulon", "Crabulon" }),
+        ("eow_boc", NPCID.EaterofWorldsHead, Array.Empty<string>()),
+        ("queen_jellyfish", 0, new[] { "ThoriumMod/QueenJellyfish", "QueenJellyfish" }),
+        ("hive_mind", 0, new[] { "CalamityMod/HiveMind", "HiveMind" }),
+        ("skeletron", NPCID.SkeletronHead, Array.Empty<string>()),
+        ("slime_god", 0, new[] { "CalamityMod/SlimeGodCore", "SlimeGod" }),
+        ("wall_of_flesh", NPCID.WallofFlesh, Array.Empty<string>()),
+        ("mech_bosses", NPCID.SkeletronPrime, Array.Empty<string>()),
+        ("cryogen", 0, new[] { "CalamityMod/Cryogen", "Cryogen" }),
+        ("calamitas_clone", 0, new[] { "CalamityMod/CalamitasClone", "CalamitasClone" }),
+        ("plantera", NPCID.Plantera, Array.Empty<string>()),
+        ("golem", NPCID.Golem, Array.Empty<string>()),
+        ("lunatic_cultist", NPCID.CultistBoss, Array.Empty<string>()),
+        ("moon_lord", NPCID.MoonLordCore, Array.Empty<string>()),
+        ("providence", 0, new[] { "CalamityMod/Providence", "Providence" }),
+        ("dog", 0, new[] { "CalamityMod/DevourerofGodsHead", "DevourerofGods" }),
+        ("yharon", 0, new[] { "CalamityMod/Yharon", "Yharon" }),
+        ("supreme_calamitas", 0, new[] { "CalamityMod/SupremeCalamitas", "SupremeCalamitas" }),
+    };
 
-        var directory = Path.Combine(AkashicBridge.GetResourceRootDir(), "data");
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "item_frames.json"), JsonSerializer.Serialize(frames));
-    }
-
-    public static int ExportAllItemIcons()
+    internal static Texture2D? GetBossHead(int index)
     {
-        string hostSprites = Path.Combine(AkashicBridge.GetResourceRootDir(), "sprites", "items");
-        Directory.CreateDirectory(hostSprites);
-
-        int exported = 0;
-        foreach (var kv in ContentSamples.ItemsByType)
-        {
-            int type = kv.Key;
-            if (type <= 0 || type >= TextureAssets.Item.Length) continue;
-            string outFile = Path.Combine(hostSprites, $"{type}.png");
-            if (File.Exists(outFile))
-            {
-                exported++;
-                continue;
-            }
-
-            try
-            {
-                Main.instance.LoadItem(type);
-                Texture2D? tex = TextureAssets.Item[type]?.Value;
-                if (tex == null || tex.IsDisposed || tex.Width <= 0 || tex.Height <= 0) continue;
-
-                using (var fs = File.OpenWrite(outFile))
-                {
-                    tex.SaveAsPng(fs, tex.Width, tex.Height);
-                }
-                exported++;
-            }
-            catch
-            {
-                // Skip unreadable textures
-            }
-        }
-
-        return exported;
-    }
-
-    /// <summary>
-    /// Extracts the genuine in-game map Boss Head textures (`TextureAssets.NpcHeadBoss`)
-    /// for all 22 Vanilla / Calamity / Thorium flowchart bosses into `resources/sprites/bosses/{bossId}.png`.
-    /// </summary>
-    public static int ExportBossHeadIcons(bool forceOverwrite = false)
-    {
-        string hostBosses = Path.Combine(AkashicBridge.GetResourceRootDir(), "sprites", "bosses");
-        Directory.CreateDirectory(hostBosses);
-
-        (string BossId, int VanillaNpcId, string[] ModCandidates)[] bossMap =
-        {
-            ("king_slime", NPCID.KingSlime, Array.Empty<string>()),
-            ("grand_thunder_bird", 0, new[] { "ThoriumMod/TheGrandThunderBird", "ThoriumMod/TheGrandThunderBirdv2", "ThunderBird" }),
-            ("eye_of_cthulhu", NPCID.EyeofCthulhu, Array.Empty<string>()),
-            ("desert_scourge", 0, new[] { "CalamityMod/DesertScourgeHead", "DesertScourge" }),
-            ("crabulon", 0, new[] { "CalamityMod/Crabulon", "Crabulon" }),
-            ("eow_boc", NPCID.EaterofWorldsHead, Array.Empty<string>()),
-            ("queen_jellyfish", 0, new[] { "ThoriumMod/QueenJellyfish", "QueenJellyfish" }),
-            ("hive_mind", 0, new[] { "CalamityMod/HiveMind", "HiveMind" }),
-            ("skeletron", NPCID.SkeletronHead, Array.Empty<string>()),
-            ("slime_god", 0, new[] { "CalamityMod/SlimeGodCore", "SlimeGod" }),
-            ("wall_of_flesh", NPCID.WallofFlesh, Array.Empty<string>()),
-            ("mech_bosses", NPCID.SkeletronPrime, Array.Empty<string>()),
-            ("cryogen", 0, new[] { "CalamityMod/Cryogen", "Cryogen" }),
-            ("calamitas_clone", 0, new[] { "CalamityMod/CalamitasClone", "CalamitasClone" }),
-            ("plantera", NPCID.Plantera, Array.Empty<string>()),
-            ("golem", NPCID.Golem, Array.Empty<string>()),
-            ("lunatic_cultist", NPCID.CultistBoss, Array.Empty<string>()),
-            ("moon_lord", NPCID.MoonLordCore, Array.Empty<string>()),
-            ("providence", 0, new[] { "CalamityMod/Providence", "Providence" }),
-            ("dog", 0, new[] { "CalamityMod/DevourerofGodsHead", "DevourerofGods" }),
-            ("yharon", 0, new[] { "CalamityMod/Yharon", "Yharon" }),
-            ("supreme_calamitas", 0, new[] { "CalamityMod/SupremeCalamitas", "SupremeCalamitas" }),
-        };
-
-        int exported = 0;
-        foreach (var entry in bossMap)
-        {
-            string outFile = Path.Combine(hostBosses, $"{entry.BossId}.png");
-            if (!forceOverwrite && File.Exists(outFile))
-            {
-                exported++;
-                continue;
-            }
-
-            try
-            {
-                int npcType = ResolveBossNpcType(entry.VanillaNpcId, entry.ModCandidates);
-                if (npcType <= 0)
-                    continue;
-
-                int headIdx = -1;
-                if (ContentSamples.NpcsByNetId.TryGetValue(npcType, out NPC? sampleNpc) && sampleNpc != null)
-                {
-                    headIdx = sampleNpc.GetBossHeadTextureIndex();
-                }
-                if (headIdx < 0 && npcType < NPCID.Sets.BossHeadTextures.Length)
-                {
-                    headIdx = NPCID.Sets.BossHeadTextures[npcType];
-                }
-
-                Texture2D? tex = null;
-                if (headIdx >= 0 && headIdx < TextureAssets.NpcHeadBoss.Length)
-                {
-                    var headAsset = TextureAssets.NpcHeadBoss[headIdx];
-                    headAsset?.Wait();
-                    tex = headAsset?.Value;
-                }
-                if (tex == null || tex.IsDisposed || tex.Width <= 0 || tex.Height <= 0)
-                {
-                    Main.instance.LoadNPC(npcType);
-                    var npcAsset = npcType < TextureAssets.Npc.Length ? TextureAssets.Npc[npcType] : null;
-                    npcAsset?.Wait();
-                    tex = npcAsset?.Value;
-                }
-                if (tex == null || tex.IsDisposed || tex.Width <= 0 || tex.Height <= 0)
-                    continue;
-
-                using var fs = File.Create(outFile);
-                tex.SaveAsPng(fs, tex.Width, tex.Height);
-                exported++;
-            }
-            catch
-            {
-                // Skip unavailable boss texture
-            }
-        }
-
-        return exported;
+        if ((uint)index >= BossMap.Length) return null;
+        var entry = BossMap[index];
+        int type = ResolveBossNpcType(entry.VanillaNpcId, entry.ModCandidates);
+        if (type <= 0) return null;
+        int head = ContentSamples.NpcsByNetId.TryGetValue(type, out var npc)
+            ? npc.GetBossHeadTextureIndex() : -1;
+        if (head < 0 && type < NPCID.Sets.BossHeadTextures.Length)
+            head = NPCID.Sets.BossHeadTextures[type];
+        if (head < 0 || head >= TextureAssets.NpcHeadBoss.Length) return null;
+        var asset = TextureAssets.NpcHeadBoss[head];
+        asset?.Wait();
+        return asset?.Value;
     }
 
     private static int ResolveBossNpcType(int vanillaNpcId, string[] modCandidates)

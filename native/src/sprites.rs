@@ -1,17 +1,16 @@
-//! Embedded book-layer PNGs + live in-game FNA `TextureAssets.Item` RGBA texture cache
-//! (with automatic offline disk-PNG fallback for headless verification).
-
+//! Embedded book art and a bounded cache of live Terraria textures.
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    fs::File,
-    io::{BufReader, Cursor},
-    path::{Path, PathBuf},
+    io::Cursor,
+    num::NonZeroUsize,
+    sync::{LazyLock, Mutex},
 };
 
+use lru::LruCache;
 use pocket_spec::tex_format;
 use pocketjs_core::Ui;
 
-const MAX_TEX_DIM: u32 = 512;
+const MAX_TEX_DIM: u32 = 128;
 
 /// Pre-compiled 4K (2160x1488) layered book artwork baked directly into the native DLL (zero disk I/O).
 const EMBEDDED_BOOK_COVER: &[u8] = include_bytes!("../assets/4k/book-cover-4k.png");
@@ -96,286 +95,172 @@ fn blit_premul(src: &[u8], sw: u32, sh: u32, dst: &mut [u8], dw: u32, dh: u32, o
     }
 }
 
-/// Uploaded PocketJS texture handle together with its logical pixel dimensions.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct LoadedTexture {
-    pub handle: i32,
-    pub width: u32,
-    pub height: u32,
+// Each RGBA sprite occupies at most 128² × 4 bytes. Including grayscale variants,
+// the cache can retain at most 24 MiB of decoded icon pixels.
+const CACHE_LIMIT: usize = 384;
+const MAX_REQUESTS: usize = 8;
+
+#[derive(Default)]
+struct Requests {
+    queue: VecDeque<i32>,
+    in_flight: HashSet<i32>,
 }
 
-/// Result of looking up an item sprite in `SpriteCache`.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum SpriteLookup {
-    Ready(LoadedTexture),
-    PendingFromGame,
-    Missing,
+// The game thread never waits for a QuickJS tick to return a sprite request.
+static REQUESTS: LazyLock<Mutex<Requests>> = LazyLock::new(Default::default);
+
+pub(crate) fn poll_request() -> i32 {
+    let Ok(mut requests) = REQUESTS.try_lock() else {
+        return 0;
+    };
+    let Some(key) = requests.queue.pop_front() else {
+        return 0;
+    };
+    requests.in_flight.insert(key);
+    key
 }
 
-/// Caches item and UI asset textures into PocketJS handles on demand.
+#[derive(Clone, Copy)]
+struct Slot {
+    key: i32,
+    fallback: i32,
+    handle: i32,
+}
+
 pub(crate) struct SpriteCache {
-    resource_root: PathBuf,
-    live_game_mode: bool,
-    item_frames: HashMap<i32, u32>,
-    item_handles: HashMap<i32, Option<LoadedTexture>>,
-    item_gray_handles: HashMap<i32, Option<LoadedTexture>>,
-    boss_handles: HashMap<(String, bool), Option<LoadedTexture>>,
-    asset_handles: HashMap<String, Option<LoadedTexture>>,
-    pending_requests: VecDeque<i32>,
-    requested_set: HashSet<i32>,
+    slots: HashMap<i32, Slot>,
+    textures: LruCache<i32, Option<i32>>,
+    visible: HashSet<i32>,
+    dirty: bool,
 }
 
 impl SpriteCache {
-    pub(crate) fn new(resource_root: PathBuf) -> Self {
-        let item_frames = std::fs::read(resource_root.join("data/item_frames.json"))
-            .ok()
-            .and_then(|data| serde_json::from_slice(&data).ok())
-            .unwrap_or_default();
-
+    pub(crate) fn new() -> Self {
+        *REQUESTS.lock().unwrap() = Requests::default();
         Self {
-            resource_root,
-            item_frames,
-            live_game_mode: false,
-            item_handles: HashMap::with_capacity(512),
-            item_gray_handles: HashMap::with_capacity(32),
-            boss_handles: HashMap::with_capacity(48),
-            asset_handles: HashMap::with_capacity(8),
-            pending_requests: VecDeque::with_capacity(64),
-            requested_set: HashSet::with_capacity(512),
+            slots: HashMap::new(),
+            textures: LruCache::new(NonZeroUsize::new(CACHE_LIMIT).unwrap()),
+            visible: HashSet::new(),
+            dirty: false,
         }
     }
 
-    fn item_icon(&self, item_type: i32, rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
-        let frames = self.item_frames.get(&item_type).copied().unwrap_or(1);
-        let height = frame_height(h, frames);
-        pad_item_pow2(&rgba[..(w * height * 4) as usize], w, height)
-    }
-
-    pub(crate) fn set_live_game_mode(&mut self, enabled: bool) {
-        self.live_game_mode = enabled;
-    }
-
-    /// Looks up an item sprite with zero GPU stall:
-    /// 1. Instant hit from RAM handle cache.
-    /// 2. Fast worker-thread decode from local `sprites/items/{item_type}.png` (0.08ms, zero GPU readback stall).
-    /// 3. Automatic live in-game fallback to FNA `TextureAssets.Item[item_type]` for any newly added mod item!
-    pub(crate) fn get_or_load_item(&mut self, ui: &mut Ui, item_type: i32) -> SpriteLookup {
-        if item_type <= 0 {
-            return SpriteLookup::Missing;
+    pub(crate) fn bind(&mut self, image: i32, key: i32, fallback: i32) {
+        self.dirty = true;
+        if key == 0 {
+            self.slots.remove(&image);
+        } else {
+            self.slots.insert(
+                image,
+                Slot {
+                    key,
+                    fallback,
+                    handle: -1,
+                },
+            );
         }
-        if let Some(&cached) = self.item_handles.get(&item_type) {
-            return match cached {
-                Some(t) => SpriteLookup::Ready(t),
-                None => SpriteLookup::Missing,
-            };
-        }
-
-        // Fast path: local PNG on worker thread avoids synchronous FNA GPU->CPU Texture2D.GetData stalls
-        let path = self
-            .resource_root
-            .join("sprites")
-            .join("items")
-            .join(format!("{item_type}.png"));
-
-        if let Some((rgba, w, h)) = decode_png_file_rgba8(&path) {
-            let (pow2, pw, ph) = self.item_icon(item_type, &rgba, w, h);
-            let handle = ui.upload_texture(&pow2, pw, ph, tex_format::RGBA8);
-            let loaded = (handle >= 0).then_some(LoadedTexture {
-                handle,
-                width: pw,
-                height: ph,
-            });
-            self.item_handles.insert(item_type, loaded);
-            return match loaded {
-                Some(t) => SpriteLookup::Ready(t),
-                None => SpriteLookup::Missing,
-            };
-        }
-
-        // Fallback for any item not on disk (e.g. newly installed mods): extract live from FNA TextureAssets.Item
-        if self.live_game_mode {
-            if self.requested_set.insert(item_type) {
-                self.pending_requests.push_back(item_type);
-            }
-            return SpriteLookup::PendingFromGame;
-        }
-
-        self.item_handles.insert(item_type, None);
-        SpriteLookup::Missing
     }
 
-    /// Pops the next `itemType` requested for live FNA extraction (`0` when empty).
-    pub(crate) fn poll_request(&mut self) -> i32 {
-        self.pending_requests.pop_front().unwrap_or(0)
-    }
-
-    pub(crate) fn pending_request_count(&self) -> usize {
-        self.pending_requests.len()
-    }
-
-    /// Uploads raw RGBA8 pixels delivered directly from Terraria's `TextureAssets.Item[item_type]`.
-    pub(crate) fn upload_live_item_rgba(
-        &mut self,
-        ui: &mut Ui,
-        item_type: i32,
-        rgba: &[u8],
-        w: u32,
-        h: u32,
-    ) {
-        if item_type <= 0 {
+    // Resolve after layout so recycled Feed rows and nested scroll transforms
+    // use the same geometry as the frame that was just drawn.
+    pub(crate) fn refresh(&mut self, ui: &mut Ui, painted: bool) {
+        if !painted && !self.dirty {
             return;
         }
-        if w == 0 || h == 0 || rgba.len() < (w * h * 4) as usize {
-            self.item_handles.insert(item_type, None);
+        self.dirty = false;
+        self.visible.clear();
+        let mut queue = VecDeque::new();
+        for (&image, slot) in &mut self.slots {
+            if !is_visible(ui, image) {
+                continue;
+            }
+            let mut key = slot.key;
+            if slot.fallback > 0 && self.textures.get(&key) == Some(&None) {
+                self.visible.insert(key);
+                key = slot.fallback;
+            }
+            let cached = self.textures.get(&key);
+            if self.visible.insert(key) && cached.is_none() {
+                queue.push_back(key);
+            }
+            let handle = cached.copied().flatten().unwrap_or(-1);
+            if slot.handle != handle {
+                ui.set_image(image, handle);
+                slot.handle = handle;
+            }
+        }
+        let mut requests = REQUESTS.lock().unwrap();
+        queue.retain(|key| !requests.in_flight.contains(key));
+        queue.truncate(MAX_REQUESTS.saturating_sub(requests.in_flight.len()));
+        requests.queue = queue;
+    }
+
+    pub(crate) fn upload(&mut self, ui: &mut Ui, key: i32, rgba: &[u8], w: u32, h: u32) {
+        REQUESTS.lock().unwrap().in_flight.remove(&key);
+        self.dirty = true;
+        if !self.visible.contains(&key) || self.textures.contains(&key) {
             return;
         }
-        // C# 已经按 GetFrame 截取了单帧，只有磁盘 PNG 需要拆分帧表。
-        let (pow2, pw, ph) = pad_item_pow2(&rgba[..(w * h * 4) as usize], w, h);
-        let handle = ui.upload_texture(&pow2, pw, ph, tex_format::RGBA8);
-        let loaded = (handle >= 0).then_some(LoadedTexture {
-            handle,
-            width: pw,
-            height: ph,
-        });
-        self.item_handles.insert(item_type, loaded);
-
-        // Cache newly read-back mod sprite to disk so future sessions never stall on GPU GetData again.
-        let cache_dir = self.resource_root.join("sprites").join("items");
-        let cache_path = cache_dir.join(format!("{item_type}.png"));
-        if !cache_path.exists()
-            && std::fs::create_dir_all(&cache_dir).is_ok()
-            && let Ok(file) = File::create(&cache_path)
-        {
-            let mut enc = png::Encoder::new(file, w, h);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            if let Ok(mut writer) = enc.write_header() {
-                let _ = writer.write_image_data(&rgba[..(w * h * 4) as usize]);
+        // refresh promotes visible handles, leaving unused ones at the tail.
+        if self.textures.len() == CACHE_LIMIT {
+            let Some((&old, _)) = self.textures.peek_lru() else {
+                return;
+            };
+            if self.visible.contains(&old) {
+                return;
+            }
+            if let Some(Some(handle)) = self.textures.pop(&old) {
+                ui.free_texture(handle);
             }
         }
-    }
-
-    /// Loads a desaturated grayscale item texture (used for defeated Boss fallback masks).
-    pub(crate) fn get_or_load_item_gray(
-        &mut self,
-        ui: &mut Ui,
-        item_type: i32,
-    ) -> Option<LoadedTexture> {
-        if item_type <= 0 {
-            return None;
-        }
-        if let Some(&cached) = self.item_gray_handles.get(&item_type) {
-            return cached;
-        }
-        let path = self
-            .resource_root
-            .join("sprites")
-            .join("items")
-            .join(format!("{item_type}.png"));
-        let loaded = decode_png_file_rgba8(&path).and_then(|(mut rgba, w, h)| {
-            desaturate_rgba(&mut rgba);
-            let (pow2, pw, ph) = self.item_icon(item_type, &rgba, w, h);
-            let handle = ui.upload_texture(&pow2, pw, ph, tex_format::RGBA8);
-            (handle >= 0).then_some(LoadedTexture {
-                handle,
-                width: pw,
-                height: ph,
-            })
-        });
-        if loaded.is_some() {
-            self.item_gray_handles.insert(item_type, loaded);
-        }
-        loaded
-    }
-
-    /// Loads a genuine in-game Boss Head icon exported to `resources/sprites/bosses/{boss_id}.png`
-    /// (optionally desaturated to antique stone-gray when defeated).
-    pub(crate) fn get_or_load_boss(
-        &mut self,
-        ui: &mut Ui,
-        boss_id: &str,
-        gray: bool,
-    ) -> Option<LoadedTexture> {
-        if boss_id.is_empty()
-            || boss_id.contains("..")
-            || boss_id.contains('/')
-            || boss_id.contains('\\')
-        {
-            return None;
-        }
-        let key = (boss_id.to_owned(), gray);
-        if let Some(&cached) = self.boss_handles.get(&key) {
-            return cached;
-        }
-
-        let path = self
-            .resource_root
-            .join("sprites")
-            .join("bosses")
-            .join(format!("{boss_id}.png"));
-        let loaded = decode_png_file_rgba8(&path).and_then(|(mut rgba, w, h)| {
-            if gray {
-                desaturate_rgba(&mut rgba);
+        let expected = u64::from(w) * u64::from(h);
+        let texture = if expected == 0 || expected > (rgba.len() / 4) as u64 {
+            None
+        } else {
+            let (mut pixels, pw, ph) = pad_item_pow2(&rgba[..expected as usize * 4], w, h);
+            // Negative keys represent Boss heads, even values their defeated variant.
+            if key < 0 && key % 2 == 0 {
+                desaturate_rgba(&mut pixels);
             }
-            let (pow2, pw, ph) = pad_item_pow2(&rgba, w, h);
-            let handle = ui.upload_texture(&pow2, pw, ph, tex_format::RGBA8);
-            (handle >= 0).then_some(LoadedTexture {
-                handle,
-                width: pw,
-                height: ph,
-            })
-        });
-        if loaded.is_some() {
-            self.boss_handles.insert(key, loaded);
-        }
-        loaded
-    }
-
-    /// Loads a UI layer PNG asset (`book-cover.png` and `book-paper.png` are pre-compiled at full
-    /// 4K 2160x1488 resolution inside the native DLL for 1:1 2x Retina composition with zero seams).
-    pub(crate) fn get_or_load_asset(&mut self, ui: &mut Ui, name: &str) -> Option<LoadedTexture> {
-        if name.is_empty() || name.contains("..") || name.contains('/') || name.contains('\\') {
-            return None;
-        }
-        if let Some(&cached) = self.asset_handles.get(name) {
-            return cached;
-        }
-
-        let is_book_layer = matches!(
-            name,
-            "book-cover.png" | "book-paper.png" | "parchment-frame.png"
-        );
-        let decoded = match name {
-            "book-cover.png" | "parchment-frame.png" => decode_png_bytes_rgba8(EMBEDDED_BOOK_COVER),
-            "book-paper.png" => decode_png_bytes_rgba8(EMBEDDED_BOOK_PAPER),
-            _ => decode_png_file_rgba8(&self.resource_root.join(name)),
+            let handle = ui.upload_texture(&pixels, pw, ph, tex_format::RGBA8);
+            (handle >= 0).then_some(handle)
         };
-
-        let loaded = decoded.and_then(|(rgba, w, h)| {
-            let (pixels, sw, sh) = if is_book_layer || (w <= MAX_TEX_DIM && h <= MAX_TEX_DIM) {
-                (rgba, w, h)
-            } else {
-                resize_bilinear_rgba8(&rgba, w, h, MAX_TEX_DIM, MAX_TEX_DIM)
-            };
-            let handle = ui.upload_texture(&pixels, sw, sh, tex_format::RGBA8);
-            (handle >= 0).then_some(LoadedTexture {
-                handle,
-                width: sw,
-                height: sh,
-            })
-        });
-        self.asset_handles.insert(name.to_owned(), loaded);
-        loaded
+        self.textures.put(key, texture);
     }
 }
 
-// tModLoader 的竖向动画共用一张纹理。只取第一帧，旧缓存尺寸不匹配时保留原图。
-fn frame_height(height: u32, frames: u32) -> u32 {
-    if frames > 1 && height.is_multiple_of(frames) {
-        height / frames
-    } else {
-        height
+fn is_visible(ui: &Ui, image: i32) -> bool {
+    let Some((mut x, mut y, w, h)) = ui.layout_of(image) else {
+        return false;
+    };
+    let (mut right, mut bottom) = (x + w, y + h);
+    let mut id = ui.node_parent(image);
+    while id > 0 {
+        let Some((px, py, width, height)) = ui.layout_of(id) else {
+            return false;
+        };
+        let Some(style) = ui.resolved_style(id) else {
+            return false;
+        };
+        if style.display == pocket_spec::Display::None as u8 || style.opacity <= 0.0 {
+            return false;
+        }
+        if style.overflow == pocket_spec::Overflow::Hidden as u8 {
+            x = x.max(0.0);
+            y = y.max(0.0);
+            right = right.min(width);
+            bottom = bottom.min(height);
+        }
+        if right <= x || bottom <= y {
+            return false;
+        }
+        x += px + style.translate_x;
+        y += py + style.translate_y;
+        right += px + style.translate_x;
+        bottom += py + style.translate_y;
+        id = ui.node_parent(id);
     }
+    right > 0.0 && bottom > 0.0 && x < 1080.0 && y < 760.0
 }
 
 /// Converts RGBA8 sprite pixels in-place to slightly dimmed antique stone grayscale.
@@ -395,7 +280,15 @@ fn desaturate_rgba(rgba: &mut [u8]) {
 /// Pads an item sprite into a centered transparent square of power-of-2 size (<= 512).
 fn pad_item_pow2(src: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
     if w > MAX_TEX_DIM || h > MAX_TEX_DIM {
-        return resize_bilinear_rgba8(src, w, h, MAX_TEX_DIM, MAX_TEX_DIM);
+        let scale = MAX_TEX_DIM as f32 / w.max(h) as f32;
+        let (small, sw, sh) = resize_bilinear_rgba8(
+            src,
+            w,
+            h,
+            ((w as f32 * scale).round() as u32).clamp(1, MAX_TEX_DIM),
+            ((h as f32 * scale).round() as u32).clamp(1, MAX_TEX_DIM),
+        );
+        return pad_item_pow2(&small, sw, sh);
     }
     let side = w.max(h).next_power_of_two().clamp(8, MAX_TEX_DIM);
     if w == side && h == side {
@@ -453,11 +346,6 @@ fn resize_bilinear_rgba8(
     (dst, dst_w, dst_h)
 }
 
-fn decode_png_file_rgba8(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
-    let file = File::open(path).ok()?;
-    decode_png_reader_rgba8(BufReader::new(file))
-}
-
 fn decode_png_bytes_rgba8(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     decode_png_reader_rgba8(Cursor::new(bytes))
 }
@@ -504,20 +392,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn animated_item_uses_one_frame_before_padding() {
-        let mut cache = SpriteCache::new(PathBuf::new());
-        cache.item_frames.insert(520, 4);
-        let mut pixels = vec![0; 22 * 112 * 4];
-        pixels[..22 * 28 * 4].fill(255);
-        let (icon, width, height) = cache.item_icon(520, &pixels, 22, 112);
-        assert_eq!((width, height), (32, 32));
-        assert_eq!(icon.iter().filter(|&&v| v != 0).count(), 22 * 28 * 4);
+    fn icon_budget_includes_large_textures() {
+        for (w, h) in [(22, 28), (512, 96), (32, 32)] {
+            let (rgba, width, height) = pad_item_pow2(&vec![255; (w * h * 4) as usize], w, h);
+            assert_eq!(width, height);
+            assert!(rgba.len() * CACHE_LIMIT <= 24 * 1024 * 1024);
+        }
     }
 
     #[test]
-    fn static_or_mismatched_texture_keeps_its_height() {
-        for frames in [0, 1, 4, 35] {
-            assert_eq!(frame_height(34, frames), 34);
-        }
+    fn defeated_icons_keep_alpha() {
+        let mut pixel = [129, 25, 82, 111];
+        desaturate_rgba(&mut pixel);
+        assert_eq!(pixel[3], 111);
+        assert!(pixel[0].abs_diff(pixel[2]) < 20);
     }
 }

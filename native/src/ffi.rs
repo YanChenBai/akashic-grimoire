@@ -181,18 +181,10 @@ pub extern "C" fn akashic_grimoire_take_scan_request() -> i32 {
     panic::catch_unwind(|| i32::from(engine::take_ore_scan_request())).unwrap_or(0)
 }
 
-/// Enables live in-game FNA `TextureAssets.Item` extraction (`1`) vs offline disk PNG fallback (`0`).
-#[unsafe(no_mangle)]
-pub extern "C" fn akashic_grimoire_set_live_sprites(enabled: i32) {
-    let _ = panic::catch_unwind(|| {
-        engine::set_live_sprites(enabled != 0);
-    });
-}
-
-/// Pops the next `itemType` requested by the UI for live FNA extraction (`0` when queue empty).
+/// Positive keys are items, negative keys are boss icons, zero means idle.
 #[unsafe(no_mangle)]
 pub extern "C" fn akashic_grimoire_poll_sprite_request() -> i32 {
-    panic::catch_unwind(engine::poll_sprite_request).unwrap_or(0)
+    panic::catch_unwind(crate::sprites::poll_request).unwrap_or(0)
 }
 
 /// Uploads raw RGBA8 pixels extracted directly from Terraria's `TextureAssets.Item[item_type]`.
