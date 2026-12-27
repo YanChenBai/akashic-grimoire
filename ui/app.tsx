@@ -150,12 +150,12 @@ const MOD_FILTERS: readonly { bit: number; label: string }[] = [
   { bit: 1 << 4, label: "其他" },
 ];
 
-function BookButton(props: { label: string; active: boolean; onPress: () => void }) {
+function BookButton(props: { label: string; active: boolean; toolbar?: boolean; onPress: () => void }) {
   return (
     <HStack
       part="button"
       variant={props.active ? "filled" : undefined}
-      height={24}
+      height={props.toolbar ? 28 : 24}
       padding={[0, 8, 0, 8]}
       align="center"
       justify="center"
@@ -163,7 +163,7 @@ function BookButton(props: { label: string; active: boolean; onPress: () => void
       pressedBackground={props.active ? "#661a1a" : "#e6cf9f"}
       onPress={props.onPress}
     >
-      <Text role="caption" color={props.active ? "#fff8eb" : "#3a2312"} lines={1}>
+      <Text role={props.toolbar ? "strong" : "caption"} color={props.active ? "#fff8eb" : "#3a2312"} lines={1}>
         {props.label}
       </Text>
     </HStack>
@@ -1363,7 +1363,7 @@ export default function App() {
             </VStack>
 
             <Show when={debouncedQuery().length > 0}>
-              <BookButton label="清空" active={false} onPress={() => {
+              <BookButton label="清空" toolbar active={false} onPress={() => {
                 sfxClick();
                 searchEditor?.clear();
                 queryDirtyFrames = 1;
@@ -1400,14 +1400,16 @@ export default function App() {
                   );
                 }}
               </For>
+              <VStack width={54}>
+                <BookButton label="重置" toolbar active={false} onPress={() => {
+                  resetFilters();
+                  setFilterPanel(null);
+                }} />
+              </VStack>
             </HStack>
-            <HStack width={84} justify="center" align="center">
+            <HStack width={69} justify="center" align="center">
               <Text role="caption" color="#624224" lines={1}>{`共 ${searchResult().total} 件`}</Text>
             </HStack>
-            <BookButton label="重置" active={false} onPress={() => {
-              resetFilters();
-              setFilterPanel(null);
-            }} />
           </HStack>
         </Show>
 

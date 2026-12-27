@@ -328,7 +328,7 @@ public partial class AkashicOverlaySystem : ModSystem
         Main.spriteBatch.Draw(_texture, destRect, Color.White);
     }
 
-    private Point PositionTracker(int cardW, int cardH, int headerH)
+    private Point PositionTracker(int cardW, int cardH, int headerH, bool canCollapse = true)
     {
         EnsureHudPosLoaded();
         if (_hudX < 0)
@@ -382,7 +382,7 @@ public partial class AkashicOverlaySystem : ModSystem
             {
                 SaveHudPos(_hudX, _hudY);
             }
-            else if (headerRect.Contains(Main.mouseX, Main.mouseY))
+            else if (canCollapse && headerRect.Contains(Main.mouseX, Main.mouseY))
             {
                 _hudCollapsed = !_hudCollapsed;
                 SoundEngine.PlaySound(SoundID.MenuTick);

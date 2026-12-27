@@ -28,8 +28,8 @@ Configs: {
 		DisplayName: Akashic Config
 
 		ShowCoordinates: {
-			Label: "Global coordinates"
-			Tooltip: "Show your position and the tracked destination even when the tracker is collapsed."
+			Label: "Tracker coordinates"
+			Tooltip: "Keep your position and destination in the tracker even when collapsed. Without a target, only your position is shown."
 		}
 
 		BookScale: {

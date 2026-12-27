@@ -79,18 +79,25 @@ public partial class AkashicOverlaySystem
 
         var goal = ActiveGoal();
         bool showCoordinates = ModContent.GetInstance<AkashicConfig>().ShowCoordinates;
-        if (goal == null || AkashicBridge.IsOpen)
+        const int width = 264, header = 42, coordinateRow = 24;
+        if (AkashicBridge.IsOpen || (goal == null && !showCoordinates))
         {
             _hudDragging = false;
             _prevHudLeftDown = Main.mouseLeft;
-        }
-        if (goal == null)
-        {
-            if (showCoordinates) DrawCoordinates(tx, ty, null);
             return;
         }
 
-        if (!AkashicBridge.IsOpen) _stock.Update(player, pushToUi: false);
+        // Without a goal the same draggable card shrinks to one position row.
+        if (goal == null)
+        {
+            const int compactHeight = coordinateRow + 8;
+            var compact = PositionTracker(width, compactHeight, compactHeight, canCollapse: false);
+            Panel(compact.X, compact.Y, width, compactHeight);
+            CoordinateCell(compact.X, compact.Y + 4, width, "当前位置", FormatWorldCoord(tx, ty), Mint);
+            return;
+        }
+
+        _stock.Update(player, pushToUi: false);
         var target = FindDestination(goal.Name, tx, ty);
         Destination? materialTarget = null;
         bool direct = goal.Materials.Count == 1 && goal.Materials[0].ItemType == goal.ItemType;
@@ -117,15 +124,12 @@ public partial class AkashicOverlaySystem
             }
         }
 
-        if (showCoordinates)
-            DrawCoordinates(tx, ty, target ?? materialTarget, target == null);
-        if (AkashicBridge.IsOpen) return;
-
-        const int width = 264, header = 42;
+        var primaryTarget = target ?? materialTarget;
+        int coordinates = showCoordinates ? coordinateRow * (primaryTarget.HasValue ? 2 : 1) : 0;
         int body = target.HasValue ? 26 : 0;
         foreach (var row in _missing) body += row.Target.HasValue ? 44 : 26;
         if (body == 0) body = 26;
-        int height = _hudCollapsed ? header : header + body + 6;
+        int height = header + coordinates + (_hudCollapsed ? 0 : body) + 4;
         bool collapsed = _hudCollapsed;
         var pos = PositionTracker(width, height, header);
         if (collapsed != _hudCollapsed) return;
@@ -143,9 +147,20 @@ public partial class AkashicOverlaySystem
         Fill(x + 10, y + 37, width - 20, 2, new Color(65, 78, 78));
         int filled = (int)((width - 20) * Math.Clamp((double)have / Math.Max(1, need), 0, 1));
         if (filled > 0) Fill(x + 10, y + 37, filled, 2, accent);
+        int rowY = y + header;
+        if (showCoordinates)
+        {
+            CoordinateCell(x, rowY, width, "当前位置", FormatWorldCoord(tx, ty), Mint);
+            rowY += coordinateRow;
+            if (primaryTarget is { } point)
+            {
+                CoordinateCell(x, rowY, width, target.HasValue ? "追踪目标" : "所需材料", point.Label, Gold);
+                rowY += coordinateRow;
+            }
+        }
         if (_hudCollapsed) return;
 
-        int rowY = y + header + 4;
+        rowY += 2;
         if (target is { } location)
         {
             Label(showCoordinates ? location.Direction(tx, ty) : location.Label,
@@ -166,31 +181,19 @@ public partial class AkashicOverlaySystem
             Label(qty, x + width - right - 11, rowY, right, Muted, .74f);
             if (destination is { } hint)
             {
-                Label(hint.Label, x + 38, rowY + 19, width - 50, Gold, .71f);
+                Label(showCoordinates && hint == materialTarget && !target.HasValue ? hint.Direction(tx, ty) : hint.Label,
+                    x + 38, rowY + 19, width - 50, Gold, .71f);
                 rowY += 18;
             }
             rowY += 26;
         }
     }
 
-    private static void DrawCoordinates(int tx, int ty, Destination? target, bool material = false)
-    {
-        int width = Math.Min(target.HasValue ? 452 : 226, Main.screenWidth - 16);
-        int x = (Main.screenWidth - width) / 2;
-        int y = Main.screenHeight - 42;
-        int cell = target.HasValue ? width / 2 : width;
-        Panel(x, y, width, 32);
-        CoordinateCell(x, y, cell, "当前位置", FormatWorldCoord(tx, ty), Mint);
-        if (target is not { } point) return;
-        Fill(x + cell, y + 7, 1, 18, new Color(83, 100, 98));
-        CoordinateCell(x + cell, y, cell, material ? "所需材料" : "追踪目标", point.Label, Gold);
-    }
-
     private static void CoordinateCell(int x, int y, int width, string title, string value, Color color)
     {
-        Fill(x + 11, y + 10, 2, 12, color);
-        Label(title, x + 20, y + 7, 58, color, .72f);
-        Label(value, x + 84, y + 6, width - 94, Ivory, .8f);
+        Fill(x + 11, y + 6, 2, 12, color);
+        Label(title, x + 20, y + 3, 58, color, .72f);
+        Label(value, x + 84, y + 2, width - 94, Ivory, .8f);
     }
 
     private static void Panel(int x, int y, int w, int h)

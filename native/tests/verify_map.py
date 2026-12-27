@@ -68,7 +68,13 @@ def verify_filters():
     click(784, 70)
     click(135, 120)
     assert dll.wiki_pocket_dismiss_filter() == 0
-    click(980, 70)
+    click(894, 70)
+    toolbar = (948, 112, 2008, 168)
+    reset = frame("catalog-reset")
+    assert not ImageChops.difference(before.crop(toolbar), reset.crop(toolbar)).convert("RGB").getbbox()
+    for x in (956, 1224, 1492, 1760):
+        borders = [y for y in range(108, 174) if max(reset.getpixel((x, y))[:3]) < 180]
+        assert borders == [112, 113, 166, 167], (x, borders)
 
 
 def verify():

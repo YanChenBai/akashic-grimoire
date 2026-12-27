@@ -28,8 +28,8 @@ Configs: {
 		// DisplayName: Akashic Config
 
 		ShowCoordinates: {
-			Label: "全局坐标栏"
-			Tooltip: "显示当前位置和可定位的追踪目标，折叠任务浮窗时仍然显示。"
+			Label: "浮窗坐标"
+			Tooltip: "在追踪浮窗中显示当前位置和目标坐标，折叠后保留坐标。未追踪时只显示当前位置。"
 		}
 
 		BookScale: {
