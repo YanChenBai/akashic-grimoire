@@ -6,6 +6,7 @@ native/target/
 node_modules/
 ui/node_modules/
 ui/dist/
+dist/
 
 # C# / tModLoader build outputs
 bin/

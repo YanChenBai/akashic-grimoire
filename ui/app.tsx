@@ -30,6 +30,7 @@ import {
   updatePlayerPos,
   type BossEntry,
   type ItemDetail,
+  type ItemSource,
   type OreScanSummary,
   type OreSummaryItem,
   type SearchHit,
@@ -37,9 +38,18 @@ import {
 } from "./bridge.ts";
 import { planCraft, type CraftingRules, type Requirement } from "./crafting.ts";
 import { BezierConnector } from "./bezier.tsx";
+import {
+  CLASS_GUIDES,
+  CLASS_STAGES,
+  recommendedStageForDefeated,
+  WHUMMUS_GLOBAL_NOTES,
+  type ClassGuideEntry,
+  type ClassStageId,
+  type WeaponBranch,
+} from "./classes.ts";
 import { AssetBackdrop, BossSlot, OreHeatmapCanvas, OrePin, pumpSpriteLoads, SpriteSlot } from "./sprite.tsx";
 
-type TabId = "items" | "bosses" | "guides" | "ores" | "events";
+type TabId = "items" | "bosses" | "classes" | "guides" | "ores" | "events";
 type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
 
 const ORE_DIRECTIONS: Record<string, string> = {
@@ -116,6 +126,28 @@ const MOD_FILTERS: readonly { bit: number; key: string; label: string }[] = [
   { bit: 1 << 3, key: "magicstorage", label: "魔储" },
   { bit: 1 << 4, key: "other", label: "辅助" },
 ];
+
+const SOURCE_STYLE: Record<string, { label: string; bg: string; border: string; ink: string }> = {
+  craft: { label: "合成制作", bg: "#e6f4ea", border: "#2f6e49", ink: "#1f5938" },
+  boss: { label: "Boss 掉落", bg: "#fbe8e8", border: "#9e2a2b", ink: "#8c1d1f" },
+  bag: { label: "宝藏袋/匣", bg: "#f0e8fa", border: "#643ca3", ink: "#532c8f" },
+  shop: { label: "NPC 商店", bg: "#fbf0de", border: "#a36617", ink: "#804e0d" },
+  shimmer: { label: "微光转化", bg: "#e3f5f6", border: "#216e75", ink: "#175157" },
+  drop: { label: "敌怪掉落", bg: "#e5f1f8", border: "#24638c", ink: "#1b4f73" },
+  mine: { label: "世界挖掘", bg: "#f5e7cb", border: "#9c7446", ink: "#5a391c" },
+  info: { label: "获取方式", bg: "#f5e7cb", border: "#9c7446", ink: "#5a391c" },
+};
+
+const BOSS_DROPS_INDEX: Record<string, string[]> = (() => {
+  const map: Record<string, string[]> = {};
+  for (const b of ALL_BOSSES) {
+    for (const drop of b.drops) {
+      const list = (map[drop] ??= []);
+      if (!list.includes(b.name)) list.push(b.name);
+    }
+  }
+  return map;
+})();
 
 const CAT_OPTIONS: readonly { id: CatId; label: string }[] = [
   { id: "all", label: "全部" },
@@ -262,6 +294,57 @@ function Quantity(props: { material: Requirement }) {
   );
 }
 
+function StarMeter(props: { value: number; activeColor?: string }) {
+  const filled = () => Math.max(0, Math.min(5, Math.round(props.value)));
+  return (
+    <HStack spacing={0} align="center">
+      <Text role="caption" color={props.activeColor ?? "#b4670c"} lines={1}>
+        {"★".repeat(filled())}
+      </Text>
+      <Text role="caption" color="#d4be96" lines={1}>
+        {"★".repeat(5 - filled())}
+      </Text>
+    </HStack>
+  );
+}
+
+function ClassItemChipGrid(props: { items: readonly string[]; onSelect: (name: string) => void }) {
+  const rows = () => chunkTriples(props.items);
+  return (
+    <VStack spacing={5}>
+      <For each={rows()}>
+        {(row) => (
+          <HStack spacing={6}>
+            <For each={row}>
+              {(name) => (
+                <Show when={name} keyed fallback={<VStack grow={1} />}>
+                  {(itemName) => (
+                    <HStack
+                      part="button"
+                      grow={1}
+                      padding={[3, 7, 3, 4]}
+                      spacing={5}
+                      align="center"
+                      background="#f5e6c8"
+                      pressedBackground="#e6cf9f"
+                      onPress={() => props.onSelect(itemName)}
+                    >
+                      <SpriteSlot itemType={findItemTypeByName(itemName)} size={22} />
+                      <Text role="caption" color="#362010" lines={1}>
+                        {itemName}
+                      </Text>
+                    </HStack>
+                  )}
+                </Show>
+              )}
+            </For>
+          </HStack>
+        )}
+      </For>
+    </VStack>
+  );
+}
+
 export default function App() {
   const ui = useUI();
   const [tab, setTab] = createSignal<TabId>("items");
@@ -290,8 +373,12 @@ export default function App() {
   const [expandedNodes, setExpandedNodes] = createSignal<Record<string, boolean>>({});
   const [defeated, setDefeated] = createSignal<Record<string, boolean>>({});
   const [openBossId, setOpenBossId] = createSignal<string | null>(null);
+  const [selectedClassId, setSelectedClassId] = createSignal<string>("overview");
+  const [selectedBranchId, setSelectedBranchId] = createSignal<string>("");
+  const [selectedStageId, setSelectedStageId] = createSignal<ClassStageId | null>(null);
   const [guideId, setGuideId] = createSignal<string>(MOD_GUIDES[0]!.id);
   const [eventLog, setEventLog] = createSignal<EventRecord[]>([]);
+  let classDetailScroll: ScrollHandle | undefined;
   const [oreRev, setOreRev] = createSignal(0);
   const [selectedOreId, setSelectedOreId] = createSignal<string>("");
   const [oreModFilter, setOreModFilter] = createSignal<string>("all");
@@ -466,6 +553,24 @@ export default function App() {
     }
     return null;
   });
+  const detailSources = createMemo<ItemSource[]>(() => {
+    const d = detail();
+    if (!d) return [];
+    const list: ItemSource[] = [...(d.sources ?? [])];
+    if (!d.station && !list.some((s) => s.kind === "boss")) {
+      const bosses = BOSS_DROPS_INDEX[d.name];
+      if (bosses && bosses.length > 0) {
+        list.push({ kind: "boss", text: `击败 ${bosses.join(" / ")} 掉落或开宝藏袋获得` });
+      }
+    }
+    if (!list.some((s) => s.kind === "mine")) {
+      const matchedOre = matchedOreForDetail();
+      if (matchedOre && (d.name === matchedOre.name || d.name === matchedOre.itemName)) {
+        list.push({ kind: "mine", text: "挖掘世界矿脉获得（可点击右上角「占卜矿脉」定位）" });
+      }
+    }
+    return list;
+  });
 
   const jumpToOreDivination = (oreId: string) => {
     sfxClick();
@@ -516,6 +621,40 @@ export default function App() {
   const activeGuide = createMemo(
     () => MOD_GUIDES.find((g) => g.id === guideId()) ?? MOD_GUIDES[0]!,
   );
+  const activeClass = createMemo<ClassGuideEntry | null>(() => {
+    const id = selectedClassId();
+    if (id === "overview") return null;
+    return CLASS_GUIDES.find((c) => c.id === id) ?? CLASS_GUIDES[0]!;
+  });
+  const activeBranch = createMemo<WeaponBranch | null>(() => {
+    const cls = activeClass();
+    if (!cls) return null;
+    const bid = selectedBranchId();
+    return cls.branches.find((b) => b.id === bid) ?? cls.branches[0] ?? null;
+  });
+  const recommendedStage = createMemo<ClassStageId>(() =>
+    recommendedStageForDefeated(defeated()),
+  );
+  const effectiveStageId = createMemo<ClassStageId>(
+    () => selectedStageId() ?? recommendedStage(),
+  );
+  const activeLoadout = createMemo(() => {
+    const cls = activeClass();
+    if (!cls) return null;
+    const sid = effectiveStageId();
+    return cls.loadouts.find((l) => l.stageId === sid) ?? cls.loadouts[0] ?? null;
+  });
+  const selectClass = (id: string) => {
+    sfxClick();
+    batch(() => {
+      setSelectedClassId(id);
+      if (id !== "overview") {
+        const cls = CLASS_GUIDES.find((c) => c.id === id);
+        setSelectedBranchId(cls?.branches[0]?.id ?? "");
+      }
+    });
+    classDetailScroll?.scrollTo(0);
+  };
 
   const toggleModBit = (bit: number) => {
     sfxClick();
@@ -558,10 +697,10 @@ export default function App() {
         align="end"
         justify="between"
       >
-        <HStack spacing={4} align="end">
+        <HStack spacing={3} align="end">
           <VStack padding={[2, 2, 0, 2]} background="#3a2312">
             <HStack
-              padding={tab() === "items" ? [7, 14, 19, 14] : [5, 12, 16, 12]}
+              padding={tab() === "items" ? [7, 11, 19, 11] : [5, 9, 16, 9]}
               background={tab() === "items" ? "#f2e2be" : "#2a628f"}
               pressedBackground="#d8c39b"
               onPress={() => switchTab("items")}
@@ -578,7 +717,7 @@ export default function App() {
 
           <VStack padding={[2, 2, 0, 2]} background="#3a2312">
             <HStack
-              padding={tab() === "bosses" ? [7, 14, 19, 14] : [5, 12, 16, 12]}
+              padding={tab() === "bosses" ? [7, 11, 19, 11] : [5, 9, 16, 9]}
               background={tab() === "bosses" ? "#f2e2be" : "#9e2a2b"}
               pressedBackground="#d8c39b"
               onPress={() => switchTab("bosses")}
@@ -595,7 +734,24 @@ export default function App() {
 
           <VStack padding={[2, 2, 0, 2]} background="#3a2312">
             <HStack
-              padding={tab() === "guides" ? [7, 14, 19, 14] : [5, 12, 16, 12]}
+              padding={tab() === "classes" ? [7, 11, 19, 11] : [5, 9, 16, 9]}
+              background={tab() === "classes" ? "#f2e2be" : "#216e75"}
+              pressedBackground="#d8c39b"
+              onPress={() => switchTab("classes")}
+            >
+              <Text
+                role={tab() === "classes" ? "strong" : "caption"}
+                color={tab() === "classes" ? "#362010" : "#f0fbfc"}
+                lines={1}
+              >
+                {`职业流派 (${CLASS_GUIDES.length})`}
+              </Text>
+            </HStack>
+          </VStack>
+
+          <VStack padding={[2, 2, 0, 2]} background="#3a2312">
+            <HStack
+              padding={tab() === "guides" ? [7, 11, 19, 11] : [5, 9, 16, 9]}
               background={tab() === "guides" ? "#f2e2be" : "#2f6e49"}
               pressedBackground="#d8c39b"
               onPress={() => switchTab("guides")}
@@ -612,7 +768,7 @@ export default function App() {
 
           <VStack padding={[2, 2, 0, 2]} background="#3a2312">
             <HStack
-              padding={tab() === "ores" ? [7, 14, 19, 14] : [5, 12, 16, 12]}
+              padding={tab() === "ores" ? [7, 11, 19, 11] : [5, 9, 16, 9]}
               background={tab() === "ores" ? "#f2e2be" : "#a36617"}
               pressedBackground="#d8c39b"
               onPress={() => switchTab("ores")}
@@ -629,7 +785,7 @@ export default function App() {
 
           <VStack padding={[2, 2, 0, 2]} background="#3a2312">
             <HStack
-              padding={tab() === "events" ? [7, 14, 19, 14] : [5, 12, 16, 12]}
+              padding={tab() === "events" ? [7, 11, 19, 11] : [5, 9, 16, 9]}
               background={tab() === "events" ? "#f2e2be" : "#643ca3"}
               pressedBackground="#d8c39b"
               onPress={() => switchTab("events")}
@@ -639,7 +795,7 @@ export default function App() {
                 color={tab() === "events" ? "#362010" : "#faf5ff"}
                 lines={1}
               >
-                {`游戏事件 (${eventLog().length})`}
+                {`事件 (${eventLog().length})`}
               </Text>
             </HStack>
           </VStack>
@@ -989,6 +1145,51 @@ export default function App() {
                             <Text color="#4a3019">{d().summary}</Text>
                           </VStack>
                         </Show>
+
+                        {/* Item Acquisition Sources Strip */}
+                        <HStack spacing={0} align="stretch" background="#f7ebd2">
+                          <VStack width={3} background="#8c4e0e" />
+                          <VStack grow={1} padding={[7, 10, 8, 10]} spacing={5}>
+                            <Text role="strong" color="#7c3f0c" lines={1}>
+                              ◆ 获取来源
+                            </Text>
+                            <Show
+                              when={detailSources().length > 0}
+                              fallback={
+                                <Text role="caption" color="#6e4c2e">
+                                  探索、宝箱、钓鱼或敌怪掉落获取（重进游戏后将自动补全全模组精确掉率、商店与微光来源，也可输入 /akashicexport 立即刷新）
+                                </Text>
+                              }
+                            >
+                              <VStack spacing={4}>
+                                <For each={detailSources()}>
+                                  {(src) => {
+                                    const badge = SOURCE_STYLE[src.kind] ?? SOURCE_STYLE.info!;
+                                    return (
+                                      <HStack spacing={7} align="start">
+                                        <HStack
+                                          padding={[1, 6, 1, 6]}
+                                          background={badge.bg}
+                                          borderColor={badge.border}
+                                          borderWidth={1}
+                                        >
+                                          <Text role="caption" color={badge.ink} lines={1}>
+                                            {badge.label}
+                                          </Text>
+                                        </HStack>
+                                        <VStack grow={1} padding={[1, 0, 0, 0]}>
+                                          <Text role="caption" color="#4a3019">
+                                            {src.text}
+                                          </Text>
+                                        </VStack>
+                                      </HStack>
+                                    );
+                                  }}
+                                </For>
+                              </VStack>
+                            </Show>
+                          </VStack>
+                        </HStack>
 
                         {/* 3-Column Total Base Materials Card */}
                         <Show when={materials().length > 0}>
@@ -1814,7 +2015,458 @@ export default function App() {
             </ZStack>
           </Show>
 
-          {/* TAB 3: MOD GUIDES (Image 3) */}
+          {/* TAB 3: CLASS & SUBCLASS GUIDES (ALIGNED WITH WHUMMUS + INSTALLED MODS) */}
+          <Show when={tab() === "classes"}>
+            <HStack grow={1} spacing={12} align="stretch" padding={[0, 0, 10, 0]}>
+              {/* Left Column: Overview Entry + 7 Playable Classes Directory */}
+              <VStack width={226} spacing={6}>
+                <HStack
+                  part="button"
+                  variant={selectedClassId() === "overview" ? "filled" : undefined}
+                  padding={[6, 10, 6, 10]}
+                  align="center"
+                  justify="between"
+                  background={selectedClassId() === "overview" ? "#216e75" : "#f5e6c8"}
+                  pressedBackground="#d8c39b"
+                  onPress={() => selectClass("overview")}
+                >
+                  <Text
+                    role="strong"
+                    color={selectedClassId() === "overview" ? "#f0fbfc" : "#362010"}
+                    lines={1}
+                  >
+                    ◆ 全职业对比总览
+                  </Text>
+                  <Text
+                    role="caption"
+                    color={selectedClassId() === "overview" ? "#d9f4f6" : "#7d5b3b"}
+                    lines={1}
+                  >
+                    7 大职业
+                  </Text>
+                </HStack>
+
+                <VStack height={1} background="#c7ae82" />
+
+                <Scroll grow={1} height="fill">
+                  <VStack spacing={5} padding={[0, 4, 8, 0]}>
+                    <For each={CLASS_GUIDES}>
+                      {(cls) => {
+                        const isSel = () => selectedClassId() === cls.id;
+                        return (
+                          <HStack
+                            part="card"
+                            selected={isSel()}
+                            padding={[6, 8, 6, 6]}
+                            spacing={7}
+                            align="center"
+                            background={isSel() ? "#fffdf7" : "#faf0d7"}
+                            pressedBackground="#ebd6ae"
+                            onPress={() => selectClass(cls.id)}
+                          >
+                            <VStack
+                              width={4}
+                              height={32}
+                              background={cls.accentBg}
+                            />
+                            <SpriteSlot itemType={findItemTypeByName(cls.iconItem)} size={30} />
+                            <VStack grow={1} spacing={2}>
+                              <HStack spacing={4} align="center" justify="between">
+                                <Text role="strong" color="#362010" lines={1}>
+                                  {cls.name}
+                                </Text>
+                                <Text role="caption" color={cls.tintInk} lines={1}>
+                                  {`${cls.branches.length}分支`}
+                                </Text>
+                              </HStack>
+                              <Text role="caption" color="#7d5b3b" lines={1}>
+                                {cls.shortSubclasses}
+                              </Text>
+                            </VStack>
+                          </HStack>
+                        );
+                      }}
+                    </For>
+                  </VStack>
+                </Scroll>
+              </VStack>
+
+              {/* Subtle Book-Spine Vertical Divider */}
+              <VStack width={1} background="#c7ae82" />
+
+              {/* Right Column: Parchment-Editorial Class Overview or Detailed Playstyle & Loadout */}
+              <Scroll grow={1} height="fill" handle={(h) => (classDetailScroll = h)}>
+                <Show
+                  when={activeClass()}
+                  fallback={
+                    <VStack spacing={10} padding={[2, 14, 14, 4]}>
+                      <VStack spacing={3}>
+                        <Text role="title" color="#362010">
+                          七大可玩职业与多模组流派总览
+                        </Text>
+                        <Text role="caption" color="#6e4c2e">
+                          严格对齐当前整合包：原版 + 灾厄 + 瑟银 + 投手统一 + 灾厄诗人牧师 + 诸神黄昏 + 瑟银重制 + 地狱蚀武器包 + WHummus 多模组平衡
+                        </Text>
+                      </VStack>
+
+                      <VStack height={1} background="#c7ae82" />
+
+                      {/* Editorial 7-Class Comparison Table */}
+                      <VStack spacing={0}>
+                        <HStack
+                          padding={[5, 8, 5, 8]}
+                          spacing={8}
+                          align="center"
+                          background="#ead7b3"
+                        >
+                          <VStack width={118}>
+                            <Text role="caption" color="#5a391c" lines={1}>职业</Text>
+                          </VStack>
+                          <VStack grow={1}>
+                            <Text role="caption" color="#5a391c" lines={1}>适合人群与特色</Text>
+                          </VStack>
+                          <VStack width={66} align="center">
+                            <Text role="caption" color="#5a391c" lines={1}>上手难度</Text>
+                          </VStack>
+                          <VStack width={66} align="center">
+                            <Text role="caption" color="#5a391c" lines={1}>生存容错</Text>
+                          </VStack>
+                          <VStack width={66} align="center">
+                            <Text role="caption" color="#5a391c" lines={1}>联机价值</Text>
+                          </VStack>
+                          <VStack width={42} align="end">
+                            <Text role="caption" color="#5a391c" lines={1}>流派</Text>
+                          </VStack>
+                        </HStack>
+
+                        <For each={CLASS_GUIDES}>
+                          {(cls, idx) => (
+                            <VStack spacing={0}>
+                              <HStack
+                                padding={[7, 8, 7, 8]}
+                                spacing={8}
+                                align="center"
+                                background={idx() % 2 === 0 ? "#fbf2de" : "#f5e7c9"}
+                                pressedBackground="#e6cf9f"
+                                onPress={() => selectClass(cls.id)}
+                              >
+                                <HStack width={118} spacing={6} align="center">
+                                  <VStack width={3} height={24} background={cls.accentBg} />
+                                  <SpriteSlot itemType={findItemTypeByName(cls.iconItem)} size={24} />
+                                  <Text role="strong" color="#362010" lines={1}>
+                                    {cls.name}
+                                  </Text>
+                                </HStack>
+                                <VStack grow={1} spacing={2}>
+                                  <Text role="caption" color="#4a3019" lines={1}>
+                                    {cls.suitableFor}
+                                  </Text>
+                                  <Text role="caption" color="#7d5b3b" lines={1}>
+                                    {cls.coreResource}
+                                  </Text>
+                                </VStack>
+                                <VStack width={66} align="center">
+                                  <StarMeter value={cls.ratings.difficulty} activeColor="#8c4e0e" />
+                                </VStack>
+                                <VStack width={66} align="center">
+                                  <StarMeter value={cls.ratings.survivability} activeColor="#2f6e49" />
+                                </VStack>
+                                <VStack width={66} align="center">
+                                  <StarMeter value={cls.ratings.coop} activeColor="#216e75" />
+                                </VStack>
+                                <VStack width={42} align="end">
+                                  <Text role="caption" color="#8c4e0e" lines={1}>
+                                    查看 →
+                                  </Text>
+                                </VStack>
+                              </HStack>
+                              <VStack height={1} background="#dcc49c" />
+                            </VStack>
+                          )}
+                        </For>
+                      </VStack>
+
+                      {/* Calm Left-Accent Global WHummus Balance Strip */}
+                      <HStack spacing={0} align="stretch" background="#f7ebd2">
+                        <VStack width={3} background="#9e2a2b" />
+                        <VStack grow={1} padding={[8, 12, 9, 12]} spacing={4}>
+                          <Text role="strong" color="#8c1d1f">
+                            ◆ 本整合包通用多模组平衡须知（WHummus 等）
+                          </Text>
+                          <For each={WHUMMUS_GLOBAL_NOTES}>
+                            {(note) => (
+                              <Text role="caption" color="#4a3019">
+                                {`• ${note}`}
+                              </Text>
+                            )}
+                          </For>
+                        </VStack>
+                      </HStack>
+                    </VStack>
+                  }
+                >
+                  {(cls) => (
+                    <VStack spacing={10} padding={[2, 14, 16, 4]}>
+                      {/* 1. Unboxed Hero Header directly on Parchment */}
+                      <HStack spacing={12} align="center">
+                        <SpriteSlot itemType={findItemTypeByName(cls().iconItem)} size={54} />
+                        <VStack grow={1} spacing={4}>
+                          <HStack spacing={6} align="center">
+                            <Text role="title" color="#362010" lines={1}>
+                              {`${cls().name} · ${cls().enName}`}
+                            </Text>
+                            <For each={cls().badges}>
+                              {(badge) => (
+                                <HStack
+                                  padding={[1, 6, 1, 6]}
+                                  background={cls().tintBg}
+                                  borderColor={cls().tintBorder}
+                                  borderWidth={1}
+                                >
+                                  <Text role="caption" color={cls().tintInk} lines={1}>
+                                    {badge}
+                                  </Text>
+                                </HStack>
+                              )}
+                            </For>
+                          </HStack>
+                          <Text color="#4a3019">{cls().summary}</Text>
+                          <HStack spacing={14} align="center">
+                            <HStack spacing={4} align="center">
+                              <Text role="caption" color="#7d5b3b" lines={1}>上手</Text>
+                              <StarMeter value={cls().ratings.difficulty} activeColor="#8c4e0e" />
+                            </HStack>
+                            <HStack spacing={4} align="center">
+                              <Text role="caption" color="#7d5b3b" lines={1}>生存</Text>
+                              <StarMeter value={cls().ratings.survivability} activeColor="#2f6e49" />
+                            </HStack>
+                            <HStack spacing={4} align="center">
+                              <Text role="caption" color="#7d5b3b" lines={1}>单人</Text>
+                              <StarMeter value={cls().ratings.solo} activeColor="#b4670c" />
+                            </HStack>
+                            <HStack spacing={4} align="center">
+                              <Text role="caption" color="#7d5b3b" lines={1}>联机</Text>
+                              <StarMeter value={cls().ratings.coop} activeColor="#216e75" />
+                            </HStack>
+                          </HStack>
+                        </VStack>
+                      </HStack>
+
+                      <VStack height={1} background="#c7ae82" />
+
+                      {/* 2. Left-Accent Core Mechanics & WHummus Balance Strip */}
+                      <HStack spacing={0} align="stretch" background="#f7ebd2">
+                        <VStack width={3} background={cls().accentBg} />
+                        <VStack grow={1} padding={[8, 11, 8, 11]} spacing={4}>
+                          <HStack spacing={8} align="center" justify="between">
+                            <Text role="strong" color={cls().tintInk} lines={1}>
+                              ◆ 核心机制与多模组平衡须知
+                            </Text>
+                            <Text role="caption" color="#6e4c2e" lines={1}>
+                              {`核心资源：${cls().coreResource}`}
+                            </Text>
+                          </HStack>
+                          <For each={cls().balanceNotes}>
+                            {(note) => (
+                              <Text role="caption" color="#4a3019">
+                                {`• ${note}`}
+                              </Text>
+                            )}
+                          </For>
+                        </VStack>
+                      </HStack>
+
+                      {/* 3. Interactive Weapon Subclasses / Playstyle Branches */}
+                      <VStack spacing={7}>
+                        <Text role="strong" color="#362010" lines={1}>
+                          ◆ 武器流派分支（切换查看手感与代表武器）
+                        </Text>
+
+                        <HStack spacing={5}>
+                          <For each={cls().branches}>
+                            {(br) => {
+                              const isSel = () => activeBranch()?.id === br.id;
+                              return (
+                                <HStack
+                                  part="button"
+                                  variant={isSel() ? "filled" : undefined}
+                                  grow={1}
+                                  padding={[4, 6, 4, 6]}
+                                  align="center"
+                                  justify="center"
+                                  background={isSel() ? cls().accentBg : "#f5e6c8"}
+                                  pressedBackground="#e6cf9f"
+                                  onPress={() => {
+                                    sfxClick();
+                                    setSelectedBranchId(br.id);
+                                  }}
+                                >
+                                  <Text
+                                    role="caption"
+                                    color={isSel() ? "#fffdf7" : "#3a2312"}
+                                    lines={1}
+                                  >
+                                    {br.name}
+                                  </Text>
+                                </HStack>
+                              );
+                            }}
+                          </For>
+                        </HStack>
+
+                        <Show when={activeBranch()}>
+                          {(br) => (
+                            <VStack
+                              padding={[9, 11, 10, 11]}
+                              spacing={7}
+                              background="#fffaf0"
+                              borderColor="#c7ae82"
+                              borderWidth={1}
+                            >
+                              <HStack spacing={8} align="center">
+                                <Text role="strong" color="#362010" lines={1}>
+                                  {br().name}
+                                </Text>
+                                <HStack
+                                  padding={[1, 6, 1, 6]}
+                                  background={cls().tintBg}
+                                  borderColor={cls().tintBorder}
+                                  borderWidth={1}
+                                >
+                                  <Text role="caption" color={cls().tintInk} lines={1}>
+                                    {br().shortTag}
+                                  </Text>
+                                </HStack>
+                              </HStack>
+
+                              <Text color="#4a3019">{br().playstyle}</Text>
+
+                              <VStack spacing={4}>
+                                <Text role="caption" color="#7d5b3b" lines={1}>
+                                  代表武器（点击直达图鉴查合成树与背包材料）：
+                                </Text>
+                                <ClassItemChipGrid
+                                  items={br().weapons}
+                                  onSelect={navigateByName}
+                                />
+                              </VStack>
+
+                              <Show when={br().synergyItems && br().synergyItems!.length > 0}>
+                                <VStack spacing={4}>
+                                  <Text role="caption" color="#7d5b3b" lines={1}>
+                                    流派核心联动饰品：
+                                  </Text>
+                                  <ClassItemChipGrid
+                                    items={br().synergyItems!}
+                                    onSelect={navigateByName}
+                                  />
+                                </VStack>
+                              </Show>
+                            </VStack>
+                          )}
+                        </Show>
+                      </VStack>
+
+                      <VStack height={1} background="#c7ae82" />
+
+                      {/* 4. Interactive 5-Stage Progression Loadout Route */}
+                      <VStack spacing={7}>
+                        <HStack align="center" justify="between">
+                          <Text role="strong" color="#362010" lines={1}>
+                            ◆ 阶段开荒装备路线（点击任意装备直查合成）
+                          </Text>
+                          <Text role="caption" color="#7d5b3b" lines={1}>
+                            {CLASS_STAGES.find((s) => s.id === effectiveStageId())?.range ?? ""}
+                          </Text>
+                        </HStack>
+
+                        <HStack spacing={4}>
+                          <For each={CLASS_STAGES}>
+                            {(st) => {
+                              const isSel = () => effectiveStageId() === st.id;
+                              const isRec = () => recommendedStage() === st.id;
+                              return (
+                                <HStack
+                                  part="button"
+                                  variant={isSel() ? "filled" : undefined}
+                                  grow={1}
+                                  padding={[4, 5, 4, 5]}
+                                  spacing={3}
+                                  align="center"
+                                  justify="center"
+                                  background={isSel() ? "#8b2323" : "#f5e6c8"}
+                                  pressedBackground="#e6cf9f"
+                                  onPress={() => {
+                                    sfxClick();
+                                    setSelectedStageId(st.id);
+                                  }}
+                                >
+                                  <Text
+                                    role="caption"
+                                    color={isSel() ? "#fff8eb" : "#3a2312"}
+                                    lines={1}
+                                  >
+                                    {isRec() ? `● ${st.shortLabel}` : st.shortLabel}
+                                  </Text>
+                                </HStack>
+                              );
+                            }}
+                          </For>
+                        </HStack>
+
+                        <Show when={activeLoadout()}>
+                          {(lo) => (
+                            <VStack spacing={7} padding={[2, 2, 0, 2]}>
+                              <VStack spacing={4}>
+                                <Text role="caption" color="#6e4c2e" lines={1}>
+                                  推荐盔甲 / 头盔：
+                                </Text>
+                                <ClassItemChipGrid
+                                  items={lo().armors}
+                                  onSelect={navigateByName}
+                                />
+                              </VStack>
+
+                              <VStack spacing={4}>
+                                <Text role="caption" color="#6e4c2e" lines={1}>
+                                  阶段核心武器：
+                                </Text>
+                                <ClassItemChipGrid
+                                  items={lo().weapons}
+                                  onSelect={navigateByName}
+                                />
+                              </VStack>
+
+                              <VStack spacing={4}>
+                                <Text role="caption" color="#6e4c2e" lines={1}>
+                                  必带 / 融合饰品：
+                                </Text>
+                                <ClassItemChipGrid
+                                  items={lo().accessories}
+                                  onSelect={navigateByName}
+                                />
+                              </VStack>
+
+                              <HStack spacing={0} align="stretch" background="#f5e7cb">
+                                <VStack width={3} background="#a36617" />
+                                <VStack grow={1} padding={[6, 10, 6, 10]}>
+                                  <Text role="caption" color="#5a391c">
+                                    {`阶段思路：${lo().tip}`}
+                                  </Text>
+                                </VStack>
+                              </HStack>
+                            </VStack>
+                          )}
+                        </Show>
+                      </VStack>
+                    </VStack>
+                  )}
+                </Show>
+              </Scroll>
+            </HStack>
+          </Show>
+
+          {/* TAB 4: MOD GUIDES (Image 3) */}
           <Show when={tab() === "guides"}>
             <HStack grow={1} spacing={14} align="stretch">
               {/* Left Column: 4 Mod Guide Cards */}
