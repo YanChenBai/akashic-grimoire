@@ -39,9 +39,42 @@ def marker(image):
     return tuple((min(axis) + max(axis)) / 2 for axis in zip(*points))
 
 
+def click(x, y):
+    mouse(x, y, True)
+    tick(2)
+    mouse(x, y)
+    tick(12)
+
+
+def verify_filters():
+    before = frame("catalog-initial")
+    click(540, 70)
+    mouse(530, 193)
+    tick()
+    opened = frame("catalog-popover")
+    # The catalog must not reflow when the anchored menu opens.
+    for area in [(154, 188, 940, 1360), (1270, 188, 1980, 1360)]:
+        diff = ImageChops.difference(before.crop(area), opened.crop(area))
+        assert not diff.convert("RGB").getbbox()
+    click(530, 193)
+    click(530, 223)
+    assert dll.wiki_pocket_dismiss_filter() == 1
+    tick()
+    assert dll.wiki_pocket_dismiss_filter() == 0
+    click(540, 70)
+    click(670, 70)
+    click(670, 138)
+    assert dll.wiki_pocket_dismiss_filter() == 0
+    click(784, 70)
+    click(135, 120)
+    assert dll.wiki_pocket_dismiss_filter() == 0
+    click(980, 70)
+
+
 def verify():
     assert (dll.wiki_pocket_width(), dll.wiki_pocket_height()) == (2160, 1520)
     tick(15)
+    verify_filters()
     mouse(505, 32, True)
     tick()
     mouse(505, 32)
@@ -83,6 +116,20 @@ def verify():
     mouse(425, 155)
     tick()
     assert marker(frame("released")) == (x, y)
+    # Returning to full zoom overrides the cursor anchor after panning.
+    dll.wiki_pocket_wheel(c.c_float(54 * 12))
+    tick(10)
+    full = frame("full-after-pan")
+    area = (670, 270, 1980, 926)
+    assert not ImageChops.difference(atlas.crop(area), full.crop(area)).convert("RGB").getbbox()
+    click(806, 116)
+    mouse(700, 360, True)
+    tick()
+    mouse(520, 210)
+    tick()
+    click(741, 116)
+    via_button = frame("full-after-minus")
+    assert not ImageChops.difference(atlas.crop(area), via_button.crop(area)).convert("RGB").getbbox()
     print(f"2160x1520, toolbar 6 x 48px, anchor {anchor}, drag {(x, y)}, release stable")
 
 

@@ -120,6 +120,14 @@ public partial class AkashicOverlaySystem : ModSystem
 
     private bool _handlingEscape;
 
+    private void HandleEscape()
+    {
+        if (_handlingEscape) return;
+        _handlingEscape = true;
+        if (AkashicBridge.IsOpen && !AkashicBridge.DismissFilter())
+            AkashicBridge.Close();
+    }
+
     public override void PostUpdateInput()
     {
         if (Main.dedServ) return;
@@ -130,10 +138,9 @@ public partial class AkashicOverlaySystem : ModSystem
             _handlingEscape = false;
         else if (AkashicBridge.IsOpen || _handlingEscape)
         {
-            _handlingEscape = true;
+            HandleEscape();
             PlayerInput.Triggers.Current.Inventory = false;
             PlayerInput.Triggers.JustPressed.Inventory = false;
-            if (AkashicBridge.IsOpen) AkashicBridge.Close();
             return;
         }
 
@@ -181,9 +188,8 @@ public partial class AkashicOverlaySystem : ModSystem
         // Paused worlds can still draw the overlay between input updates.
         if (Keyboard.GetState().IsKeyDown(Keys.Escape))
         {
-            _handlingEscape = true;
-            AkashicBridge.Close();
-            return;
+            HandleEscape();
+            if (!AkashicBridge.IsOpen) return;
         }
 
         if (!AkashicBridge.EnsureInitialized())

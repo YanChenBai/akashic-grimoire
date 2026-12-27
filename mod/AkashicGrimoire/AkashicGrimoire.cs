@@ -50,6 +50,13 @@ public static class AkashicBridge
 
     public static bool IsOpen { get; private set; }
 
+    public static bool DismissFilter()
+    {
+        if (!_initialized || Main.dedServ) return false;
+        try { return AkashicNative.wiki_pocket_dismiss_filter() != 0; }
+        catch (EntryPointNotFoundException) { return false; }
+    }
+
     public static string GetHostBaseDir() =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),

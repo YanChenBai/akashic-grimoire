@@ -161,6 +161,12 @@ pub unsafe extern "C" fn wiki_pocket_push_event(json_utf8: *const u8, json_len: 
     });
 }
 
+/// Consume Escape only if the catalog has an open filter.
+#[unsafe(no_mangle)]
+pub extern "C" fn wiki_pocket_dismiss_filter() -> u32 {
+    u32::from(engine::dismiss_filter())
+}
+
 /// Atomically drains pending UI sound effect flags (`1 = MenuTick`, `2 = ResearchComplete`, `4 = Item4`).
 #[unsafe(no_mangle)]
 pub extern "C" fn wiki_pocket_take_sfx() -> u32 {

@@ -185,6 +185,8 @@ interface NativeAkashicApi {
   loadAssetInfo(name: string): number[];
   rasterAtlas(chars: string, sizePx: number, bold: boolean, density: number, slot: number): Uint8Array | number[];
   topGlyphChars?(limit: number): string;
+  setFilterOpen(open: boolean): void;
+  filterPointer(): number[];
   pollEvent(): string;
   playSfx(mask: number): void;
   requestOreScan(): void;
@@ -199,6 +201,14 @@ interface NativeAkashicApi {
 
 function api(): NativeAkashicApi | undefined {
   return (globalThis as { __akashic?: NativeAkashicApi }).__akashic;
+}
+
+export function setFilterOpen(open: boolean) {
+  api()?.setFilterOpen?.(open);
+}
+
+export function filterPointer() {
+  return api()?.filterPointer?.();
 }
 
 export function searchItems(

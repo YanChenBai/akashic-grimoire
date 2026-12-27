@@ -462,6 +462,27 @@ impl Guest for AkashicGuest {
                 make_raster_atlas_fn(ctx.clone(), Rc::clone(&bridge))?,
             )?;
 
+            {
+                let b = Rc::clone(&bridge);
+                api.set(
+                    "setFilterOpen",
+                    Function::new(ctx.clone(), |open: bool| {
+                        FILTER_OPEN.store(open, Ordering::Release);
+                    })?,
+                )?;
+                api.set(
+                    "filterPointer",
+                    Function::new(ctx.clone(), move || {
+                        if !FILTER_OPEN.load(Ordering::Acquire) {
+                            return Vec::new();
+                        }
+                        let bridge = b.borrow();
+                        let input = bridge.input.borrow();
+                        vec![input.pointer_x, input.pointer_y]
+                    })?,
+                )?;
+            }
+
             // pollEvent() -> JSON string or ""
             {
                 let b = Rc::clone(&bridge);
@@ -653,6 +674,7 @@ impl Guest for AkashicGuest {
     }
 
     fn shutdown(&mut self) {
+        dismiss_filter();
         self.inner.shutdown();
     }
 }
@@ -1022,6 +1044,13 @@ struct WorkerRuntime {
 
 static WORKER: Mutex<Option<WorkerRuntime>> = Mutex::new(None);
 static LAST_ERROR: Mutex<String> = Mutex::new(String::new());
+// Escape comes from the game thread, even when the UI worker is between ticks.
+static FILTER_OPEN: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn dismiss_filter() -> bool {
+    FILTER_OPEN.swap(false, Ordering::AcqRel)
+}
+
 static INITIALIZED: AtomicBool = AtomicBool::new(false);
 static PENDING_SFX: AtomicU32 = AtomicU32::new(0);
 static ORE_SCAN_REQUESTED: AtomicBool = AtomicBool::new(false);

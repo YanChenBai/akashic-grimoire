@@ -38,3 +38,15 @@ test("wheel during capture rebases the subsequent movement", () => {
   expect((first[1] - next[1]) * next[0] * 655).toBeCloseTo(1, 9);
   expect(next[2]).toBe(first[2]);
 });
+
+test("zooming out after a pan restores the full world, including in a wheel batch", () => {
+  const gesture = new MapGesture();
+  const view = gesture.apply(2, 0.5, 0.5, [
+    event(450, 235, true), event(60, 22), event(12, 16, false, 216),
+  ]);
+  expect(view).toEqual([1, 0.5, 0.5]);
+  expect(gesture.apply(1.25, 0.94, 0.73, [event(390, 20, false, 54)])).toEqual(view);
+  const zoomIn = event(307, 144, false, -54);
+  expect(gesture.apply(2, 0.9, 0.1, [event(30, 70, false, 216), zoomIn]))
+    .toEqual(gesture.apply(...view, [zoomIn]));
+});

@@ -50,6 +50,9 @@ internal static class AkashicNative
     [DllImport(DllName, EntryPoint = "wiki_pocket_take_sfx", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern uint wiki_pocket_take_sfx();
 
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern uint wiki_pocket_dismiss_filter();
+
     [DllImport(DllName, EntryPoint = "wiki_pocket_take_scan_request", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int wiki_pocket_take_scan_request();
 

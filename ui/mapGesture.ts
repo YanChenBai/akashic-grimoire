@@ -1,5 +1,10 @@
 import type { MapGestureState } from "./bridge.ts";
 
+// Every zoom displayed as 1.0× represents the full, centered world.
+export function mapZoomLevel(zoom: number) {
+  return zoom < 1.05 ? 1 : Math.min(8, zoom);
+}
+
 export class MapGesture {
   private down = false;
   private captured = false;
@@ -21,12 +26,13 @@ export class MapGesture {
         cy = Math.max(-limit, Math.min(1 + limit, cy));
       }
       if (wheel && inside) {
-        const next = Math.max(1, Math.min(8, zoom * 1.22 ** (-wheel / 54)));
+        const next = mapZoomLevel(zoom * 1.22 ** (-wheel / 54));
         // Invert MapViewport::bounds at the cursor, then solve for the new center.
         const delta = 1 / zoom - 1 / next;
         cx += u * delta;
         cy += v * delta;
         zoom = next;
+        if (zoom === 1) cx = cy = 0.5;
       }
       if (this.captured && (!this.down || wheel)) {
         this.anchorX = cx + u / zoom;

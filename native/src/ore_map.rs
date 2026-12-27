@@ -37,6 +37,13 @@ impl MapViewport {
         } else {
             1.0
         };
+        if zoom == 1.0 {
+            return Self {
+                zoom,
+                center_x: 0.5,
+                center_y: 0.5,
+            };
+        }
         let half = 0.5 / zoom;
         let cx = if center_x.is_finite() {
             center_x.clamp(-half, 1.0 + half)

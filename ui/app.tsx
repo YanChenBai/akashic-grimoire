@@ -12,6 +12,7 @@ import {
   type FeedHandle,
   type ScrollHandle,
 } from "@pocketjs/framework/ui";
+import { mapZoomLevel } from "./mapGesture.ts";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import {
   ALL_BOSSES,
@@ -25,6 +26,8 @@ import {
   playClick,
   playVictory,
   pollGameEvent,
+  setFilterOpen,
+  filterPointer,
   reloadOreScan,
   requestOreScan,
   saveTrackedGoals,
@@ -526,8 +529,25 @@ export default function App() {
   const [loadedLimit, setLoadedLimit] = createSignal(INITIAL_BATCH);
   const [soundOn, setSoundOn] = createSignal(true);
 
-  type FilterPanel = "来源" | "分类" | "职业";
-  const [filterPanel, setFilterPanel] = createSignal<FilterPanel | null>(null);
+  const filters = ["来源", "分类", "职业"] as const;
+  type FilterPanel = typeof filters[number];
+  const [filterPanel, updatePanel] = createSignal<FilterPanel | null>(null);
+  const [hoveredOption, setHoveredOption] = createSignal(-1);
+  const filterWidth = 126;
+  const filterGap = 8;
+  const filterLeft = (name: FilterPanel) => 474 + filters.indexOf(name) * (filterWidth + filterGap);
+  const menuTop = 88;
+  const menuWidth = 154;
+  const setFilterPanel = (name: FilterPanel | null) => {
+    setFilterOpen(name !== null);
+    setHoveredOption(-1);
+    updatePanel(name);
+  };
+  const dismissOrSwitch = () => {
+    const [x, y] = filterPointer() ?? [-1, -1];
+    const hit = filters.find((name) => y >= 56 && y < 84 && x >= filterLeft(name) && x < filterLeft(name) + filterWidth);
+    setFilterPanel(hit && hit !== filterPanel() ? hit : null);
+  };
   const sourceLabel = createMemo(() => {
     if (modsMask() === ALL_MODS) return "全部";
     const selected = MOD_FILTERS.filter((m) => modsMask() & m.bit);
@@ -602,7 +622,8 @@ export default function App() {
   const [mapCy, setMapCy] = createSignal(0.5);
 
   const setMapView = (zoom: number, cx: number, cy: number) => {
-    const z = Math.max(1, Math.min(8, zoom));
+    const z = mapZoomLevel(zoom);
+    if (z === 1) cx = cy = 0.5;
     const half = 0.5 / z;
     batch(() => {
       setMapZoom(z);
@@ -712,6 +733,18 @@ export default function App() {
   };
 
   onFrame(() => {
+    const panel = filterPanel();
+    if (panel) {
+      const pos = filterPointer();
+      if (tab() !== "items" || pos?.length === 0) {
+        setFilterPanel(null);
+      } else if (pos) {
+        const x = pos[0]! - filterLeft(panel);
+        const y = pos[1]! - menuTop - 6 - (panel === "来源" ? 26 : 0);
+        setHoveredOption(x >= 6 && x < menuWidth - 6 && y >= 0 && y % 30 < 28 ? Math.floor(y / 30) : -1);
+      }
+    }
+
     // Pause sprite decodes while user is actively typing so intermediate results never fetch images;
     // drain up to 4 visible sprites/frame once typing settles.
     pumpSpriteLoads(queryDirtyFrames > 0);
@@ -1336,14 +1369,14 @@ export default function App() {
                 queryDirtyFrames = 1;
               }} />
             </Show>
-            <HStack spacing={8}>
-              <For each={["来源", "分类", "职业"] as const}>
+            <HStack spacing={filterGap}>
+              <For each={filters}>
                 {(name) => {
                   const open = () => filterPanel() === name;
                   const filtered = () => filterValue(name) !== "全部";
                   const ink = () => open() ? "#ffdf9a" : filtered() ? "#922e1c" : "#78512d";
                   return (
-                    <HStack part="button" width={126} height={28} align="center" spacing={6}
+                    <HStack part="button" width={filterWidth} height={28} align="center" spacing={6}
                       padding={[0, 8, 0, 8]}
                       background={open() ? "#814522" : filtered() ? "#f9dfb1" : "#f5e6c8"}
                       pressedBackground={open() ? "#603317" : "#e6cf9f"}
@@ -1376,33 +1409,6 @@ export default function App() {
               setFilterPanel(null);
             }} />
           </HStack>
-          <Show when={filterPanel()}>
-            <HStack align="center" spacing={6} padding={[5, 9, 5, 9]} background="#f8ebce" borderWidth={1} borderColor="#c3a374">
-              <Show when={filterPanel() === "来源"}>
-                <Text role="caption" color="#75471f">来源可多选</Text>
-                <BookButton label="全部" active={modsMask() === ALL_MODS}
-                  onPress={() => changeFilters(() => setModsMask(ALL_MODS))} />
-                <For each={MOD_FILTERS}>
-                  {(m) => <BookButton label={m.label} active={modsMask() !== ALL_MODS && (modsMask() & m.bit) !== 0}
-                    onPress={() => toggleModBit(m.bit)} />}
-                </For>
-              </Show>
-              <Show when={filterPanel() === "分类"}>
-                <For each={CAT_OPTIONS}>
-                  {(c) => <BookButton label={c.label} active={category() === c.id}
-                    onPress={() => changeFilters(() => { setCategory(c.id); setFilterPanel(null); })} />}
-                </For>
-              </Show>
-              <Show when={filterPanel() === "职业"}>
-                <For each={CLASS_FILTER_OPTIONS}>
-                  {(cf) => <BookButton label={cf.label} active={classFilter() === cf.id}
-                    onPress={() => changeFilters(() => { setClassFilter(cf.id); setFilterPanel(null); })} />}
-                </For>
-              </Show>
-              <VStack grow={1} />
-              <BookButton label="收起" active={false} onPress={() => setFilterPanel(null)} />
-            </HStack>
-          </Show>
         </Show>
 
           {/* TAB 1: ITEM ENCYCLOPEDIA (2-Col Left Grid + 3-Col Materials Right) */}
@@ -4263,6 +4269,54 @@ export default function App() {
           </Show>
         </VStack>
       </VStack>
+      <Show when={filterPanel()} keyed>
+        {(panel) => {
+          const options = panel === "来源"
+            ? [{ label: "全部", active: () => modsMask() === ALL_MODS, select: () => changeFilters(() => setModsMask(ALL_MODS)) },
+              ...MOD_FILTERS.map((m) => ({
+                label: m.label,
+                active: () => modsMask() !== ALL_MODS && (modsMask() & m.bit) !== 0,
+                select: () => toggleModBit(m.bit),
+              }))]
+            : panel === "分类"
+              ? CAT_OPTIONS.map((c) => ({ label: c.label, active: () => category() === c.id, select: () => changeFilters(() => setCategory(c.id)) }))
+              : CLASS_FILTER_OPTIONS.map((c) => ({ label: c.label, active: () => classFilter() === c.id, select: () => changeFilters(() => setClassFilter(c.id)) }));
+          return (
+            <ZStack width={1080} height={760}>
+              <VStack width={1080} height={760} onPress={dismissOrSwitch} />
+              <VStack padding={[menuTop, 1080 - filterLeft(panel) - menuWidth - 2, 0, filterLeft(panel)]}>
+                <VStack background="#714628" padding={[0, 2, 3, 0]}>
+                  <VStack width={menuWidth} background="#fff3d9" borderColor="#57331b" borderWidth={2} padding={4} spacing={2}>
+                    <Show when={panel === "来源"}>
+                      <HStack height={24} align="center" justify="between" padding={[0, 7, 0, 7]}>
+                        <Text role="caption" color="#815932">可多选</Text>
+                        <HStack height={24} align="center" onPress={() => setFilterPanel(null)}>
+                          <Text role="strong" color="#8b2323">完成</Text>
+                        </HStack>
+                      </HStack>
+                    </Show>
+                    <For each={options}>
+                      {(option, index) => (
+                        <HStack height={28} align="center" spacing={9} padding={[0, 10, 0, 10]}
+                          background={option.active() ? "#8b2323" : hoveredOption() === index() ? "#efd39b" : "#fff3d9"}
+                          pressedBackground="#ceaa70"
+                          onPress={() => {
+                            option.select();
+                            if (panel !== "来源") setFilterPanel(null);
+                          }}>
+                          <VStack width={9} height={9} borderWidth={1} borderColor={option.active() ? "#ffdf99" : "#bc9962"}
+                            background={option.active() ? "#ffdf99" : "#fff9ea"} />
+                          <Text role="strong" color={option.active() ? "#fffaf0" : "#442817"}>{option.label}</Text>
+                        </HStack>
+                      )}
+                    </For>
+                  </VStack>
+                </VStack>
+              </VStack>
+            </ZStack>
+          );
+        }}
+      </Show>
     </ZStack>
   );
 }
