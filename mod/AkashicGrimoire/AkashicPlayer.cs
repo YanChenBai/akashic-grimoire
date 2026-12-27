@@ -45,7 +45,7 @@ public class AkashicPlayer : ModPlayer
                 // Extract all 22 official in-game map Boss Head icons (~15ms) BEFORE prewarming UI
                 AkashicDataExporter.ExportBossHeadIcons();
 
-                string hostSprites = Path.Combine(AkashicBridge.GetWebRootDir(), "sprites", "items");
+                string hostSprites = Path.Combine(AkashicBridge.GetResourceRootDir(), "sprites", "items");
                 int existing = Directory.Exists(hostSprites)
                     ? Directory.GetFiles(hostSprites, "*.png").Length
                     : 0;
@@ -199,18 +199,6 @@ public class OpenGrimoireCommand : ModCommand
     public override CommandType Type => CommandType.Chat;
     public override string Command => "akashic";
     public override string Description => "翻开或合上阿卡西魔典多模组内置图鉴";
-
-    public override void Action(CommandCaller caller, string input, string[] args)
-    {
-        AkashicBridge.Toggle();
-    }
-}
-
-public class OpenGrimoireAliasCommand : ModCommand
-{
-    public override CommandType Type => CommandType.Chat;
-    public override string Command => "wiki";
-    public override string Description => "翻开或合上阿卡西魔典（/akashic 快捷别名）";
 
     public override void Action(CommandCaller caller, string input, string[] args)
     {

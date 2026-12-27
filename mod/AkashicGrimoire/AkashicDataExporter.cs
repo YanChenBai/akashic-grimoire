@@ -22,7 +22,7 @@ public class AkashicAutoExportSystem : ModSystem
 
         try
         {
-            string primaryPath = Path.Combine(AkashicBridge.GetWebRootDir(), "data", "catalog.json");
+            string primaryPath = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "catalog.json");
             if (!File.Exists(primaryPath) || !AkashicDataExporter.CatalogHasSourcesV2(primaryPath))
             {
                 AkashicDataExporter.ExportFullCatalog();
@@ -279,18 +279,10 @@ public static class AkashicDataExporter
             WriteIndented = false
         });
 
-        string hostWebData = Path.Combine(AkashicBridge.GetWebRootDir(), "data");
-        Directory.CreateDirectory(hostWebData);
-        string primaryPath = Path.Combine(hostWebData, "catalog.json");
+        string hostData = Path.Combine(AkashicBridge.GetResourceRootDir(), "data");
+        Directory.CreateDirectory(hostData);
+        string primaryPath = Path.Combine(hostData, "catalog.json");
         File.WriteAllText(primaryPath, json);
-
-        // Also mirror to local dev project if present
-        string devPublicData = @"c:\Users\bycrx\MyCode\terraria-wiki-hub\public\data";
-        if (Directory.Exists(@"c:\Users\bycrx\MyCode\terraria-wiki-hub\public"))
-        {
-            Directory.CreateDirectory(devPublicData);
-            File.WriteAllText(Path.Combine(devPublicData, "catalog.json"), json);
-        }
 
         return (items.Count, recipesByResult.Count, primaryPath);
     }
@@ -305,19 +297,15 @@ public static class AkashicDataExporter
                 frames[type] = animation.FrameCount;
         }
 
-        var directory = Path.Combine(AkashicBridge.GetWebRootDir(), "data");
+        var directory = Path.Combine(AkashicBridge.GetResourceRootDir(), "data");
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "item_frames.json"), JsonSerializer.Serialize(frames));
     }
 
     public static int ExportAllItemIcons()
     {
-        string hostSprites = Path.Combine(AkashicBridge.GetWebRootDir(), "sprites", "items");
+        string hostSprites = Path.Combine(AkashicBridge.GetResourceRootDir(), "sprites", "items");
         Directory.CreateDirectory(hostSprites);
-
-        string devSprites = @"c:\Users\bycrx\MyCode\terraria-wiki-hub\public\sprites\items";
-        bool mirrorDev = Directory.Exists(@"c:\Users\bycrx\MyCode\terraria-wiki-hub\public");
-        if (mirrorDev) Directory.CreateDirectory(devSprites);
 
         int exported = 0;
         foreach (var kv in ContentSamples.ItemsByType)
@@ -327,11 +315,6 @@ public static class AkashicDataExporter
             string outFile = Path.Combine(hostSprites, $"{type}.png");
             if (File.Exists(outFile))
             {
-                if (mirrorDev)
-                {
-                    string devFile = Path.Combine(devSprites, $"{type}.png");
-                    if (!File.Exists(devFile)) File.Copy(outFile, devFile, true);
-                }
                 exported++;
                 continue;
             }
@@ -346,10 +329,6 @@ public static class AkashicDataExporter
                 {
                     tex.SaveAsPng(fs, tex.Width, tex.Height);
                 }
-                if (mirrorDev)
-                {
-                    File.Copy(outFile, Path.Combine(devSprites, $"{type}.png"), true);
-                }
                 exported++;
             }
             catch
@@ -363,11 +342,11 @@ public static class AkashicDataExporter
 
     /// <summary>
     /// Extracts the genuine in-game map Boss Head textures (`TextureAssets.NpcHeadBoss`)
-    /// for all 22 Vanilla / Calamity / Thorium flowchart bosses into `web/sprites/bosses/{bossId}.png`.
+    /// for all 22 Vanilla / Calamity / Thorium flowchart bosses into `resources/sprites/bosses/{bossId}.png`.
     /// </summary>
     public static int ExportBossHeadIcons(bool forceOverwrite = false)
     {
-        string hostBosses = Path.Combine(AkashicBridge.GetWebRootDir(), "sprites", "bosses");
+        string hostBosses = Path.Combine(AkashicBridge.GetResourceRootDir(), "sprites", "bosses");
         Directory.CreateDirectory(hostBosses);
 
         (string BossId, int VanillaNpcId, string[] ModCandidates)[] bossMap =

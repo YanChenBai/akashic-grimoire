@@ -13,7 +13,7 @@ fn main() {
 
 fn save_frame(w: u32, h: u32, path: &Path) {
     let mut rgba = vec![0u8; (w * h * 4) as usize];
-    let copied = unsafe { ffi::wiki_pocket_copy_rgba(rgba.as_mut_ptr(), rgba.len()) };
+    let copied = unsafe { ffi::akashic_grimoire_copy_rgba(rgba.as_mut_ptr(), rgba.len()) };
     let non_zero = rgba.iter().filter(|&&b| b != 0).count();
     println!(
         "FRAME {}: {w}x{h}, copied={copied}, non_zero={non_zero}",
@@ -29,22 +29,22 @@ fn save_frame(w: u32, h: u32, path: &Path) {
 }
 
 fn click_and_bench(label: &str, x: f32, y: f32) {
-    ffi::wiki_pocket_mouse(x, y, 0);
-    ffi::wiki_pocket_tick();
+    ffi::akashic_grimoire_mouse(x, y, 0);
+    ffi::akashic_grimoire_tick();
     let t_total = std::time::Instant::now();
     let mut max_tick_ms = 0.0f64;
     let mut click_tick_ms = 0.0f64;
 
-    ffi::wiki_pocket_mouse(x, y, 1);
+    ffi::akashic_grimoire_mouse(x, y, 1);
     let t = std::time::Instant::now();
-    ffi::wiki_pocket_tick();
+    ffi::akashic_grimoire_tick();
     let ms = t.elapsed().as_secs_f64() * 1000.0;
     max_tick_ms = max_tick_ms.max(ms);
 
-    ffi::wiki_pocket_mouse(x, y, 0);
+    ffi::akashic_grimoire_mouse(x, y, 0);
     for i in 0..15 {
         let t = std::time::Instant::now();
-        ffi::wiki_pocket_tick();
+        ffi::akashic_grimoire_tick();
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         if i == 0 {
             click_tick_ms = ms;
@@ -60,27 +60,28 @@ fn click_and_bench(label: &str, x: f32, y: f32) {
 }
 
 fn click_and_settle(x: f32, y: f32) {
-    ffi::wiki_pocket_mouse(x, y, 0);
-    ffi::wiki_pocket_tick();
-    ffi::wiki_pocket_mouse(x, y, 1);
-    ffi::wiki_pocket_tick();
-    ffi::wiki_pocket_mouse(x, y, 0);
+    ffi::akashic_grimoire_mouse(x, y, 0);
+    ffi::akashic_grimoire_tick();
+    ffi::akashic_grimoire_mouse(x, y, 1);
+    ffi::akashic_grimoire_tick();
+    ffi::akashic_grimoire_mouse(x, y, 0);
     for _ in 0..15 {
-        ffi::wiki_pocket_tick();
+        ffi::akashic_grimoire_tick();
     }
 }
 
 fn run_verify() {
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let web_root = env::var_os("AKASHIC_WEB")
+    let resource_root = env::var_os("AKASHIC_RESOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(
-                env::var_os("USERPROFILE").expect("set AKASHIC_WEB to the installed web directory"),
+                env::var_os("USERPROFILE")
+                    .expect("set AKASHIC_RESOURCES to the installed resources directory"),
             )
-            .join("Documents/My Games/Terraria/tModLoader/AkashicGrimoireHost/web")
+            .join("Documents/My Games/Terraria/tModLoader/AkashicGrimoireHost/resources")
         });
-    let web_root = web_root.to_string_lossy();
+    let resource_root = resource_root.to_string_lossy();
     let pkb_path = project.join("ui/dist/ui.pkb");
     let pkb_path = pkb_path.to_string_lossy();
     let scratch = project.join("dist/verify");
@@ -88,9 +89,9 @@ fn run_verify() {
 
     let t_init = std::time::Instant::now();
     let rc = unsafe {
-        ffi::wiki_pocket_init(
-            web_root.as_ptr(),
-            web_root.len(),
+        ffi::akashic_grimoire_init(
+            resource_root.as_ptr(),
+            resource_root.len(),
             pkb_path.as_ptr(),
             pkb_path.len(),
         )
@@ -98,7 +99,7 @@ fn run_verify() {
     let init_ms = t_init.elapsed().as_secs_f64() * 1000.0;
     if rc != 0 {
         let mut buf = vec![0u8; 512];
-        let n = unsafe { ffi::wiki_pocket_last_error(buf.as_mut_ptr(), buf.len()) };
+        let n = unsafe { ffi::akashic_grimoire_last_error(buf.as_mut_ptr(), buf.len()) };
         eprintln!(
             "INIT FAILED rc={rc}: {}",
             String::from_utf8_lossy(&buf[..n])
@@ -107,13 +108,13 @@ fn run_verify() {
     }
     println!("BENCH init={init_ms:.1}ms");
 
-    let w = ffi::wiki_pocket_width();
-    let h = ffi::wiki_pocket_height();
+    let w = ffi::akashic_grimoire_width();
+    let h = ffi::akashic_grimoire_height();
     let t_first = std::time::Instant::now();
     let mut first_max = 0.0f64;
     for _ in 0..20 {
         let t = std::time::Instant::now();
-        ffi::wiki_pocket_tick();
+        ffi::akashic_grimoire_tick();
         first_max = first_max.max(t.elapsed().as_secs_f64() * 1000.0);
     }
     println!(
@@ -133,13 +134,13 @@ fn run_verify() {
     click_and_bench("toggle_magicstorage_on", 701.0, 70.0);
 
     // Scroll right detail pane down to inspect the crafting tree
-    ffi::wiki_pocket_mouse(740.0, 420.0, 0);
+    ffi::akashic_grimoire_mouse(740.0, 420.0, 0);
     for _ in 0..8 {
-        ffi::wiki_pocket_wheel(80.0);
-        ffi::wiki_pocket_tick();
+        ffi::akashic_grimoire_wheel(80.0);
+        ffi::akashic_grimoire_tick();
     }
     for _ in 0..15 {
-        ffi::wiki_pocket_tick();
+        ffi::akashic_grimoire_tick();
     }
     save_frame(w, h, &scratch.join("AkashicGrimoire_tree.png"));
 
@@ -166,5 +167,5 @@ fn run_verify() {
     click_and_settle(555.0, 32.0);
     save_frame(w, h, &scratch.join("AkashicGrimoire_events.png"));
 
-    ffi::wiki_pocket_shutdown();
+    ffi::akashic_grimoire_shutdown();
 }

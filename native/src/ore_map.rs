@@ -179,7 +179,7 @@ type RenderCacheKey = (String, u32, i32, i32, u32, u32, u32);
 
 /// Holds the latest world ore scan and renders interactive `512x256` zoomed/panned maps in-place.
 pub(crate) struct OreMapStore {
-    web_root: PathBuf,
+    resource_root: PathBuf,
     scan: Option<RawOreScan>,
     player_x: f32,
     player_y: f32,
@@ -189,9 +189,9 @@ pub(crate) struct OreMapStore {
 }
 
 impl OreMapStore {
-    pub(crate) fn new(web_root: PathBuf) -> Self {
+    pub(crate) fn new(resource_root: PathBuf) -> Self {
         let mut store = Self {
-            web_root,
+            resource_root,
             scan: None,
             player_x: 0.5,
             player_y: 0.25,
@@ -204,7 +204,7 @@ impl OreMapStore {
     }
 
     pub(crate) fn reload(&mut self) -> bool {
-        let path = self.web_root.join("data").join("ore_scan.json");
+        let path = self.resource_root.join("data").join("ore_scan.json");
         let Some(parsed) = load_scan_file(&path) else {
             return false;
         };
@@ -1424,7 +1424,7 @@ mod tests {
         };
 
         let store = OreMapStore {
-            web_root: PathBuf::new(),
+            resource_root: PathBuf::new(),
             scan: Some(scan.clone()),
             player_x: 0.5,
             player_y: 0.24,
@@ -1493,7 +1493,7 @@ mod tests {
         };
 
         let store = OreMapStore {
-            web_root: PathBuf::new(),
+            resource_root: PathBuf::new(),
             scan: Some(scan.clone()),
             player_x: 0.5,
             player_y: 0.24,
@@ -1562,7 +1562,7 @@ mod tests {
         };
 
         let store = OreMapStore {
-            web_root: PathBuf::new(),
+            resource_root: PathBuf::new(),
             scan: Some(scan.clone()),
             player_x: 0.5,
             player_y: 0.25,

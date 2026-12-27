@@ -53,8 +53,7 @@ public static class AkashicBridge
     public static bool DismissFilter()
     {
         if (!_initialized || Main.dedServ) return false;
-        try { return AkashicNative.DismissFilter() != 0; }
-        catch (EntryPointNotFoundException) { return false; }
+        return AkashicNative.DismissFilter() != 0;
     }
 
     public static string GetHostBaseDir() =>
@@ -62,7 +61,7 @@ public static class AkashicBridge
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "My Games", "Terraria", "tModLoader", "AkashicGrimoireHost");
 
-    public static string GetWebRootDir() => Path.Combine(GetHostBaseDir(), "web");
+    public static string GetResourceRootDir() => Path.Combine(GetHostBaseDir(), "resources");
     private static string GetPocketDir() => Path.Combine(GetHostBaseDir(), "pocket");
     private static string GetNativeDllPath() => Path.Combine(GetPocketDir(), "akashic_grimoire_native.dll");
     private static string GetPkbPath() => Path.Combine(GetPocketDir(), "ui.pkb");
@@ -151,10 +150,10 @@ public static class AkashicBridge
 
             try
             {
-                byte[] webBytes = Encoding.UTF8.GetBytes(GetWebRootDir());
+                byte[] resourceBytes = Encoding.UTF8.GetBytes(GetResourceRootDir());
                 byte[] pkbBytes = Encoding.UTF8.GetBytes(pkbPath);
                 int rc = AkashicNative.Init(
-                    webBytes, (nuint)webBytes.Length,
+                    resourceBytes, (nuint)resourceBytes.Length,
                     pkbBytes, (nuint)pkbBytes.Length);
                 if (rc == 0)
                 {

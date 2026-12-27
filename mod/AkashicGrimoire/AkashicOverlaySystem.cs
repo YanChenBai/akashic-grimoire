@@ -67,7 +67,7 @@ public partial class AkashicOverlaySystem : ModSystem
 
     private sealed class HudTrackedGoal
     {
-        public bool? Active { get; set; }
+        public bool Active { get; set; }
         public string Id { get; set; } = "";
         public int ItemType { get; set; }
         public string Name { get; set; } = "";
@@ -496,7 +496,7 @@ public partial class AkashicOverlaySystem : ModSystem
         _hudPosLoaded = true;
         try
         {
-            string path = Path.Combine(AkashicBridge.GetWebRootDir(), "data", "hud_pos.json");
+            string path = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "hud_pos.json");
             if (!File.Exists(path)) return;
             var rec = JsonSerializer.Deserialize<HudPosRecord>(
                 File.ReadAllText(path),
@@ -517,7 +517,7 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         try
         {
-            string dir = Path.Combine(AkashicBridge.GetWebRootDir(), "data");
+            string dir = Path.Combine(AkashicBridge.GetResourceRootDir(), "data");
             Directory.CreateDirectory(dir);
             string path = Path.Combine(dir, "hud_pos.json");
             File.WriteAllText(path, JsonSerializer.Serialize(new HudPosRecord { X = x, Y = y }));
@@ -532,7 +532,7 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         try
         {
-            string path = Path.Combine(AkashicBridge.GetWebRootDir(), "data", "ore_scan.json");
+            string path = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "ore_scan.json");
             if (!File.Exists(path)) return;
             DateTime mtime = File.GetLastWriteTimeUtc(path);
             if (mtime == _hudOreScanMtime) return;
@@ -552,7 +552,7 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         try
         {
-            string path = Path.Combine(AkashicBridge.GetWebRootDir(), "data", "tracked_goals.json");
+            string path = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "tracked_goals.json");
             if (!File.Exists(path))
             {
                 _hudGoals.Clear();

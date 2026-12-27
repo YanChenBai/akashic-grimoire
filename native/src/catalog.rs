@@ -195,8 +195,8 @@ const CACHE_MAGIC: &[u8; 8] = b"AKCAT001";
 const CACHE_VERSION: u32 = 4;
 
 impl Catalog {
-    pub(crate) fn load_from_web_root(web_root: &Path) -> Self {
-        let data_dir = web_root.join("data");
+    pub(crate) fn load_from_resource_root(resource_root: &Path) -> Self {
+        let data_dir = resource_root.join("data");
         let path = data_dir.join("catalog.json");
         let cache_path = data_dir.join("catalog.cache.bin");
         let source_sig = file_fingerprint(&path);

@@ -1,4 +1,4 @@
-# AkashicGrimoire
+# [AkashicGrimoire](https://github.com/YanChenBai/akashic-grimoire)
 
 阿卡西魔典是 tModLoader 1.4.4 的游戏内图鉴，提供物品检索、合成树、Boss 进度、地脉占卜和目标追踪。
 
@@ -10,9 +10,11 @@
 
 联机时客户端和服务端应启用同一版本的 `AkashicGrimoire.tmod`。独立服务器使用 C# 扫描世界并同步矿脉。Windows 客户端还需要将界面包和渲染库放入 tModLoader 用户目录下的 `AkashicGrimoireHost/pocket/`。
 
+在游戏中按 F6 或输入 `/akashic` 打开魔典。资源目录为 `AkashicGrimoireHost/resources/`，其中 `assets/` 存放书页素材，`sprites/` 存放图标，`data/` 存放词典、地图快照和追踪清单。更新时请同时替换模组、原生库和界面包，保留个人数据。
+
 ## 构建与验证
 
-在仓库根目录使用 PowerShell 7 运行下列命令。无头测试默认读取本机的 `AkashicGrimoireHost/web`，可通过环境变量 `AKASHIC_WEB` 指定测试数据目录。
+在仓库根目录使用 PowerShell 7 运行下列命令。无头测试默认读取本机的 `AkashicGrimoireHost/resources`，可通过环境变量 `AKASHIC_RESOURCES` 指定测试数据目录。
 
 ```powershell
 Push-Location ui

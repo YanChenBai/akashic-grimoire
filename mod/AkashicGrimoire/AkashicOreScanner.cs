@@ -295,7 +295,7 @@ public static class AkashicOreScanner
             ores = snapshot.Ores.Where(o => o.TotalTiles > 0),
             structures = snapshot.Structures.Where(o => o.TotalTiles >= 16)
         };
-        string dir = Path.Combine(AkashicBridge.GetWebRootDir(), "data");
+        string dir = Path.Combine(AkashicBridge.GetResourceRootDir(), "data");
         Directory.CreateDirectory(dir);
         string path = Path.Combine(dir, "ore_scan.json");
         File.WriteAllBytes(path + ".tmp", JsonSerializer.SerializeToUtf8Bytes(payload, Json));

@@ -45,17 +45,7 @@ public partial class AkashicOverlaySystem
         _stock.Reset();
     }
 
-    private HudTrackedGoal? ActiveGoal()
-    {
-        // Legacy lists displayed the first item. A list of explicit false flags has no target.
-        bool legacy = true;
-        foreach (var goal in _hudGoals)
-        {
-            if (goal.Active == true) return goal;
-            if (goal.Active.HasValue) legacy = false;
-        }
-        return legacy && _hudGoals.Count > 0 ? _hudGoals[0] : null;
-    }
+    private HudTrackedGoal? ActiveGoal() => _hudGoals.Find(goal => goal.Active);
 
     private void DrawNavigationHud()
     {

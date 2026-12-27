@@ -114,7 +114,7 @@ pub(crate) enum SpriteLookup {
 
 /// Caches item and UI asset textures into PocketJS handles on demand.
 pub(crate) struct SpriteCache {
-    web_root: PathBuf,
+    resource_root: PathBuf,
     live_game_mode: bool,
     item_frames: HashMap<i32, u32>,
     item_handles: HashMap<i32, Option<LoadedTexture>>,
@@ -126,14 +126,14 @@ pub(crate) struct SpriteCache {
 }
 
 impl SpriteCache {
-    pub(crate) fn new(web_root: PathBuf) -> Self {
-        let item_frames = std::fs::read(web_root.join("data/item_frames.json"))
+    pub(crate) fn new(resource_root: PathBuf) -> Self {
+        let item_frames = std::fs::read(resource_root.join("data/item_frames.json"))
             .ok()
             .and_then(|data| serde_json::from_slice(&data).ok())
             .unwrap_or_default();
 
         Self {
-            web_root,
+            resource_root,
             item_frames,
             live_game_mode: false,
             item_handles: HashMap::with_capacity(512),
@@ -172,7 +172,7 @@ impl SpriteCache {
 
         // Fast path: local PNG on worker thread avoids synchronous FNA GPU->CPU Texture2D.GetData stalls
         let path = self
-            .web_root
+            .resource_root
             .join("sprites")
             .join("items")
             .join(format!("{item_type}.png"));
@@ -240,7 +240,7 @@ impl SpriteCache {
         self.item_handles.insert(item_type, loaded);
 
         // Cache newly read-back mod sprite to disk so future sessions never stall on GPU GetData again.
-        let cache_dir = self.web_root.join("sprites").join("items");
+        let cache_dir = self.resource_root.join("sprites").join("items");
         let cache_path = cache_dir.join(format!("{item_type}.png"));
         if !cache_path.exists()
             && std::fs::create_dir_all(&cache_dir).is_ok()
@@ -268,7 +268,7 @@ impl SpriteCache {
             return cached;
         }
         let path = self
-            .web_root
+            .resource_root
             .join("sprites")
             .join("items")
             .join(format!("{item_type}.png"));
@@ -288,7 +288,7 @@ impl SpriteCache {
         loaded
     }
 
-    /// Loads a genuine in-game Boss Head icon exported to `web/sprites/bosses/{boss_id}.png`
+    /// Loads a genuine in-game Boss Head icon exported to `resources/sprites/bosses/{boss_id}.png`
     /// (optionally desaturated to antique stone-gray when defeated).
     pub(crate) fn get_or_load_boss(
         &mut self,
@@ -309,7 +309,7 @@ impl SpriteCache {
         }
 
         let path = self
-            .web_root
+            .resource_root
             .join("sprites")
             .join("bosses")
             .join(format!("{boss_id}.png"));
@@ -348,7 +348,7 @@ impl SpriteCache {
         let decoded = match name {
             "book-cover.png" | "parchment-frame.png" => decode_png_bytes_rgba8(EMBEDDED_BOOK_COVER),
             "book-paper.png" => decode_png_bytes_rgba8(EMBEDDED_BOOK_PAPER),
-            _ => decode_png_file_rgba8(&self.web_root.join(name)),
+            _ => decode_png_file_rgba8(&self.resource_root.join(name)),
         };
 
         let loaded = decoded.and_then(|(rgba, w, h)| {

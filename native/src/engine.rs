@@ -74,7 +74,7 @@ pub(crate) struct PendingInput {
 
 /// Shared host services exposed to QuickJS via `globalThis.__akashic`.
 struct HostBridge {
-    web_root: PathBuf,
+    resource_root: PathBuf,
     catalog: Catalog,
     fonts: RuntimeFontProvider,
     sprites: SpriteCache,
@@ -508,7 +508,7 @@ impl Guest for AkashicGuest {
                 api.set("requestOreScan", f)?;
             }
 
-            // reloadOreScan() -> reloads `web/data/ore_scan.json` after C# scan completes
+            // reloadOreScan() -> reloads `resources/data/ore_scan.json` after C# scan completes
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(ctx.clone(), move || -> bool {
@@ -526,21 +526,25 @@ impl Guest for AkashicGuest {
                 api.set("setPlayerPos", f)?;
             }
 
-            // loadTrackedGoals() -> JSON array string from `web/data/tracked_goals.json`
+            // loadTrackedGoals() -> JSON array string from `resources/data/tracked_goals.json`
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(ctx.clone(), move || -> String {
-                    let path = b.borrow().web_root.join("data").join("tracked_goals.json");
+                    let path = b
+                        .borrow()
+                        .resource_root
+                        .join("data")
+                        .join("tracked_goals.json");
                     fs::read_to_string(path).unwrap_or_else(|_| "[]".to_owned())
                 })?;
                 api.set("loadTrackedGoals", f)?;
             }
 
-            // saveTrackedGoals(json) -> atomically writes `web/data/tracked_goals.json` for C# HUD
+            // saveTrackedGoals(json) -> atomically writes `resources/data/tracked_goals.json` for C# HUD
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(ctx.clone(), move |json: String| {
-                    let data_dir = b.borrow().web_root.join("data");
+                    let data_dir = b.borrow().resource_root.join("data");
                     if fs::create_dir_all(&data_dir).is_ok() {
                         let out = data_dir.join("tracked_goals.json");
                         let tmp = data_dir.join("tracked_goals.json.tmp");
@@ -692,7 +696,7 @@ pub(crate) struct PocketEngine {
 }
 
 impl PocketEngine {
-    pub(crate) fn new(web_root: PathBuf, pkb_path: PathBuf) -> Result<Self, String> {
+    pub(crate) fn new(resource_root: PathBuf, pkb_path: PathBuf) -> Result<Self, String> {
         let pkb_bytes = fs::read(&pkb_path)
             .map_err(|e| format!("failed to read pkb {}: {e}", pkb_path.display()))?;
 
@@ -720,7 +724,7 @@ impl PocketEngine {
             let font_handle = s.spawn(RuntimeFontProvider::load_system);
             let backdrop_handle =
                 s.spawn(|| BookBackdrop4k::load_embedded(FRAME_W, FRAME_H, 16 * RENDER_SCALE));
-            let catalog = Catalog::load_from_web_root(&web_root);
+            let catalog = Catalog::load_from_resource_root(&resource_root);
             let fonts = font_handle
                 .join()
                 .expect("font loader thread panicked during startup");
@@ -729,11 +733,11 @@ impl PocketEngine {
         });
         let t_load = t0.elapsed();
         let bridge = Rc::new(RefCell::new(HostBridge {
-            web_root: web_root.clone(),
+            resource_root: resource_root.clone(),
             catalog,
             fonts,
-            sprites: SpriteCache::new(web_root.clone()),
-            ore_map: OreMapStore::new(web_root),
+            sprites: SpriteCache::new(resource_root.clone()),
+            ore_map: OreMapStore::new(resource_root),
             input: Rc::clone(&input),
             events: VecDeque::new(),
             ops: None,
@@ -1150,7 +1154,10 @@ pub(crate) fn last_error() -> String {
 }
 
 /// Spawns the PocketJS engine on a dedicated 8MB-stack thread (safe from Windows 1MB main threads).
-pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Result<(), String> {
+pub(crate) fn init_on_current_thread(
+    resource_root: PathBuf,
+    pkb_path: PathBuf,
+) -> Result<(), String> {
     let mut guard = WORKER.lock().expect("worker mutex poisoned");
     if guard.is_some() {
         return Ok(());
@@ -1169,7 +1176,7 @@ pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Re
         .name("AkashicGrimoire-runtime".to_owned())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
-            let mut eng = match PocketEngine::new(web_root, pkb_path) {
+            let mut eng = match PocketEngine::new(resource_root, pkb_path) {
                 Ok(mut e) => {
                     // Warm up book textures, initial CJK font atlases, and initial sprites
                     // off the game thread so the very first F6 open renders instantaneously.

@@ -1,6 +1,7 @@
 {
   "name": "AkashicGrimoire",
   "private": true,
+  "repository": "github:YanChenBai/akashic-grimoire",
   "type": "module",
   "scripts": {
     "check": "pocket check",

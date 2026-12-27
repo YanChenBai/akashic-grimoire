@@ -113,7 +113,7 @@ export interface TrackedMaterial {
 }
 
 export interface TrackedGoal {
-  active?: boolean;
+  active: boolean;
   quantity?: number;
   id: string;
   itemType: number;
@@ -362,8 +362,7 @@ export function loadTrackedGoals(): TrackedGoal[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     const goals = parsed as TrackedGoal[];
-    // Older saves used list order. Explicitly untracked lists must stay untracked.
-    const selected = goals.every((g) => g.active === undefined) ? 0 : goals.findIndex((g) => g.active);
+    const selected = goals.findIndex((g) => g.active);
     return goals.map((g, index) => ({ ...g, active: index === selected }));
   } catch {
     return [];

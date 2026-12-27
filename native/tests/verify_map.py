@@ -8,23 +8,23 @@ from PIL import Image, ImageChops
 out = Path("dist")
 out.mkdir(exist_ok=True)
 dll = c.CDLL(str(Path("native/target/release/akashic_grimoire_native.dll").resolve()))
-web = Path.home() / "Documents/My Games/Terraria/tModLoader/AkashicGrimoireHost/web"
-root = os.environ.get("AKASHIC_WEB", str(web)).encode()
+resources = Path.home() / "Documents/My Games/Terraria/tModLoader/AkashicGrimoireHost/resources"
+root = os.environ.get("AKASHIC_RESOURCES", str(resources)).encode()
 pkb = str(Path("ui/dist/ui.pkb").resolve()).encode()
 
 
 def tick(count=5):
     for _ in range(count):
-        dll.wiki_pocket_tick()
+        dll.akashic_grimoire_tick()
 
 
 def mouse(x, y, pressed=False):
-    dll.wiki_pocket_mouse(c.c_float(x), c.c_float(y), int(pressed))
+    dll.akashic_grimoire_mouse(c.c_float(x), c.c_float(y), int(pressed))
 
 
 def frame(name):
     buf = c.create_string_buffer(2160 * 1520 * 4)
-    dll.wiki_pocket_copy_rgba(buf, len(buf))
+    dll.akashic_grimoire_copy_rgba(buf, len(buf))
     image = Image.frombytes("RGBA", (2160, 1520), buf.raw)
     image.save(out / f"{name}.png")
     return image
@@ -58,16 +58,16 @@ def verify_filters():
         assert not diff.convert("RGB").getbbox()
     click(530, 193)
     click(530, 223)
-    assert dll.wiki_pocket_dismiss_filter() == 1
+    assert dll.akashic_grimoire_dismiss_filter() == 1
     tick()
-    assert dll.wiki_pocket_dismiss_filter() == 0
+    assert dll.akashic_grimoire_dismiss_filter() == 0
     click(540, 70)
     click(670, 70)
     click(670, 138)
-    assert dll.wiki_pocket_dismiss_filter() == 0
+    assert dll.akashic_grimoire_dismiss_filter() == 0
     click(784, 70)
     click(135, 120)
-    assert dll.wiki_pocket_dismiss_filter() == 0
+    assert dll.akashic_grimoire_dismiss_filter() == 0
     click(894, 70)
     toolbar = (948, 112, 2008, 168)
     reset = frame("catalog-reset")
@@ -78,7 +78,7 @@ def verify_filters():
 
 
 def verify():
-    assert (dll.wiki_pocket_width(), dll.wiki_pocket_height()) == (2160, 1520)
+    assert (dll.akashic_grimoire_width(), dll.akashic_grimoire_height()) == (2160, 1520)
     tick(15)
     verify_filters()
     mouse(505, 32, True)
@@ -86,7 +86,7 @@ def verify():
     mouse(505, 32)
     tick(12)
     event = b'{"type":"player_pos","x":0.75,"y":0.375}'
-    dll.wiki_pocket_push_event(event, len(event))
+    dll.akashic_grimoire_push_event(event, len(event))
     tick(12)
     atlas = frame("atlas")
     for x in [1473, 1523, 1595, 1645, 1760, 1847]:
@@ -102,8 +102,8 @@ def verify():
     mouse(335 + 655 * 0.75, 135 + 328 * 0.375)
     for n in [-5, 3, -2, 4, -7]:
         for _ in range(abs(n)):
-            dll.wiki_pocket_wheel(c.c_float(-54 if n < 0 else 54))
-            dll.wiki_pocket_tick_async()
+            dll.akashic_grimoire_wheel(c.c_float(-54 if n < 0 else 54))
+            dll.akashic_grimoire_tick_async()
         tick()
         zoomed = frame("zoom")
         assert marker(zoomed) == anchor
@@ -123,7 +123,7 @@ def verify():
     tick()
     assert marker(frame("released")) == (x, y)
     # Returning to full zoom overrides the cursor anchor after panning.
-    dll.wiki_pocket_wheel(c.c_float(54 * 12))
+    dll.akashic_grimoire_wheel(c.c_float(54 * 12))
     tick(10)
     full = frame("full-after-pan")
     area = (670, 270, 1980, 926)
@@ -140,8 +140,8 @@ def verify():
 
 
 if __name__ == "__main__":
-    assert dll.wiki_pocket_init(root, len(root), pkb, len(pkb)) == 0
+    assert dll.akashic_grimoire_init(root, len(root), pkb, len(pkb)) == 0
     try:
         verify()
     finally:
-        dll.wiki_pocket_shutdown()
+        dll.akashic_grimoire_shutdown()
