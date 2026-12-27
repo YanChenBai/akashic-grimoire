@@ -1521,19 +1521,19 @@ export default function App() {
               </Scroll>
 
               {/* Layer 2: Floating Boss Detail Drawer anchored on the right (matching Image 4) */}
-              <Show when={openBoss()}>
+              <Show keyed when={openBoss()}>
                 {(b) => {
-                  const st = () => MOD_STYLE[b().modKey] ?? MOD_STYLE.other!;
-                  const isDone = () => Boolean(defeated()[b().id]);
+                  const st = () => MOD_STYLE[b.modKey] ?? MOD_STYLE.other!;
+                  const isDone = () => Boolean(defeated()[b.id]);
                   return (
                     <VStack
                       part="card"
                       anchor="topTrailing"
                       width={332}
                       height={
-                        (b().summonItems?.length ?? 0) >= 2
+                        (b.summonItems?.length ?? 0) >= 2
                           ? 586
-                          : (b().summonItems?.length ?? 0) === 1
+                          : (b.summonItems?.length ?? 0) === 1
                             ? 476
                             : 360
                       }
@@ -1546,8 +1546,8 @@ export default function App() {
                       <HStack spacing={10} align="start" justify="between">
                         <HStack spacing={10} align="center" grow={1}>
                           <BossSlot
-                            bossId={b().id}
-                            fallbackItemType={findItemTypeByName(b().iconItem)}
+                            bossId={b.id}
+                            fallbackItemType={findItemTypeByName(b.iconItem)}
                             size={48}
                           />
                           <VStack spacing={3} grow={1}>
@@ -1559,7 +1559,7 @@ export default function App() {
                                 borderWidth={1}
                               >
                                 <Text role="caption" color={st().tintInk} lines={1}>
-                                  {b().modLabel}
+                                  {b.modLabel}
                                 </Text>
                               </HStack>
                               <Show when={isDone()}>
@@ -1569,11 +1569,11 @@ export default function App() {
                               </Show>
                             </HStack>
                             <Text role="title" color="#362010" lines={1}>
-                              {b().name}
+                              {b.name}
                             </Text>
-                            <Show when={b().enName}>
+                            <Show when={b.enName}>
                               <Text role="caption" color="#7d5b3b" lines={1}>
-                                {b().enName!}
+                                {b.enName!}
                               </Text>
                             </Show>
                           </VStack>
@@ -1603,8 +1603,8 @@ export default function App() {
                           background={isDone() ? "#f5e6c8" : "#9e2a2b"}
                           pressedBackground="#e6cf9f"
                           onPress={() => {
-                            const nextDone = !defeated()[b().id];
-                            setDefeated((prev) => ({ ...prev, [b().id]: nextDone }));
+                            const nextDone = !defeated()[b.id];
+                            setDefeated((prev) => ({ ...prev, [b.id]: nextDone }));
                             if (nextDone) sfxVictory();
                             else sfxClick();
                           }}
@@ -1615,9 +1615,9 @@ export default function App() {
                         </HStack>
                       </HStack>
 
-                      <Show when={b().desc}>
+                      <Show when={b.desc}>
                         <Text role="caption" color="#4a3019">
-                          {b().desc!}
+                          {b.desc!}
                         </Text>
                       </Show>
 
@@ -1625,20 +1625,20 @@ export default function App() {
 
                       <VStack spacing={4}>
                         <Text role="caption" color="#362010">
-                          {`召唤方式：${b().summon}`}
+                          {`召唤方式：${b.summon}`}
                         </Text>
                         <Text role="caption" color="#362010">
-                          {`出没地形：${b().biome}`}
+                          {`出没地形：${b.biome}`}
                         </Text>
                       </VStack>
 
-                      <Show when={(b().summonItems?.length ?? 0) > 0}>
+                      <Show when={(b.summonItems?.length ?? 0) > 0}>
                         <VStack height={1} background="#d4bc92" />
                         <VStack spacing={6}>
                           <Text role="strong" color="#8c4e0e">
                             召唤物品与合成配方
                           </Text>
-                          <For each={b().summonItems ?? []}>
+                          <For each={b.summonItems ?? []}>
                             {(sName) => {
                               const sId = () => findItemIdByName(sName);
                               const sDetail = () => (sId() ? getItemDetail(sId()) : null);
@@ -1783,7 +1783,7 @@ export default function App() {
                           核心掉落（点击查合成）
                         </Text>
                         <VStack spacing={5}>
-                          <For each={chunkPairs(b().drops)}>
+                          <For each={chunkPairs(b.drops)}>
                             {([d1, d2]) => (
                               <HStack spacing={5}>
                                 <HStack
@@ -1826,12 +1826,12 @@ export default function App() {
                         </VStack>
                       </VStack>
 
-                      <Show when={b().tips && b().tips!.length > 0}>
+                      <Show when={b.tips && b.tips!.length > 0}>
                         <VStack spacing={3}>
                           <Text role="strong" color="#5a391c">
                             讨伐要点
                           </Text>
-                          <For each={b().tips ?? []}>
+                          <For each={b.tips ?? []}>
                             {(tip) => (
                               <Text role="caption" color="#4a3019">
                                 {`• ${tip}`}
