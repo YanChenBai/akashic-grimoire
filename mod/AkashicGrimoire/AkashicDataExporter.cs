@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.Xna.Framework.Graphics;
 using Terraria;
 using Terraria.GameContent;
+using Terraria.GameContent.ItemDropRules;
 using Terraria.ID;
 using Terraria.Localization;
 using Terraria.ModLoader;
@@ -20,7 +21,7 @@ public class AkashicAutoExportSystem : ModSystem
         try
         {
             string primaryPath = Path.Combine(AkashicBridge.GetWebRootDir(), "data", "catalog.json");
-            if (!File.Exists(primaryPath))
+            if (!File.Exists(primaryPath) || !AkashicDataExporter.CatalogHasSourcesV2(primaryPath))
             {
                 AkashicDataExporter.ExportFullCatalog();
             }
@@ -77,8 +78,33 @@ public class AkashicExportIconsCommand : ModCommand
 
 public static class AkashicDataExporter
 {
+    private const int SourcesSchemaVersion = 2;
+
+    private sealed class SourceRecord
+    {
+        public required string kind { get; init; }
+        public required string text { get; init; }
+    }
+
+    public static bool CatalogHasSourcesV2(string path)
+    {
+        try
+        {
+            using var fs = File.OpenRead(path);
+            byte[] head = new byte[Math.Min(512, fs.Length)];
+            int read = fs.Read(head, 0, head.Length);
+            string prefix = System.Text.Encoding.UTF8.GetString(head, 0, read);
+            return prefix.Contains($"\"sourcesVersion\":{SourcesSchemaVersion}", StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static (int itemCount, int recipeCount, string primaryPath) ExportFullCatalog()
     {
+        var sourcesByType = BuildItemSourcesIndex();
         var items = new List<object>(ContentSamples.ItemsByType.Count);
         var idByType = new Dictionary<int, string>(ContentSamples.ItemsByType.Count);
 
@@ -125,6 +151,8 @@ public static class AkashicDataExporter
             if (item.healLife > 0) stats.Add($"回复生命 +{item.healLife}");
             if (item.healMana > 0) stats.Add($"回复魔力 +{item.healMana}");
 
+            sourcesByType.TryGetValue(type, out var itemSources);
+
             items.Add(new
             {
                 id = itemId,
@@ -136,7 +164,8 @@ public static class AkashicDataExporter
                 category,
                 rarity = $"稀有度 {item.rare}",
                 summary = tooltipLines.Count > 0 ? string.Join("；", tooltipLines) : $"{modRaw} 物品（ID: {type}）",
-                stats = stats.ToArray()
+                stats = stats.ToArray(),
+                sources = itemSources ?? new List<SourceRecord>()
             });
         }
 
@@ -182,6 +211,7 @@ public static class AkashicDataExporter
 
         var payload = new
         {
+            sourcesVersion = SourcesSchemaVersion,
             exportedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
             mods = ModLoader.Mods.Select(m => m.Name).ToArray(),
             items,
@@ -433,5 +463,257 @@ public static class AkashicDataExporter
         if (item.damage > 0 && item.pick == 0 && item.axe == 0 && item.hammer == 0 && item.ammo == 0) return "weapon";
         if (item.pick > 0 || item.axe > 0 || item.hammer > 0 || item.mountType != MountID.None) return "tool";
         return "material";
+    }
+
+    /// <summary>
+    /// Collects real acquisition sources for all Vanilla + modded items directly from tModLoader's
+    /// drop database (Bosses, Enemies, Treasure Bags, Fishing Crates), NPC Shop database, Shimmer
+    /// transmutation table, and ore/mineable tiles.
+    /// </summary>
+    private static Dictionary<int, List<SourceRecord>> BuildItemSourcesIndex()
+    {
+        var bossDrops = new Dictionary<int, Dictionary<string, float>>();
+        var enemyDrops = new Dictionary<int, Dictionary<string, float>>();
+        var bagDrops = new Dictionary<int, Dictionary<string, float>>();
+        var shopSources = new Dictionary<int, List<string>>();
+        var shimmerSources = new Dictionary<int, List<string>>();
+        var mineSources = new Dictionary<int, string>();
+
+        // 1. Boss & Enemy Drops from Main.ItemDropsDB
+        if (Main.ItemDropsDB != null)
+        {
+            foreach (var kv in ContentSamples.NpcsByNetId)
+            {
+                int netId = kv.Key;
+                NPC npc = kv.Value;
+                if (npc == null) continue;
+
+                string npcName = !string.IsNullOrWhiteSpace(npc.TypeName)
+                    ? npc.TypeName
+                    : Lang.GetNPCNameValue(netId);
+                if (string.IsNullOrWhiteSpace(npcName)) continue;
+
+                bool isBoss = npc.boss || npc.GetBossHeadTextureIndex() >= 0;
+                List<IItemDropRule> rules;
+                try
+                {
+                    rules = Main.ItemDropsDB.GetRulesForNPCID(netId, includeGlobalDrops: false);
+                }
+                catch
+                {
+                    continue;
+                }
+                if (rules == null || rules.Count == 0) continue;
+
+                var dropInfos = new List<DropRateInfo>();
+                var feed = new DropRateInfoChainFeed(1f);
+                foreach (var rule in rules)
+                {
+                    try { rule.ReportDroprates(dropInfos, feed); } catch { }
+                }
+
+                var targetMap = isBoss ? bossDrops : enemyDrops;
+                foreach (var info in dropInfos)
+                {
+                    if (info.itemId <= 0) continue;
+                    if (!targetMap.TryGetValue(info.itemId, out var map))
+                    {
+                        map = new Dictionary<string, float>(StringComparer.Ordinal);
+                        targetMap[info.itemId] = map;
+                    }
+                    float rate = Math.Clamp(info.dropRate, 0f, 1f);
+                    if (!map.TryGetValue(npcName, out float prev) || rate > prev)
+                        map[npcName] = rate;
+                }
+            }
+
+            // 2. Boss Treasure Bags, Crates, Lockboxes & Goodie Bags
+            foreach (var kv in ContentSamples.ItemsByType)
+            {
+                int bagType = kv.Key;
+                Item bag = kv.Value;
+                if (bagType <= 0 || bag == null || string.IsNullOrWhiteSpace(bag.Name)) continue;
+
+                List<IItemDropRule> rules;
+                try
+                {
+                    rules = Main.ItemDropsDB.GetRulesForItemID(bagType);
+                }
+                catch
+                {
+                    continue;
+                }
+                if (rules == null || rules.Count == 0) continue;
+
+                var dropInfos = new List<DropRateInfo>();
+                var feed = new DropRateInfoChainFeed(1f);
+                foreach (var rule in rules)
+                {
+                    try { rule.ReportDroprates(dropInfos, feed); } catch { }
+                }
+
+                foreach (var info in dropInfos)
+                {
+                    if (info.itemId <= 0) continue;
+                    if (!bagDrops.TryGetValue(info.itemId, out var map))
+                    {
+                        map = new Dictionary<string, float>(StringComparer.Ordinal);
+                        bagDrops[info.itemId] = map;
+                    }
+                    float rate = Math.Clamp(info.dropRate, 0f, 1f);
+                    if (!map.TryGetValue(bag.Name, out float prev) || rate > prev)
+                        map[bag.Name] = rate;
+                }
+            }
+        }
+
+        // 3. Town NPC Shops from NPCShopDatabase.AllShops
+        try
+        {
+            foreach (var shop in NPCShopDatabase.AllShops)
+            {
+                if (shop == null) continue;
+                string npcName = Lang.GetNPCNameValue(shop.NpcType);
+                if (string.IsNullOrWhiteSpace(npcName)) continue;
+
+                foreach (var entry in shop.ActiveEntries)
+                {
+                    Item? item = entry?.Item;
+                    if (item == null || item.IsAir || item.type <= ItemID.None) continue;
+
+                    int price = item.shopCustomPrice ?? item.value;
+                    string priceLabel = price > 0 ? $"（{FormatCoinPrice(price)}）" : "";
+                    string text = $"{npcName}出售{priceLabel}";
+                    if (!shopSources.TryGetValue(item.type, out var list))
+                    {
+                        list = new List<string>();
+                        shopSources[item.type] = list;
+                    }
+                    if (!list.Contains(text))
+                        list.Add(text);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore shop enumeration edge cases
+        }
+
+        // 4. Shimmer Transmutations (ItemID.Sets.ShimmerTransformToItem)
+        try
+        {
+            int[] shimmer = ItemID.Sets.ShimmerTransformToItem;
+            for (int srcType = 1; srcType < shimmer.Length; srcType++)
+            {
+                int dstType = shimmer[srcType];
+                if (dstType <= 0) continue;
+                string srcName = Lang.GetItemNameValue(srcType);
+                if (string.IsNullOrWhiteSpace(srcName)) continue;
+                if (!shimmerSources.TryGetValue(dstType, out var list))
+                {
+                    list = new List<string>();
+                    shimmerSources[dstType] = list;
+                }
+                string label = $"投入「{srcName}」微光转化";
+                if (!list.Contains(label))
+                    list.Add(label);
+            }
+        }
+        catch
+        {
+            // Ignore shimmer table edge cases
+        }
+
+        // 5. World Mineable Ores & Gems
+        foreach (var kv in ContentSamples.ItemsByType)
+        {
+            int type = kv.Key;
+            Item item = kv.Value;
+            if (type <= 0 || item == null) continue;
+            if (item.createTile >= TileID.Dirt && item.createTile < TileID.Sets.Ore.Length && TileID.Sets.Ore[item.createTile])
+            {
+                mineSources[type] = "挖掘世界矿脉获得（可在「矿脉占卜」查看分布）";
+            }
+        }
+
+        // Assemble prioritized compact SourceRecord lists per item type
+        var result = new Dictionary<int, List<SourceRecord>>();
+        foreach (var kv in ContentSamples.ItemsByType)
+        {
+            int type = kv.Key;
+            if (type <= 0) continue;
+
+            var list = new List<SourceRecord>();
+
+            if (bossDrops.TryGetValue(type, out var bMap) && bMap.Count > 0)
+            {
+                var ordered = bMap.OrderByDescending(x => x.Value).ThenBy(x => x.Key).ToList();
+                string joined = string.Join(" · ", ordered.Take(4).Select(x => $"{x.Key}（{FormatDropRate(x.Value)}）"));
+                if (ordered.Count > 4) joined += $" 等 {ordered.Count} 个 Boss";
+                list.Add(new SourceRecord { kind = "boss", text = joined });
+            }
+
+            if (bagDrops.TryGetValue(type, out var gMap) && gMap.Count > 0)
+            {
+                var ordered = gMap.OrderByDescending(x => x.Value).ThenBy(x => x.Key).ToList();
+                string joined = string.Join(" · ", ordered.Take(3).Select(x => $"开启「{x.Key}」（{FormatDropRate(x.Value)}）"));
+                if (ordered.Count > 3) joined += $" 等 {ordered.Count} 种匣/袋";
+                list.Add(new SourceRecord { kind = "bag", text = joined });
+            }
+
+            if (shopSources.TryGetValue(type, out var sList) && sList.Count > 0)
+            {
+                list.Add(new SourceRecord { kind = "shop", text = string.Join(" · ", sList.Take(3)) });
+            }
+
+            if (shimmerSources.TryGetValue(type, out var shList) && shList.Count > 0)
+            {
+                list.Add(new SourceRecord { kind = "shimmer", text = string.Join(" · ", shList.Take(2)) });
+            }
+
+            if (enemyDrops.TryGetValue(type, out var eMap) && eMap.Count > 0)
+            {
+                var ordered = eMap.OrderByDescending(x => x.Value).ThenBy(x => x.Key).ToList();
+                string joined = string.Join(" · ", ordered.Take(5).Select(x => $"{x.Key}（{FormatDropRate(x.Value)}）"));
+                if (ordered.Count > 5) joined += $" 等 {ordered.Count} 种敌怪";
+                list.Add(new SourceRecord { kind = "drop", text = joined });
+            }
+
+            if (mineSources.TryGetValue(type, out var mText))
+            {
+                list.Add(new SourceRecord { kind = "mine", text = mText });
+            }
+
+            if (list.Count > 0)
+            {
+                result[type] = list;
+            }
+        }
+
+        return result;
+    }
+
+    private static string FormatDropRate(float rate)
+    {
+        float pct = rate * 100f;
+        if (pct >= 99.95f) return "100%";
+        if (pct >= 10f) return $"{pct:0.#}%";
+        if (pct >= 1f) return $"{pct:0.##}%";
+        if (pct >= 0.01f) return $"{pct:0.##}%";
+        return "<0.01%";
+    }
+
+    private static string FormatCoinPrice(int copper)
+    {
+        int plat = copper / 1_000_000;
+        int gold = (copper / 10_000) % 100;
+        int silver = (copper / 100) % 100;
+        int cop = copper % 100;
+        var parts = new List<string>(3);
+        if (plat > 0) parts.Add($"{plat} 铂");
+        if (gold > 0) parts.Add($"{gold} 金");
+        if (silver > 0 && plat == 0) parts.Add($"{silver} 银");
+        if (cop > 0 && plat == 0 && gold == 0) parts.Add($"{cop} 铜");
+        return parts.Count > 0 ? string.Join(" ", parts) : "免费";
     }
 }

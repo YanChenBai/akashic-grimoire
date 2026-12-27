@@ -20,6 +20,13 @@ struct RawCatalog {
     recipes: HashMap<String, RawRecipe>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ItemSource {
+    pub kind: String,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawItem {
@@ -40,6 +47,8 @@ struct RawItem {
     summary: String,
     #[serde(default)]
     stats: Vec<String>,
+    #[serde(default)]
+    sources: Vec<ItemSource>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -70,6 +79,7 @@ pub(crate) struct CatalogItem {
     pub rarity: String,
     pub summary: String,
     pub stats: Vec<String>,
+    pub sources: Vec<ItemSource>,
     pub has_recipe: bool,
     name_lower: String,
     en_lower: String,
@@ -129,6 +139,7 @@ pub(crate) struct ItemDetail {
     pub rarity: String,
     pub summary: String,
     pub stats: Vec<String>,
+    pub sources: Vec<ItemSource>,
     pub station: Option<String>,
     pub tree: Vec<TreeNode>,
     pub total_materials: Vec<MaterialTotal>,
@@ -154,7 +165,7 @@ pub(crate) struct Catalog {
 }
 
 const CACHE_MAGIC: &[u8; 8] = b"AKCAT001";
-const CACHE_VERSION: u32 = 1;
+const CACHE_VERSION: u32 = 2;
 
 impl Catalog {
     pub(crate) fn load_from_web_root(web_root: &Path) -> Self {
@@ -213,6 +224,7 @@ impl Catalog {
                 rarity: r.rarity,
                 summary,
                 stats: r.stats,
+                sources: r.sources,
                 has_recipe,
                 py_full,
                 py_initials,
@@ -280,6 +292,11 @@ impl Catalog {
             write_u32(&mut buf, it.stats.len() as u32);
             for s in &it.stats {
                 write_str(&mut buf, s);
+            }
+            write_u32(&mut buf, it.sources.len() as u32);
+            for src in &it.sources {
+                write_str(&mut buf, &src.kind);
+                write_str(&mut buf, &src.text);
             }
             write_str(&mut buf, &it.name_lower);
             write_str(&mut buf, &it.en_lower);
@@ -377,6 +394,13 @@ impl Catalog {
             for _ in 0..stat_count {
                 stats.push(rd.read_string()?);
             }
+            let src_count = rd.read_u32()? as usize;
+            let mut sources = Vec::with_capacity(src_count);
+            for _ in 0..src_count {
+                let kind = rd.read_string()?;
+                let text = rd.read_string()?;
+                sources.push(ItemSource { kind, text });
+            }
             let name_lower = rd.read_string()?;
             let en_lower = rd.read_string()?;
             let py_full = rd.read_string()?;
@@ -394,6 +418,7 @@ impl Catalog {
                 rarity,
                 summary,
                 stats,
+                sources,
                 has_recipe,
                 name_lower,
                 en_lower,
@@ -701,6 +726,32 @@ impl Catalog {
             })
             .unwrap_or_default();
 
+        let mut sources = it.sources.clone();
+        if let Some(rec) = recipe
+            && !sources.iter().any(|s| s.kind == "craft")
+        {
+            let station_text = if rec.station.is_empty() || rec.station == "徒手合成" {
+                "徒手合成".to_owned()
+            } else {
+                format!("在「{}」合成", rec.station)
+            };
+            sources.insert(
+                0,
+                ItemSource {
+                    kind: "craft".to_owned(),
+                    text: station_text,
+                },
+            );
+        }
+        if let Some(hint) = extract_tooltip_source(&it.summary)
+            && !sources.iter().any(|s| s.text.contains(&hint))
+        {
+            sources.push(ItemSource {
+                kind: "info".to_owned(),
+                text: hint,
+            });
+        }
+
         Some(ItemDetail {
             id: it.id.clone(),
             item_type: it.item_type,
@@ -712,6 +763,7 @@ impl Catalog {
             rarity: it.rarity.clone(),
             summary: it.summary.clone(),
             stats: it.stats.clone(),
+            sources,
             station: recipe.map(|r| r.station.clone()),
             tree,
             total_materials,
@@ -1144,6 +1196,28 @@ fn build_inverted_index(items: &[CatalogItem]) -> (CharIndex, BigramIndex) {
     (char_index, bigram_index)
 }
 
+fn extract_tooltip_source(summary: &str) -> Option<String> {
+    for part in summary.split(['；', '\n']) {
+        let trimmed = part.trim();
+        for prefix in [
+            "获取方式：",
+            "获取方式:",
+            "掉落自：",
+            "掉落自:",
+            "来源：",
+            "来源:",
+        ] {
+            if let Some(rest) = trimmed.strip_prefix(prefix) {
+                let clean = rest.trim();
+                if !clean.is_empty() {
+                    return Some(clean.to_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1175,16 +1249,30 @@ mod tests {
             rarity: "稀有度 15".to_owned(),
             summary: String::new(),
             stats: Vec::new(),
+            sources: vec![ItemSource {
+                kind: "boss".to_owned(),
+                text: "月亮领主（22.2%）".to_owned(),
+            }],
             has_recipe: true,
             py_full,
             py_initials,
         }];
+        let mut by_id = HashMap::new();
+        by_id.insert("Vanilla:Zenith".to_owned(), 0);
+        let mut recipes = HashMap::new();
+        recipes.insert(
+            "Vanilla:Zenith".to_owned(),
+            RawRecipe {
+                station: "秘银砧 / 山铜砧".to_owned(),
+                ingredients: Vec::new(),
+            },
+        );
         let (char_index, bigram_index) = build_inverted_index(&items);
         let mod_cat_buckets = build_mod_cat_buckets(&items);
         let cat = Catalog {
             items,
-            by_id: HashMap::new(),
-            recipes: HashMap::new(),
+            by_id,
+            recipes,
             used_in: HashMap::new(),
             char_index,
             bigram_index,
@@ -1206,6 +1294,10 @@ mod tests {
             Catalog::load_binary_cache(&cache, 1234, 5678).expect("reload matching binary cache");
         assert_eq!(reloaded.search("tdj", 0b11111, "all", 0, 10).total, 1);
         assert_eq!(reloaded.search("", 0b00001, "weapon", 0, 10).total, 1);
+        let detail = reloaded.detail("Vanilla:Zenith").expect("detail zenith");
+        assert_eq!(detail.sources.len(), 2);
+        assert_eq!(detail.sources[0].kind, "craft");
+        assert_eq!(detail.sources[1].kind, "boss");
         assert!(Catalog::load_binary_cache(&cache, 9999, 5678).is_none());
         let _ = fs::remove_file(&cache);
     }

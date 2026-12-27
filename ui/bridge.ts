@@ -32,6 +32,11 @@ export interface MaterialTotal {
   count: number;
 }
 
+export interface ItemSource {
+  kind: string;
+  text: string;
+}
+
 export interface ItemDetail {
   id: string;
   itemType: number;
@@ -43,6 +48,7 @@ export interface ItemDetail {
   rarity: string;
   summary: string;
   stats: string[];
+  sources?: ItemSource[];
   station?: string | null;
   tree: TreeNode[];
   totalMaterials: MaterialTotal[];
