@@ -105,6 +105,20 @@ export interface ModGuide {
   steps: GuideStep[];
 }
 
+export interface TrackedMaterial {
+  id?: string | null;
+  itemType: number;
+  name: string;
+  count: number;
+}
+
+export interface TrackedGoal {
+  id: string;
+  itemType: number;
+  name: string;
+  materials: TrackedMaterial[];
+}
+
 export interface TextureInfo {
   handle: number;
   width: number;
@@ -169,6 +183,8 @@ interface NativeAkashicApi {
   setPlayerPos(x: number, y: number): void;
   oreScanSummary(): string;
   renderOreMapInfo(oreId: string): number[];
+  loadTrackedGoals?(): string;
+  saveTrackedGoals?(json: string): void;
 }
 
 function api(): NativeAkashicApi | undefined {
@@ -306,6 +322,25 @@ export function requestOreScan(): void {
 
 export function reloadOreScan(): boolean {
   return Boolean(api()?.reloadOreScan());
+}
+
+export function loadTrackedGoals(): TrackedGoal[] {
+  const raw = api()?.loadTrackedGoals?.();
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as TrackedGoal[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveTrackedGoals(goals: readonly TrackedGoal[]): void {
+  try {
+    api()?.saveTrackedGoals?.(JSON.stringify(goals));
+  } catch {
+    // Ignore persistence errors
+  }
 }
 
 export function updatePlayerPos(x: number, y: number): void {

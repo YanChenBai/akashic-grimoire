@@ -51,13 +51,13 @@ internal sealed class CraftingStock
         _frames = 0;
     }
 
-    public void Update(Player player)
+    public void Update(Player player, bool pushToUi = true)
     {
         bool firstFrame = _frames == 0;
         if (!firstFrame && --_frames > 0)
             return;
 
-        if (_rules != null)
+        if (pushToUi && _rules != null)
         {
             AkashicBridge.PushState(_rules);
             _rules = null;
@@ -88,11 +88,14 @@ internal sealed class CraftingStock
 
         if (firstFrame || _last.Count != _current.Count || !MatchesLast())
         {
-            AkashicBridge.PushState(JsonSerializer.Serialize(new { type = "crafting_stock", counts = _current }));
+            if (pushToUi)
+                AkashicBridge.PushState(JsonSerializer.Serialize(new { type = "crafting_stock", counts = _current }));
             (_last, _current) = (_current, _last);
         }
         _frames = 15;
     }
+
+    public long GetOwnedCount(int itemType) => _last.GetValueOrDefault(itemType);
 
     private bool MatchesLast()
     {

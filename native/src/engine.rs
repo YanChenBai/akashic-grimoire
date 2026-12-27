@@ -67,6 +67,7 @@ pub(crate) struct PendingInput {
 
 /// Shared host services exposed to QuickJS via `globalThis.__akashic`.
 struct HostBridge {
+    web_root: PathBuf,
     catalog: Catalog,
     fonts: RuntimeFontProvider,
     sprites: SpriteCache,
@@ -458,6 +459,35 @@ impl Guest for AkashicGuest {
                 api.set("setPlayerPos", f)?;
             }
 
+            // loadTrackedGoals() -> JSON array string from `web/data/tracked_goals.json`
+            {
+                let b = Rc::clone(&bridge);
+                let f = Function::new(ctx.clone(), move || -> String {
+                    let path = b.borrow().web_root.join("data").join("tracked_goals.json");
+                    fs::read_to_string(path).unwrap_or_else(|_| "[]".to_owned())
+                })?;
+                api.set("loadTrackedGoals", f)?;
+            }
+
+            // saveTrackedGoals(json) -> atomically writes `web/data/tracked_goals.json` for C# HUD
+            {
+                let b = Rc::clone(&bridge);
+                let f = Function::new(ctx.clone(), move |json: String| {
+                    let data_dir = b.borrow().web_root.join("data");
+                    if fs::create_dir_all(&data_dir).is_ok() {
+                        let out = data_dir.join("tracked_goals.json");
+                        let tmp = data_dir.join("tracked_goals.json.tmp");
+                        if fs::write(&tmp, json.as_bytes()).is_ok()
+                            && fs::rename(&tmp, &out).is_err()
+                        {
+                            let _ = fs::write(&out, json.as_bytes());
+                            let _ = fs::remove_file(&tmp);
+                        }
+                    }
+                })?;
+                api.set("saveTrackedGoals", f)?;
+            }
+
             // oreScanSummary() -> JSON summary of discovered ores and top fuzzy regions
             {
                 let b = Rc::clone(&bridge);
@@ -566,6 +596,7 @@ impl PocketEngine {
         });
         let t_load = t0.elapsed();
         let bridge = Rc::new(RefCell::new(HostBridge {
+            web_root: web_root.clone(),
             catalog,
             fonts,
             sprites: SpriteCache::new(web_root.clone()),

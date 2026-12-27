@@ -20,12 +20,14 @@ import {
   findItemTypeByName,
   getItemDetail,
   getOreScanSummary,
+  loadTrackedGoals,
   MOD_GUIDES,
   playClick,
   playVictory,
   pollGameEvent,
   reloadOreScan,
   requestOreScan,
+  saveTrackedGoals,
   searchItems,
   updatePlayerPos,
   type BossEntry,
@@ -34,6 +36,7 @@ import {
   type OreScanSummary,
   type OreSummaryItem,
   type SearchHit,
+  type TrackedGoal,
   type TreeNode,
   type UpgradeNode,
 } from "./bridge.ts";
@@ -444,6 +447,8 @@ export default function App() {
   const [rules, setRules] = createSignal<CraftingRules>({ yields: {}, groups: {}, members: {} });
   const [stock, setStock] = createSignal<Record<number, number>>();
   const [showMaterials, setShowMaterials] = createSignal(true);
+  const [trackedGoals, setTrackedGoals] = createSignal<TrackedGoal[]>(loadTrackedGoals());
+  const [showTrackerPanel, setShowTrackerPanel] = createSignal(false);
   const [expandedNodes, setExpandedNodes] = createSignal<Record<string, boolean>>({});
   const [expandedUpgrades, setExpandedUpgrades] = createSignal<Record<string, boolean>>({});
   const [defeated, setDefeated] = createSignal<Record<string, boolean>>({});
@@ -694,6 +699,52 @@ export default function App() {
 
   const plan = createMemo(() => computePlan(detail()));
   const materials = createMemo<Requirement[]>(() => plan()?.materials ?? detail()?.totalMaterials ?? []);
+  const isDetailTracked = createMemo(() => {
+    const d = detail();
+    return Boolean(d && trackedGoals().some((g) => g.id === d.id));
+  });
+  const toggleTrackDetail = () => {
+    const d = detail();
+    if (!d) return;
+    sfxClick();
+    const prev = trackedGoals();
+    let next: TrackedGoal[];
+    if (prev.some((g) => g.id === d.id)) {
+      next = prev.filter((g) => g.id !== d.id);
+    } else {
+      const mats = materials().map((m) => ({
+        id: m.id,
+        itemType: m.itemType,
+        name: m.name,
+        count: m.count,
+      }));
+      next = [{ id: d.id, itemType: d.itemType, name: d.name, materials: mats }, ...prev].slice(0, 3);
+    }
+    setTrackedGoals(next);
+    saveTrackedGoals(next);
+    if (next.length === 0) setShowTrackerPanel(false);
+  };
+  const removeTrackedGoal = (id: string) => {
+    sfxClick();
+    const next = trackedGoals().filter((g) => g.id !== id);
+    setTrackedGoals(next);
+    saveTrackedGoals(next);
+    if (next.length === 0) setShowTrackerPanel(false);
+  };
+  const goalProgress = (goal: TrackedGoal) => {
+    const counts = stock();
+    let ready = 0;
+    const missing: (TrackedGoal["materials"][number] & { have?: number })[] = [];
+    for (const m of goal.materials) {
+      const have = counts ? (counts[m.itemType] ?? 0) : undefined;
+      if (have !== undefined && have >= m.count) {
+        ready++;
+      } else {
+        missing.push({ ...m, have });
+      }
+    }
+    return { ready, total: goal.materials.length, missing };
+  };
   const materialTriples = createMemo(() => chunkTriples(materials()));
   const usedInTriples = createMemo<[SearchHit, SearchHit | null, SearchHit | null][]>(() => {
     const d = detail();
@@ -1113,9 +1164,30 @@ export default function App() {
                 }}
               </For>
             </HStack>
-            <Text role="caption" color="#7d5b3b" lines={1}>
-              {`共 ${searchResult().total} 件`}
-            </Text>
+            <HStack spacing={6} align="center">
+              <Show when={trackedGoals().length > 0}>
+                <HStack
+                  part="button"
+                  variant={showTrackerPanel() ? "filled" : undefined}
+                  height={22}
+                  padding={[0, 8, 0, 8]}
+                  align="center"
+                  background={showTrackerPanel() ? "#a36617" : "#fbf0de"}
+                  pressedBackground="#e6cf9f"
+                  onPress={() => {
+                    sfxClick();
+                    setShowTrackerPanel((v) => !v);
+                  }}
+                >
+                  <Text role="caption" color={showTrackerPanel() ? "#fffaf0" : "#804e0d"} lines={1}>
+                    {`★ 追踪清单 (${trackedGoals().length})`}
+                  </Text>
+                </HStack>
+              </Show>
+              <Text role="caption" color="#7d5b3b" lines={1}>
+                {`共 ${searchResult().total} 件`}
+              </Text>
+            </HStack>
           </HStack>
         </Show>
 
@@ -1239,6 +1311,107 @@ export default function App() {
                     const st = () => MOD_STYLE[d().modKey] ?? MOD_STYLE.other!;
                     return (
                       <VStack spacing={8} padding={[0, 6, 12, 0]}>
+                        {/* Expandable Tracked Goals Missing-Materials Checklist */}
+                        <Show when={showTrackerPanel() && trackedGoals().length > 0}>
+                          <HStack spacing={0} align="stretch" background="#fbf0de">
+                            <VStack width={3} background="#a36617" />
+                            <VStack grow={1} padding={[8, 10, 9, 10]} spacing={6}>
+                              <HStack align="center" justify="between">
+                                <Text role="strong" color="#804e0d" lines={1}>
+                                  ★ 刷材料追踪清单（合上魔典后将在游戏角落浮窗实时显示）
+                                </Text>
+                                <HStack
+                                  part="button"
+                                  padding={[1, 7, 1, 7]}
+                                  background="#f5e6c8"
+                                  pressedBackground="#e6cf9f"
+                                  onPress={() => {
+                                    sfxClick();
+                                    setShowTrackerPanel(false);
+                                  }}
+                                >
+                                  <Text role="caption" color="#362010" lines={1}>收起</Text>
+                                </HStack>
+                              </HStack>
+
+                              <For each={trackedGoals()}>
+                                {(goal) => {
+                                  const prog = () => goalProgress(goal);
+                                  return (
+                                    <VStack spacing={4} padding={[4, 0, 2, 0]}>
+                                      <HStack align="center" justify="between" spacing={6}>
+                                        <HStack
+                                          spacing={6}
+                                          align="center"
+                                          onPress={() => navigateItem(goal.id)}
+                                        >
+                                          <SpriteSlot itemType={goal.itemType} size={22} />
+                                          <Text role="strong" color="#362010" lines={1}>{goal.name}</Text>
+                                          <Text
+                                            role="caption"
+                                            color={prog().missing.length === 0 ? "#1f5938" : "#8c4e0e"}
+                                            lines={1}
+                                          >
+                                            {prog().missing.length === 0
+                                              ? "✓ 原材料已备齐！"
+                                              : `还差 ${prog().missing.length} / ${prog().total} 种基础材料`}
+                                          </Text>
+                                        </HStack>
+                                        <HStack
+                                          part="button"
+                                          padding={[1, 6, 1, 6]}
+                                          background="#f5e6c8"
+                                          pressedBackground="#e6cf9f"
+                                          onPress={() => removeTrackedGoal(goal.id)}
+                                        >
+                                          <Text role="caption" color="#8c1d1f" lines={1}>移除</Text>
+                                        </HStack>
+                                      </HStack>
+
+                                      <Show when={prog().missing.length > 0}>
+                                        <VStack spacing={4}>
+                                          <For each={chunkTriples(prog().missing.slice(0, 9))}>
+                                            {(row) => (
+                                              <HStack spacing={4}>
+                                                <For each={row}>
+                                                  {(mat) => (
+                                                    <Show when={mat} keyed fallback={<VStack grow={1} />}>
+                                                      {(m) => (
+                                                        <HStack
+                                                          part="button"
+                                                          grow={1}
+                                                          padding={[2, 5, 2, 4]}
+                                                          spacing={4}
+                                                          align="center"
+                                                          background="#fffaf0"
+                                                          pressedBackground="#e6cf9f"
+                                                          onPress={() => m.id && navigateItem(m.id)}
+                                                        >
+                                                          <SpriteSlot itemType={m.itemType} size={20} />
+                                                          <Text role="caption" color="#362010" lines={1} grow={1}>
+                                                            {m.name}
+                                                          </Text>
+                                                          <Text role="caption" color="#a22c21" lines={1}>
+                                                            {m.have !== undefined ? `${m.have}/${m.count}` : `×${m.count}`}
+                                                          </Text>
+                                                        </HStack>
+                                                      )}
+                                                    </Show>
+                                                  )}
+                                                </For>
+                                              </HStack>
+                                            )}
+                                          </For>
+                                        </VStack>
+                                      </Show>
+                                    </VStack>
+                                  );
+                                }}
+                              </For>
+                            </VStack>
+                          </HStack>
+                        </Show>
+
                         {/* Hero Header */}
                         <HStack spacing={12} align="center">
                           <SpriteSlot itemType={d().itemType} size={58} />
@@ -1284,22 +1457,42 @@ export default function App() {
                               {d().enName}
                             </Text>
                           </VStack>
-                          <Show when={matchedOreForDetail()}>
-                            {(matchedOre) => (
+                          <HStack spacing={5} align="center">
+                            <Show when={materials().length > 0}>
                               <HStack
                                 part="button"
-                                variant="filled"
-                                padding={[5, 10, 5, 10]}
-                                background="#a36617"
-                                pressedBackground="#7c4b0e"
-                                onPress={() => jumpToOreDivination(matchedOre().id)}
+                                variant={isDetailTracked() ? "filled" : undefined}
+                                padding={[5, 9, 5, 9]}
+                                background={isDetailTracked() ? "#9e2a2b" : "#f5e6c8"}
+                                pressedBackground="#e6cf9f"
+                                onPress={toggleTrackDetail}
                               >
-                                <Text role="caption" color="#fffaf0" lines={1}>
-                                  ◆ 占卜矿脉 →
+                                <Text
+                                  role="caption"
+                                  color={isDetailTracked() ? "#fff8eb" : "#7c3f0c"}
+                                  lines={1}
+                                >
+                                  {isDetailTracked() ? "★ 已追踪" : "★ 追踪材料"}
                                 </Text>
                               </HStack>
-                            )}
-                          </Show>
+                            </Show>
+                            <Show when={matchedOreForDetail()}>
+                              {(matchedOre) => (
+                                <HStack
+                                  part="button"
+                                  variant="filled"
+                                  padding={[5, 10, 5, 10]}
+                                  background="#a36617"
+                                  pressedBackground="#7c4b0e"
+                                  onPress={() => jumpToOreDivination(matchedOre().id)}
+                                >
+                                  <Text role="caption" color="#fffaf0" lines={1}>
+                                    ◆ 占卜矿脉 →
+                                  </Text>
+                                </HStack>
+                              )}
+                            </Show>
+                          </HStack>
                         </HStack>
 
                         {/* Thin Parchment Rule */}

@@ -100,7 +100,7 @@ public class AkashicPlayer : ModPlayer
         {
             NPC npc = Main.npc[i];
             if (npc == null || !npc.active || !npc.townNPC) continue;
-            if (npc.type >= 0 && npc.type < NPCID.Sets.IsTownPet.Length && NPCID.Sets.IsTownPet[npc.type]) continue;
+            if (npc.type >= NPCID.None && npc.type < NPCID.Sets.IsTownPet.Length && NPCID.Sets.IsTownPet[npc.type]) continue;
             string n = !string.IsNullOrWhiteSpace(npc.TypeName) ? npc.TypeName : Lang.GetNPCNameValue(npc.type);
             if (!string.IsNullOrWhiteSpace(n)) presentTownNpcs.Add(n);
         }

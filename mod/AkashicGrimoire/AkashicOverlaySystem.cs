@@ -3,9 +3,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using ReLogic.Graphics;
 using Terraria;
 using Terraria.Audio;
 using Terraria.GameContent;
@@ -13,6 +15,7 @@ using Terraria.GameInput;
 using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.UI;
+using Terraria.UI.Chat;
 using AkashicGrimoire.Native;
 
 namespace AkashicGrimoire;
@@ -38,6 +41,26 @@ public class AkashicOverlaySystem : ModSystem
     private bool _liveSpritesEnabled;
     private Color[] _spriteColorScratch = Array.Empty<Color>();
     private byte[] _spriteByteScratch = Array.Empty<byte>();
+    private List<HudTrackedGoal> _hudGoals = new();
+    private DateTime _hudGoalsMtime = DateTime.MinValue;
+    private int _hudPollCounter;
+    private bool _hudCollapsed;
+    private bool _prevHudLeftDown;
+
+    private sealed class HudTrackedMat
+    {
+        public int ItemType { get; set; }
+        public string Name { get; set; } = "";
+        public int Count { get; set; }
+    }
+
+    private sealed class HudTrackedGoal
+    {
+        public string Id { get; set; } = "";
+        public int ItemType { get; set; }
+        public string Name { get; set; } = "";
+        public List<HudTrackedMat> Materials { get; set; } = new();
+    }
 
     public override void PostSetupRecipes()
     {
@@ -91,7 +114,7 @@ public class AkashicOverlaySystem : ModSystem
                 }
                 else
                 {
-                    _stock.Reset();
+                    DrawCornerTrackerHud();
                     _prevScrollWheel = Mouse.GetState().ScrollWheelValue;
                     _prevKeyState = Keyboard.GetState();
                 }
@@ -256,6 +279,154 @@ public class AkashicOverlaySystem : ModSystem
             _bookPaper4k?.Dispose();
             _bookCover4k = null;
             _bookPaper4k = null;
+        }
+    }
+
+    /// <summary>
+    /// Draws a compact, collapsible antique-parchment Crafting Checklist HUD in the right margin
+    /// while the main grimoire is closed, synced live with backpack + Magic Storage counts.
+    /// </summary>
+    private void DrawCornerTrackerHud()
+    {
+        if (Main.dedServ || Main.gameMenu || Main.LocalPlayer == null)
+            return;
+
+        if (++_hudPollCounter >= 30)
+        {
+            _hudPollCounter = 0;
+            RefreshHudTrackedGoals();
+        }
+        if (_hudGoals.Count == 0)
+            return;
+
+        _stock.Update(Main.LocalPlayer, pushToUi: false);
+
+        var goal = _hudGoals[0];
+        var missing = new List<(HudTrackedMat mat, long have)>(6);
+        int readyCount = 0;
+        foreach (var m in goal.Materials)
+        {
+            long have = _stock.GetOwnedCount(m.ItemType);
+            if (have >= m.Count) readyCount++;
+            else if (missing.Count < 6) missing.Add((m, have));
+        }
+
+        const int pad = 8;
+        const int cardW = 246;
+        int rowH = 22;
+        int headerH = 28;
+        int cardH = _hudCollapsed
+            ? headerH
+            : headerH + pad + Math.Max(1, missing.Count) * rowH + 18;
+        int x = Math.Max(12, Main.screenWidth - cardW - 18);
+        int y = Math.Clamp(295, 16, Math.Max(16, Main.screenHeight - cardH - 18));
+        var cardRect = new Rectangle(x, y, cardW, cardH);
+        var headerRect = new Rectangle(x, y, cardW, headerH);
+
+        var ms = Mouse.GetState();
+        bool leftDown = ms.LeftButton == ButtonState.Pressed;
+        bool clicked = leftDown && !_prevHudLeftDown;
+        _prevHudLeftDown = leftDown;
+
+        if (headerRect.Contains(ms.X, ms.Y))
+        {
+            Main.LocalPlayer.mouseInterface = true;
+            if (clicked)
+            {
+                _hudCollapsed = !_hudCollapsed;
+                SoundEngine.PlaySound(SoundID.MenuTick);
+            }
+        }
+
+        Texture2D px = TextureAssets.MagicPixel.Value;
+        // Dark leather border + warm translucent parchment fill
+        Main.spriteBatch.Draw(px, new Rectangle(x - 2, y - 2, cardW + 4, cardH + 4), new Color(52, 32, 18, 225));
+        Main.spriteBatch.Draw(px, cardRect, new Color(244, 230, 198, 220));
+        Main.spriteBatch.Draw(px, headerRect, new Color(158, 42, 43, 228));
+        Main.spriteBatch.Draw(px, new Rectangle(x, y + headerH - 1, cardW, 1), new Color(78, 32, 22, 220));
+
+        var font = FontAssets.MouseText.Value;
+        string title = $"★ {goal.Name} ({readyCount}/{goal.Materials.Count})";
+        ChatManager.DrawColorCodedStringWithShadow(
+            Main.spriteBatch, font, title, new Vector2(x + 8, y + 5),
+            new Color(255, 248, 232), 0f, Vector2.Zero, new Vector2(0.76f));
+
+        string toggleGlyph = _hudCollapsed ? "[+]" : "[-]";
+        ChatManager.DrawColorCodedStringWithShadow(
+            Main.spriteBatch, font, toggleGlyph, new Vector2(x + cardW - 28, y + 5),
+            new Color(255, 228, 160), 0f, Vector2.Zero, new Vector2(0.74f));
+
+        if (_hudCollapsed)
+            return;
+
+        int ry = y + headerH + 6;
+        if (missing.Count == 0)
+        {
+            ChatManager.DrawColorCodedStringWithShadow(
+                Main.spriteBatch, font, "✓ 材料已备齐！按 F6 查看合成",
+                new Vector2(x + 10, ry), new Color(31, 108, 60), 0f, Vector2.Zero, new Vector2(0.75f));
+        }
+        else
+        {
+            foreach (var (m, have) in missing)
+            {
+                if (m.ItemType > ItemID.None && m.ItemType < TextureAssets.Item.Length)
+                {
+                    Main.instance.LoadItem(m.ItemType);
+                    var itex = TextureAssets.Item[m.ItemType]?.Value;
+                    if (itex != null && !itex.IsDisposed)
+                    {
+                        var anim = Main.itemAnimations[m.ItemType];
+                        Rectangle src = anim != null ? anim.GetFrame(itex, 0) : itex.Bounds;
+                        float s = Math.Min(16f / Math.Max(1, src.Width), 16f / Math.Max(1, src.Height));
+                        int dw = Math.Max(4, (int)Math.Round(src.Width * s));
+                        int dh = Math.Max(4, (int)Math.Round(src.Height * s));
+                        Main.spriteBatch.Draw(itex, new Rectangle(x + 8 + (16 - dw) / 2, ry + (16 - dh) / 2, dw, dh), src, Color.White);
+                    }
+                }
+                string label = m.Name.Length > 10 ? m.Name[..10] + "…" : m.Name;
+                ChatManager.DrawColorCodedStringWithShadow(
+                    Main.spriteBatch, font, label, new Vector2(x + 30, ry + 1),
+                    new Color(54, 32, 16), 0f, Vector2.Zero, new Vector2(0.72f));
+                string qty = $"{have}/{m.Count}";
+                Vector2 qSize = font.MeasureString(qty) * 0.72f;
+                ChatManager.DrawColorCodedStringWithShadow(
+                    Main.spriteBatch, font, qty, new Vector2(x + cardW - qSize.X - 8, ry + 1),
+                    new Color(162, 44, 33), 0f, Vector2.Zero, new Vector2(0.72f));
+                ry += rowH;
+            }
+        }
+
+        string footer = _hudGoals.Count > 1
+            ? $"还有 {_hudGoals.Count - 1} 个追踪目标 · 按 F6 管理"
+            : "点击标题栏可折叠 · 按 F6 管理";
+        ChatManager.DrawColorCodedStringWithShadow(
+            Main.spriteBatch, font, footer, new Vector2(x + 8, y + cardH - 18),
+            new Color(112, 76, 44), 0f, Vector2.Zero, new Vector2(0.64f));
+    }
+
+    private void RefreshHudTrackedGoals()
+    {
+        try
+        {
+            string path = Path.Combine(AkashicBridge.GetWebRootDir(), "data", "tracked_goals.json");
+            if (!File.Exists(path))
+            {
+                _hudGoals.Clear();
+                return;
+            }
+            DateTime mtime = File.GetLastWriteTimeUtc(path);
+            if (mtime == _hudGoalsMtime)
+                return;
+            _hudGoalsMtime = mtime;
+
+            string text = File.ReadAllText(path);
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            _hudGoals = JsonSerializer.Deserialize<List<HudTrackedGoal>>(text, opts) ?? new();
+        }
+        catch
+        {
+            // Keep previous goals on transient read contention
         }
     }
 
