@@ -39,6 +39,7 @@ public class AkashicOverlaySystem : ModSystem
     private int _zoomOffset;
     private int _configuredZoom;
     private bool _liveSpritesEnabled;
+    private bool _loggedViewport;
     private Color[] _spriteColorScratch = Array.Empty<Color>();
     private byte[] _spriteByteScratch = Array.Empty<byte>();
     private List<HudTrackedGoal> _hudGoals = new();
@@ -95,6 +96,18 @@ public class AkashicOverlaySystem : ModSystem
         int insertIdx = mouseTextIdx >= 0 ? mouseTextIdx : layers.Count;
 
         layers.Insert(insertIdx, new LegacyGameInterfaceLayer(
+            "AkashicGrimoire: Corner Tracker HUD",
+            delegate
+            {
+                if (!AkashicBridge.IsOpen)
+                {
+                    DrawCornerTrackerHud();
+                }
+                return true;
+            },
+            InterfaceScaleType.UI));
+
+        layers.Insert(insertIdx + 1, new LegacyGameInterfaceLayer(
             "AkashicGrimoire: Grimoire Overlay",
             delegate
             {
@@ -104,7 +117,6 @@ public class AkashicOverlaySystem : ModSystem
                 }
                 else
                 {
-                    DrawCornerTrackerHud();
                     _prevScrollWheel = Mouse.GetState().ScrollWheelValue;
                     _prevKeyState = Keyboard.GetState();
                 }
@@ -143,13 +155,24 @@ public class AkashicOverlaySystem : ModSystem
             needsInitialUpload = true;
         }
 
-        // Read raw mouse & scroll delta directly so LockVanillaMouseScroll doesn't zero our scroll
+        // Use GraphicsDevice.Viewport directly under InterfaceScaleType.None (Matrix.Identity),
+        // and map Terraria's DPI-aware Main.mouseX/Y into that exact viewport space so 4K High-DPI
+        // and borderless fullscreen never drift or clip off-center.
+        var vp = Main.graphics.GraphicsDevice.Viewport;
+        int viewW = vp.Width > 0 ? vp.Width : Main.screenWidth;
+        int viewH = vp.Height > 0 ? vp.Height : Main.screenHeight;
+
         var mouseState = Mouse.GetState();
         int scrollDelta = mouseState.ScrollWheelValue - _prevScrollWheel;
         _prevScrollWheel = mouseState.ScrollWheelValue;
 
-        int mx = mouseState.X;
-        int my = mouseState.Y;
+        int mx = Main.screenWidth > 0
+            ? (int)Math.Round(Main.mouseX * (viewW / (float)Main.screenWidth))
+            : Main.mouseX;
+        int my = Main.screenHeight > 0
+            ? (int)Math.Round(Main.mouseY * (viewH / (float)Main.screenHeight))
+            : Main.mouseY;
+
         int configuredZoom = ModContent.GetInstance<AkashicConfig>().BookScale;
         if (_configuredZoom != configuredZoom)
         {
@@ -159,9 +182,16 @@ public class AkashicOverlaySystem : ModSystem
 
         var keyboard = Keyboard.GetState();
         bool ctrl = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
-        var viewport = new BookViewport(Main.screenWidth, Main.screenHeight, LogicalW, LogicalH);
+        var viewport = new BookViewport(viewW, viewH, LogicalW, LogicalH, Main.UIScale);
         int zoom = configuredZoom + _zoomOffset;
         var destRect = viewport.Bounds(zoom);
+
+        if (!_loggedViewport)
+        {
+            _loggedViewport = true;
+            Mod.Logger.Info(
+                $"[AkashicGrimoire] Viewport={viewW}x{viewH}, Main.screen={Main.screenWidth}x{Main.screenHeight}, UIScale={Main.UIScale:F2}, dest={destRect}");
+        }
 
         // 缩小时鼠标可能离开书页，按缩放前的范围拦截滚轮，再用新范围计算命中。
         if (ctrl && scrollDelta != 0 && destRect.Contains(mx, my))
@@ -257,12 +287,11 @@ public class AkashicOverlaySystem : ModSystem
         var cardRect = new Rectangle(x, y, cardW, cardH);
         var headerRect = new Rectangle(x, y, cardW, headerH);
 
-        var ms = Mouse.GetState();
-        bool leftDown = ms.LeftButton == ButtonState.Pressed;
+        bool leftDown = Main.mouseLeft;
         bool clicked = leftDown && !_prevHudLeftDown;
         _prevHudLeftDown = leftDown;
 
-        if (headerRect.Contains(ms.X, ms.Y))
+        if (headerRect.Contains(Main.mouseX, Main.mouseY))
         {
             Main.LocalPlayer.mouseInterface = true;
             if (clicked)
