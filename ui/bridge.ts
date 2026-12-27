@@ -130,6 +130,7 @@ export interface OreZoneHint {
   biomeLabel: string;
   depthLabel: string;
   distLabel: string;
+  coordLabel?: string;
   stars: number;
   normX: number;
   normY: number;
@@ -157,6 +158,7 @@ export interface OreScanSummary {
   hellY: number;
   playerX: number;
   playerY: number;
+  playerCoord?: string;
   ores: OreSummaryItem[];
   structures?: OreSummaryItem[];
 }

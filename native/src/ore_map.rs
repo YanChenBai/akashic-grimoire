@@ -122,6 +122,7 @@ pub(crate) struct OreZoneHint {
     pub biome_label: String,
     pub depth_label: String,
     pub dist_label: String,
+    pub coord_label: String,
     pub stars: u8,
     pub norm_x: f32,
     pub norm_y: f32,
@@ -153,6 +154,7 @@ pub(crate) struct OreScanSummary {
     pub hell_y: f32,
     pub player_x: f32,
     pub player_y: f32,
+    pub player_coord: String,
     pub ores: Vec<OreSummaryItem>,
     pub structures: Vec<OreSummaryItem>,
 }
@@ -215,6 +217,7 @@ impl OreMapStore {
                 hell_y: 0.90,
                 player_x: self.player_x,
                 player_y: self.player_y,
+                player_coord: String::new(),
                 ores: Vec::new(),
                 structures: Vec::new(),
             };
@@ -249,6 +252,15 @@ impl OreMapStore {
             hell_y: scan.hell_y,
             player_x: self.player_x,
             player_y: self.player_y,
+            player_coord: world_coord_label(
+                self.player_x,
+                self.player_y,
+                scan.max_tiles_x,
+                scan.max_tiles_y,
+                scan.surface_y,
+                scan.rock_y,
+                scan.hell_y,
+            ),
             ores,
             structures,
         }
@@ -309,6 +321,15 @@ impl OreMapStore {
                             scan.max_tiles_x,
                             scan.max_tiles_y,
                         ),
+                        coord_label: world_coord_label(
+                            nx,
+                            ny,
+                            scan.max_tiles_x,
+                            scan.max_tiles_y,
+                            scan.surface_y,
+                            scan.rock_y,
+                            scan.hell_y,
+                        ),
                         stars: 5u8.saturating_sub(rank as u8).max(3),
                         norm_x: nx,
                         norm_y: ny,
@@ -340,6 +361,15 @@ impl OreMapStore {
                             (nx, ny),
                             scan.max_tiles_x,
                             scan.max_tiles_y,
+                        ),
+                        coord_label: world_coord_label(
+                            nx,
+                            ny,
+                            scan.max_tiles_x,
+                            scan.max_tiles_y,
+                            scan.surface_y,
+                            scan.rock_y,
+                            scan.hell_y,
                         ),
                         stars,
                         norm_x: nx,
@@ -743,6 +773,41 @@ fn depth_layer_label(ny: f32, surface_y: f32, rock_y: f32, hell_y: f32) -> Strin
     } else {
         "地狱层".to_owned()
     }
+}
+
+/// Formats Terraria-style world compass + depth coordinates (in tiles relative to world center & surface).
+fn world_coord_label(
+    nx: f32,
+    ny: f32,
+    max_x: u32,
+    max_y: u32,
+    surface_y: f32,
+    rock_y: f32,
+    hell_y: f32,
+) -> String {
+    let tx = (nx * max_x as f32).round() as i32;
+    let ty = (ny * max_y as f32).round() as i32;
+    let mid_x = (max_x / 2) as i32;
+    let surf_y = (surface_y * max_y as f32).round() as i32;
+    let dx = tx - mid_x;
+    let dy = ty - surf_y;
+    let h_str = if dx.abs() < 15 {
+        "中心".to_owned()
+    } else if dx < 0 {
+        format!("西{}", dx.abs())
+    } else {
+        format!("东{dx}")
+    };
+    let v_str = if ny >= hell_y {
+        format!("地狱{}", dy.abs())
+    } else if ny >= rock_y {
+        format!("洞穴{}", dy.abs())
+    } else if dy >= 0 {
+        format!("地下{dy}")
+    } else {
+        format!("高空{}", dy.abs())
+    };
+    format!("{h_str} · {v_str}")
 }
 
 fn sample_biome_code(scan: &RawOreScan, nx: f32, ny: f32) -> u8 {
