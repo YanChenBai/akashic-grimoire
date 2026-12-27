@@ -242,6 +242,7 @@ interface FlatUpgradeBranch {
   id: string;
   itemType: number;
   ancestorLines: boolean[];
+  isFirstRoot: boolean;
   isLast: boolean;
   name: string;
   modKey: string;
@@ -273,6 +274,7 @@ function flattenUpgradeTree(
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i]!;
     const isLast = i === nodes.length - 1;
+    const isFirstRoot = ancestorLines.length === 0 && i === 0;
     const pathKey = parentPath ? `${parentPath}.${i}` : `${i}`;
     const hasChildren = n.children.length > 0;
     const isCollapsed = !expanded[pathKey];
@@ -281,6 +283,7 @@ function flattenUpgradeTree(
       id: n.id,
       itemType: n.itemType,
       ancestorLines,
+      isFirstRoot,
       isLast,
       name: n.name,
       modKey: n.modKey,
@@ -1783,14 +1786,14 @@ export default function App() {
                               <For each={flatBranches()}>
                                 {(node) => (
                                   <HStack height={44} spacing={0} align="stretch">
-                                    {/* Ancestor vertical continuation lines */}
+                                    {/* Ancestor vertical continuation lines (exact 24px ZStack matching trunk/toggle centers) */}
                                     <For each={node.ancestorLines}>
                                       {(hasLine) => (
-                                        <VStack width={24} align="center">
+                                        <ZStack width={24} height={44}>
                                           <Show when={hasLine}>
-                                            <VStack width={1} grow={1} background="#a68557" />
+                                            <VStack anchor="top" width={1} height={44} background="#a68557" />
                                           </Show>
-                                        </VStack>
+                                        </ZStack>
                                       )}
                                     </For>
 
@@ -1804,7 +1807,7 @@ export default function App() {
                                       />
                                       <VStack
                                         anchor="trailing"
-                                        width={12}
+                                        width={13}
                                         height={1}
                                         background="#a68557"
                                       />
@@ -1948,26 +1951,30 @@ export default function App() {
                               <For each={flatUpgrades()}>
                                 {(node) => (
                                   <HStack height={42} spacing={0} align="stretch">
+                                    {/* Ancestor vertical continuation lines (exact 24px ZStack matching trunk & toggle centers) */}
                                     <For each={node.ancestorLines}>
                                       {(hasLine) => (
-                                        <VStack width={22} align="center">
+                                        <ZStack width={24} height={42}>
                                           <Show when={hasLine}>
-                                            <VStack width={1} grow={1} background="#6a8fa6" />
+                                            <VStack anchor="top" width={1} height={42} background="#6a8fa6" />
                                           </Show>
-                                        </VStack>
+                                        </ZStack>
                                       )}
                                     </For>
 
-                                    <ZStack width={22} height={42}>
-                                      <VStack
-                                        anchor="top"
-                                        width={1}
-                                        height={node.isLast ? 21 : 42}
-                                        background="#6a8fa6"
-                                      />
+                                    {/* Current level trunk + horizontal arm (24px exact grid; no stray upward stub on first root) */}
+                                    <ZStack width={24} height={42}>
+                                      <Show when={!(node.isFirstRoot && node.isLast)}>
+                                        <VStack
+                                          anchor={node.isFirstRoot ? "bottom" : "top"}
+                                          width={1}
+                                          height={node.isFirstRoot ? 22 : node.isLast ? 21 : 42}
+                                          background="#6a8fa6"
+                                        />
+                                      </Show>
                                       <VStack
                                         anchor="trailing"
-                                        width={11}
+                                        width={13}
                                         height={1}
                                         background="#6a8fa6"
                                       />
@@ -1979,7 +1986,7 @@ export default function App() {
                                           <VStack anchor="leading" width={4} height={1} background="#6a8fa6" />
                                           <VStack anchor="trailing" width={4} height={1} background="#6a8fa6" />
                                           <Show when={!node.isCollapsed}>
-                                            <VStack anchor="bottom" width={1} height={13} background="#6a8fa6" />
+                                            <VStack anchor="bottom" width={1} height={12} background="#6a8fa6" />
                                           </Show>
                                           <HStack
                                             anchor="center"
