@@ -131,6 +131,8 @@ export interface OreZoneHint {
   depthLabel: string;
   distLabel: string;
   stars: number;
+  normX: number;
+  normY: number;
 }
 
 export interface OreSummaryItem {
@@ -140,6 +142,7 @@ export interface OreSummaryItem {
   modKey: string;
   color: string;
   abundance: string;
+  isPointTreasure?: boolean;
   depthPcts: [number, number, number, number];
   topZones: OreZoneHint[];
 }
@@ -182,7 +185,8 @@ interface NativeAkashicApi {
   reloadOreScan(): boolean;
   setPlayerPos(x: number, y: number): void;
   oreScanSummary(): string;
-  renderOreMapInfo(oreId: string): number[];
+  renderOreMapInfo(oreId: string, zoom?: number, centerX?: number, centerY?: number): number[];
+  pollMapGesture?(hostNodeId: number): number[];
   loadTrackedGoals?(): string;
   saveTrackedGoals?(json: string): void;
 }
@@ -381,10 +385,37 @@ export function getOreScanSummary(): OreScanSummary {
   }
 }
 
-export function renderOreMapInfo(oreId: string): TextureInfo | null {
-  const arr = api()?.renderOreMapInfo(oreId);
+export function renderOreMapInfo(
+  oreId: string,
+  zoom = 1,
+  centerX = 0.5,
+  centerY = 0.5,
+): TextureInfo | null {
+  const arr = api()?.renderOreMapInfo(oreId, zoom, centerX, centerY);
   if (!arr || arr.length < 3 || arr[0]! < 0 || arr[1]! <= 0 || arr[2]! <= 0) return null;
   return { handle: arr[0]!, width: arr[1]!, height: arr[2]! };
+}
+
+export interface MapGestureState {
+  localX: number;
+  localY: number;
+  width: number;
+  height: number;
+  pressed: boolean;
+  wheel: number;
+}
+
+export function pollMapGesture(hostNodeId: number): MapGestureState | null {
+  const arr = api()?.pollMapGesture?.(hostNodeId);
+  if (!arr || arr.length < 6) return null;
+  return {
+    localX: arr[0]!,
+    localY: arr[1]!,
+    width: arr[2]!,
+    height: arr[3]!,
+    pressed: arr[4]! > 0.5,
+    wheel: arr[5]!,
+  };
 }
 
 export const BOSS_STAGES: readonly BossStage[] = [

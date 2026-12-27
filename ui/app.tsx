@@ -540,6 +540,25 @@ export default function App() {
   const [selectedOreId, setSelectedOreId] = createSignal<string>("");
   const [oreModFilter, setOreModFilter] = createSignal<string>("all");
   const [scanningOre, setScanningOre] = createSignal(false);
+  const [mapZoom, setMapZoom] = createSignal(1);
+  const [mapCx, setMapCx] = createSignal(0.5);
+  const [mapCy, setMapCy] = createSignal(0.5);
+
+  const setMapView = (zoom: number, cx: number, cy: number) => {
+    const z = Math.max(1, Math.min(8, zoom));
+    const half = 0.5 / z;
+    batch(() => {
+      setMapZoom(z);
+      setMapCx(Math.max(half, Math.min(1 - half, cx)));
+      setMapCy(Math.max(half, Math.min(1 - half, cy)));
+    });
+  };
+  const resetMapView = () => setMapView(1, 0.5, 0.5);
+  const zoomMapBy = (factor: number) => setMapView(mapZoom() * factor, mapCx(), mapCy());
+  const focusMapOn = (nx: number, ny: number, targetZoom = 3.5) => {
+    sfxClick();
+    setMapView(Math.max(mapZoom(), targetZoom), nx, ny);
+  };
 
   const oreSummary = createMemo<OreScanSummary>(() => {
     void oreRev();
@@ -3333,22 +3352,83 @@ export default function App() {
                         background="#fffaf0"
                       >
                         <HStack align="center" justify="between">
-                          <HStack spacing={8} align="center">
+                          <HStack spacing={7} align="center">
                             <SpriteSlot itemType={findItemTypeByName(ore().itemName)} size={22} />
                             <Text role="strong" color="#362010" lines={1}>
-                              {`${ore().name} · 地脉生物群系与矿区占卜图`}
+                              {ore().isPointTreasure
+                                ? `${ore().name} · 精确坐标占卜图`
+                                : `${ore().name} · 地脉生物群系与矿区占卜图`}
                             </Text>
                           </HStack>
-                          <HStack
-                            part="button"
-                            padding={[2, 8, 2, 8]}
-                            background="#f5e6c8"
-                            pressedBackground="#e6cf9f"
-                            onPress={() => navigateByName(ore().itemName)}
-                          >
-                            <Text role="caption" color="#7c3f0c" lines={1}>
-                              查此矿合成 →
-                            </Text>
+                          <HStack spacing={4} align="center">
+                            <HStack
+                              part="button"
+                              padding={[2, 7, 2, 7]}
+                              background="#f5e6c8"
+                              pressedBackground="#e6cf9f"
+                              onPress={() => {
+                                sfxClick();
+                                zoomMapBy(1 / 1.35);
+                              }}
+                            >
+                              <Text role="caption" color="#3a2312" lines={1}>−</Text>
+                            </HStack>
+                            <HStack
+                              padding={[2, 6, 2, 6]}
+                              background="#fbf0de"
+                              borderColor="#b59666"
+                              borderWidth={1}
+                            >
+                              <Text role="caption" color="#5a391c" lines={1}>
+                                {`${mapZoom().toFixed(1)}×`}
+                              </Text>
+                            </HStack>
+                            <HStack
+                              part="button"
+                              padding={[2, 7, 2, 7]}
+                              background="#f5e6c8"
+                              pressedBackground="#e6cf9f"
+                              onPress={() => {
+                                sfxClick();
+                                zoomMapBy(1.35);
+                              }}
+                            >
+                              <Text role="caption" color="#3a2312" lines={1}>+</Text>
+                            </HStack>
+                            <HStack
+                              part="button"
+                              padding={[2, 7, 2, 7]}
+                              background="#f5e6c8"
+                              pressedBackground="#e6cf9f"
+                              onPress={() => focusMapOn(oreSummary().playerX, oreSummary().playerY, 3.0)}
+                            >
+                              <Text role="caption" color="#3a2312" lines={1}>定位我</Text>
+                            </HStack>
+                            <Show when={mapZoom() > 1.05}>
+                              <HStack
+                                part="button"
+                                padding={[2, 7, 2, 7]}
+                                background="#f5e6c8"
+                                pressedBackground="#e6cf9f"
+                                onPress={() => {
+                                  sfxClick();
+                                  resetMapView();
+                                }}
+                              >
+                                <Text role="caption" color="#8b2323" lines={1}>复位</Text>
+                              </HStack>
+                            </Show>
+                            <HStack
+                              part="button"
+                              padding={[2, 8, 2, 8]}
+                              background="#f5e6c8"
+                              pressedBackground="#e6cf9f"
+                              onPress={() => navigateByName(ore().itemName)}
+                            >
+                              <Text role="caption" color="#7c3f0c" lines={1}>
+                                查合成 →
+                              </Text>
+                            </HStack>
                           </HStack>
                         </HStack>
 
@@ -3357,6 +3437,10 @@ export default function App() {
                           rev={oreRev()}
                           width={655}
                           height={328}
+                          zoom={mapZoom()}
+                          centerX={mapCx()}
+                          centerY={mapCy()}
+                          onViewChange={setMapView}
                         />
 
                         {/* Visual Color-Swatch Biome, Fog-of-War & Pin Legend */}
@@ -3383,13 +3467,20 @@ export default function App() {
                               <Text role="caption" color="#5a391c" lines={1}>邪恶</Text>
                             </HStack>
                           </HStack>
-                          <Text role="caption" color="#7c3f0c" lines={1}>
-                            ★ 你的位置 · ◇ 出生点 · ①②③ 最富集矿区
-                          </Text>
+                          <HStack spacing={4} align="center">
+                            <Show when={ore().isPointTreasure}>
+                              <VStack width={9} height={9} background="#ff477e" borderColor="#360c1a" borderWidth={1} />
+                            </Show>
+                            <Text role="caption" color="#7c3f0c" lines={1}>
+                              {ore().isPointTreasure
+                                ? "精确点位 · 滚轮缩放 · 左键拖拽 · 点下方聚焦"
+                                : "滚轮缩放 · 左键拖拽 · 点下方 ①②③ 聚焦"}
+                            </Text>
+                          </HStack>
                         </HStack>
                       </VStack>
 
-                      {/* 推荐行编号与地图标记对应 */}
+                      {/* 推荐行编号与地图标记对应（点击可直接聚焦缩放至该点位） */}
                       <VStack
                         part="card"
                         grow={1}
@@ -3399,7 +3490,7 @@ export default function App() {
                       >
                         <HStack justify="between" align="center">
                           <Text role="strong" color="#7c3f0c" lines={1}>
-                            ◆ 推荐矿区
+                            {ore().isPointTreasure ? "◆ 最近的 3 处精确点位（点击地图聚焦）" : "◆ 推荐矿区（点击地图聚焦）"}
                           </Text>
                           <Text role="caption" color="#6e4c2e" lines={1}>
                             {`地表 ${ore().depthPcts[0]}% · 地下 ${ore().depthPcts[1]}% · 洞穴 ${ore().depthPcts[2]}% · 地狱 ${ore().depthPcts[3]}%`}
@@ -3418,6 +3509,8 @@ export default function App() {
                                 align="center"
                                 spacing={10}
                                 padding={[0, 10, 0, 7]}
+                                pressedBackground="#ebd6ae"
+                                onPress={() => focusMapOn(z.normX, z.normY, ore().isPointTreasure ? 4.0 : 3.0)}
                               >
                                 <OrePin rank={idx() + 1} />
                                 <HStack width={90} spacing={7} align="center">

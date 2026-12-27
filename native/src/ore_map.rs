@@ -1,8 +1,8 @@
-//! Vintage parchment world-biome atlas + intentionally fuzzy topographic ore contour heatmap
-//! (`512x256` RGBA8) with numbered `#1 / #2 / #3` pins and biome-aware directional mining guidance.
+//! Vintage parchment world-biome atlas + topographic ore contour heatmap & exact point-treasure
+//! locator (`512x256` RGBA8) with interactive zoom/pan viewport, numbered `#1 / #2 / #3` pins,
+//! and biome-aware directional mining guidance.
 
 use std::{
-    collections::HashMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -13,6 +13,56 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const MAP_W: u32 = 512;
 pub(crate) const MAP_H: u32 = 256;
+
+/// Normalized zoom/pan viewport over `[0, 1] x [0, 1]` world coordinates.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MapViewport {
+    pub zoom: f32,
+    pub center_x: f32,
+    pub center_y: f32,
+}
+
+impl MapViewport {
+    pub(crate) fn clamped(zoom: f32, center_x: f32, center_y: f32) -> Self {
+        let zoom = if zoom.is_finite() {
+            zoom.clamp(1.0, 8.0)
+        } else {
+            1.0
+        };
+        let half = 0.5 / zoom;
+        let cx = if center_x.is_finite() {
+            center_x.clamp(half, 1.0 - half)
+        } else {
+            0.5
+        };
+        let cy = if center_y.is_finite() {
+            center_y.clamp(half, 1.0 - half)
+        } else {
+            0.5
+        };
+        Self {
+            zoom,
+            center_x: cx,
+            center_y: cy,
+        }
+    }
+
+    #[inline]
+    fn bounds(self) -> (f32, f32, f32) {
+        let span = 1.0 / self.zoom;
+        let nx0 = self.center_x - span * 0.5;
+        let ny0 = self.center_y - span * 0.5;
+        (nx0, ny0, span)
+    }
+
+    #[inline]
+    fn to_px(self, nx: f32, ny: f32, w: usize, h: usize) -> (i32, i32) {
+        let (nx0, ny0, span) = self.bounds();
+        let px = ((nx - nx0) / span * w as f32).round() as i32;
+        let py = ((ny - ny0) / span * h as f32).round() as i32;
+        (px, py)
+    }
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -59,6 +109,10 @@ struct RawOreEntry {
     color: String,
     total_tiles: u32,
     grid: Vec<u32>,
+    /// Exact flat tile coordinates `[x0, y0, x1, y1, ...]` for standalone 2x2 collectibles
+    /// (e.g., Life Crystal, Life Fruit) rendered as crisp point markers instead of blurred clouds.
+    #[serde(default)]
+    points: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -69,6 +123,8 @@ pub(crate) struct OreZoneHint {
     pub depth_label: String,
     pub dist_label: String,
     pub stars: u8,
+    pub norm_x: f32,
+    pub norm_y: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,7 +135,8 @@ pub(crate) struct OreSummaryItem {
     pub item_name: String,
     pub mod_key: String,
     pub color: String,
-    pub abundance: &'static str,
+    pub abundance: String,
+    pub is_point_treasure: bool,
     pub depth_pcts: [u32; 4],
     pub top_zones: Vec<OreZoneHint>,
 }
@@ -100,14 +157,17 @@ pub(crate) struct OreScanSummary {
     pub structures: Vec<OreSummaryItem>,
 }
 
-/// Holds the latest world ore scan and renders hazy `512x256` parchment biome+ore maps on demand.
+type RenderCacheKey = (String, u32, i32, i32, i32, i32, i32);
+
+/// Holds the latest world ore scan and renders interactive `512x256` zoomed/panned maps in-place.
 pub(crate) struct OreMapStore {
     web_root: PathBuf,
     scan: Option<RawOreScan>,
     player_x: f32,
     player_y: f32,
     scan_rev: u32,
-    tex_cache: HashMap<(String, u32, i32, i32), i32>,
+    live_handle: Option<i32>,
+    last_render_key: Option<RenderCacheKey>,
 }
 
 impl OreMapStore {
@@ -118,7 +178,8 @@ impl OreMapStore {
             player_x: 0.5,
             player_y: 0.25,
             scan_rev: 0,
-            tex_cache: HashMap::with_capacity(32),
+            live_handle: None,
+            last_render_key: None,
         };
         store.reload();
         store
@@ -133,7 +194,7 @@ impl OreMapStore {
         self.player_y = parsed.player_y.clamp(0.0, 1.0);
         self.scan = Some(parsed);
         self.scan_rev = self.scan_rev.wrapping_add(1);
-        self.tex_cache.clear();
+        self.last_render_key = None;
         true
     }
 
@@ -199,53 +260,111 @@ impl OreMapStore {
         ore: &RawOreEntry,
         is_structure: bool,
     ) -> OreSummaryItem {
-        let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
-        let depth_pcts = compute_depth_pcts(
-            &ore.grid,
-            scan.grid_w,
-            scan.grid_h,
-            scan.surface_y,
-            scan.rock_y,
-            scan.hell_y,
-        );
-        let peaks = find_top_peaks(&blurred, scan.grid_w, 3);
-        let max_val = peaks.first().map_or(1.0, |p| p.2).max(1e-4);
-        let top_zones: Vec<OreZoneHint> = peaks
-            .into_iter()
-            .map(|(gx, gy, val)| {
-                let nx = (gx as f32 + 0.5) / scan.grid_w as f32;
-                let ny = (gy as f32 + 0.5) / scan.grid_h as f32;
-                let stars = ((val / max_val) * 4.0).round().clamp(0.0, 4.0) as u8 + 1;
-                let biome_code = sample_biome_code(scan, nx, ny);
-                OreZoneHint {
-                    dir_label: relative_dir_label(self.player_x, self.player_y, nx, ny),
-                    biome_label: biome_display_name(biome_code, nx).to_owned(),
-                    depth_label: depth_layer_label(ny, scan.surface_y, scan.rock_y, scan.hell_y),
-                    dist_label: approx_distance_label(
-                        (self.player_x, self.player_y),
-                        (nx, ny),
-                        scan.max_tiles_x,
-                        scan.max_tiles_y,
-                    ),
-                    stars,
-                }
-            })
-            .collect();
+        let is_point_treasure = ore.points.len() >= 2;
+        let depth_pcts = if is_point_treasure {
+            compute_point_depth_pcts(
+                &ore.points,
+                scan.max_tiles_y,
+                scan.surface_y,
+                scan.rock_y,
+                scan.hell_y,
+            )
+        } else {
+            compute_depth_pcts(
+                &ore.grid,
+                scan.grid_w,
+                scan.grid_h,
+                scan.surface_y,
+                scan.rock_y,
+                scan.hell_y,
+            )
+        };
 
-        let abundance = if is_structure {
+        let top_zones: Vec<OreZoneHint> = if is_point_treasure {
+            let nearest = find_nearest_points(
+                &ore.points,
+                scan.max_tiles_x,
+                scan.max_tiles_y,
+                self.player_x,
+                self.player_y,
+                3,
+            );
+            nearest
+                .into_iter()
+                .enumerate()
+                .map(|(rank, (nx, ny))| {
+                    let biome_code = sample_biome_code(scan, nx, ny);
+                    OreZoneHint {
+                        dir_label: relative_dir_label(self.player_x, self.player_y, nx, ny),
+                        biome_label: biome_display_name(biome_code, nx).to_owned(),
+                        depth_label: depth_layer_label(
+                            ny,
+                            scan.surface_y,
+                            scan.rock_y,
+                            scan.hell_y,
+                        ),
+                        dist_label: exact_distance_label(
+                            (self.player_x, self.player_y),
+                            (nx, ny),
+                            scan.max_tiles_x,
+                            scan.max_tiles_y,
+                        ),
+                        stars: 5u8.saturating_sub(rank as u8).max(3),
+                        norm_x: nx,
+                        norm_y: ny,
+                    }
+                })
+                .collect()
+        } else {
+            let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
+            let peaks = find_top_peaks(&blurred, scan.grid_w, 3);
+            let max_val = peaks.first().map_or(1.0, |p| p.2).max(1e-4);
+            peaks
+                .into_iter()
+                .map(|(gx, gy, val)| {
+                    let nx = (gx as f32 + 0.5) / scan.grid_w as f32;
+                    let ny = (gy as f32 + 0.5) / scan.grid_h as f32;
+                    let stars = ((val / max_val) * 4.0).round().clamp(0.0, 4.0) as u8 + 1;
+                    let biome_code = sample_biome_code(scan, nx, ny);
+                    OreZoneHint {
+                        dir_label: relative_dir_label(self.player_x, self.player_y, nx, ny),
+                        biome_label: biome_display_name(biome_code, nx).to_owned(),
+                        depth_label: depth_layer_label(
+                            ny,
+                            scan.surface_y,
+                            scan.rock_y,
+                            scan.hell_y,
+                        ),
+                        dist_label: approx_distance_label(
+                            (self.player_x, self.player_y),
+                            (nx, ny),
+                            scan.max_tiles_x,
+                            scan.max_tiles_y,
+                        ),
+                        stars,
+                        norm_x: nx,
+                        norm_y: ny,
+                    }
+                })
+                .collect()
+        };
+
+        let abundance = if is_point_treasure {
+            format!("剩余 {} 颗", ore.points.len() / 2)
+        } else if is_structure {
             match top_zones.len() {
-                0 | 1 => "单处遗迹",
-                2 => "2 处区域",
-                _ => "多处分布",
+                0 | 1 => "单处遗迹".to_owned(),
+                2 => "2 处区域".to_owned(),
+                _ => "多处分布".to_owned(),
             }
         } else if ore.total_tiles >= 20_000 {
-            "极丰富"
+            "极丰富".to_owned()
         } else if ore.total_tiles >= 6_000 {
-            "丰富"
+            "丰富".to_owned()
         } else if ore.total_tiles >= 1_200 {
-            "中等"
+            "中等".to_owned()
         } else {
-            "稀有"
+            "稀有".to_owned()
         };
 
         OreSummaryItem {
@@ -259,19 +378,41 @@ impl OreMapStore {
             mod_key: ore.mod_key.clone(),
             color: ore.color.clone(),
             abundance,
+            is_point_treasure,
             depth_pcts,
             top_zones,
         }
     }
 
-    /// Renders (or retrieves cached) `512x256` RGBA8 parchment biome+ore/structure map for `ore_id`.
-    pub(crate) fn render_texture(&mut self, ui: &mut Ui, ore_id: &str) -> Option<(i32, u32, u32)> {
+    /// Renders (or updates in-place) the `512x256` RGBA8 map texture for `(ore_id, view)`.
+    /// Reuses a single GPU/software texture slot via `update_texture_rect` so smooth 60 FPS
+    /// zooming and dragging never leaks texture handles.
+    pub(crate) fn render_texture(
+        &mut self,
+        ui: &mut Ui,
+        ore_id: &str,
+        view: MapViewport,
+    ) -> Option<(i32, u32, u32)> {
         let scan = self.scan.as_ref()?;
-        let px_bucket = (self.player_x * 64.0).round() as i32;
-        let py_bucket = (self.player_y * 32.0).round() as i32;
-        let key = (ore_id.to_owned(), self.scan_rev, px_bucket, py_bucket);
+        let vp = MapViewport::clamped(view.zoom, view.center_x, view.center_y);
+        let px_bucket = (self.player_x * 256.0).round() as i32;
+        let py_bucket = (self.player_y * 128.0).round() as i32;
+        let zoom_q = (vp.zoom * 100.0).round() as i32;
+        let cx_q = (vp.center_x * 2048.0).round() as i32;
+        let cy_q = (vp.center_y * 2048.0).round() as i32;
+        let key = (
+            ore_id.to_owned(),
+            self.scan_rev,
+            px_bucket,
+            py_bucket,
+            zoom_q,
+            cx_q,
+            cy_q,
+        );
 
-        if let Some(&handle) = self.tex_cache.get(&key) {
+        if let Some(handle) = self.live_handle
+            && self.last_render_key.as_ref() == Some(&key)
+        {
             return Some((handle, MAP_W, MAP_H));
         }
 
@@ -283,15 +424,20 @@ impl OreMapStore {
             .or_else(|| scan.ores.first())
             .or_else(|| scan.structures.first())?;
 
-        let rgba = rasterize_fuzzy_map(scan, ore, self.player_x, self.player_y);
-        let handle = ui.upload_texture(&rgba, MAP_W, MAP_H, tex_format::RGBA8);
-        if handle < 0 {
-            return None;
-        }
-        if self.tex_cache.len() > 24 {
-            self.tex_cache.clear();
-        }
-        self.tex_cache.insert(key, handle);
+        let rgba = rasterize_fuzzy_map(scan, ore, self.player_x, self.player_y, vp);
+        let handle = if let Some(h) = self.live_handle
+            && ui.update_texture_rect(h, 0, 0, MAP_W, MAP_H, &rgba)
+        {
+            h
+        } else {
+            let h = ui.upload_texture(&rgba, MAP_W, MAP_H, tex_format::RGBA8);
+            if h < 0 {
+                return None;
+            }
+            self.live_handle = Some(h);
+            h
+        };
+        self.last_render_key = Some(key);
         Some((handle, MAP_W, MAP_H))
     }
 }
@@ -360,12 +506,13 @@ fn find_top_peaks(blurred: &[f32], gw: usize, count: usize) -> Vec<(usize, usize
         .collect();
     candidates.sort_by(|a, b| b.2.total_cmp(&a.2));
 
+    let min_sep = (gw as f32 / 6.0).max(12.0);
     let mut chosen: Vec<(usize, usize, f32)> = Vec::with_capacity(count);
     for (x, y, v) in candidates {
         let too_close = chosen.iter().any(|&(cx, cy, _)| {
             let dx = x as f32 - cx as f32;
             let dy = (y as f32 - cy as f32) * 2.1;
-            (dx * dx + dy * dy).sqrt() < 12.0
+            (dx * dx + dy * dy).sqrt() < min_sep
         });
         if !too_close {
             chosen.push((x, y, v));
@@ -375,6 +522,105 @@ fn find_top_peaks(blurred: &[f32], gw: usize, count: usize) -> Vec<(usize, usize
         }
     }
     chosen
+}
+
+/// Finds the `count` nearest distinct point treasures (e.g., Life Crystals) to the player.
+fn find_nearest_points(
+    points: &[u32],
+    max_x: u32,
+    max_y: u32,
+    player_x: f32,
+    player_y: f32,
+    count: usize,
+) -> Vec<(f32, f32)> {
+    let mw = max_x.max(1) as f32;
+    let mh = max_y.max(1) as f32;
+    let ptx = player_x * mw;
+    let pty = player_y * mh;
+
+    let mut ranked: Vec<(f32, f32, f32, f32, f32)> = points
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[px, py]| {
+            let tx = px as f32 + 1.0;
+            let ty = py as f32 + 1.0;
+            let dx = tx - ptx;
+            let dy = ty - pty;
+            let dist2 = dx * dx + dy * dy;
+            (
+                dist2,
+                tx,
+                ty,
+                (tx / mw).clamp(0.0, 1.0),
+                (ty / mh).clamp(0.0, 1.0),
+            )
+        })
+        .collect();
+    ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let mut chosen: Vec<(f32, f32, f32, f32)> = Vec::with_capacity(count);
+    for &(_, tx, ty, nx, ny) in &ranked {
+        let too_close = chosen.iter().any(|&(cx, cy, _, _)| {
+            let dx = tx - cx;
+            let dy = ty - cy;
+            dx * dx + dy * dy < 70.0 * 70.0
+        });
+        if !too_close {
+            chosen.push((tx, ty, nx, ny));
+            if chosen.len() >= count {
+                break;
+            }
+        }
+    }
+    if chosen.len() < count {
+        for &(_, tx, ty, nx, ny) in &ranked {
+            if !chosen
+                .iter()
+                .any(|&(cx, cy, _, _)| (cx - tx).abs() < 1.0 && (cy - ty).abs() < 1.0)
+            {
+                chosen.push((tx, ty, nx, ny));
+                if chosen.len() >= count {
+                    break;
+                }
+            }
+        }
+    }
+    chosen.into_iter().map(|(_, _, nx, ny)| (nx, ny)).collect()
+}
+
+fn compute_point_depth_pcts(
+    points: &[u32],
+    max_y: u32,
+    surface_y: f32,
+    rock_y: f32,
+    hell_y: f32,
+) -> [u32; 4] {
+    let mh = max_y.max(1) as f32;
+    let mut sums = [0u64; 4];
+    for &[_, py] in points.as_chunks::<2>().0 {
+        let ny = (py as f32 + 1.0) / mh;
+        let band = if ny < surface_y {
+            0
+        } else if ny < rock_y {
+            1
+        } else if ny < hell_y {
+            2
+        } else {
+            3
+        };
+        sums[band] += 1;
+    }
+    let total: u64 = sums.iter().sum();
+    if total == 0 {
+        return [0, 0, 0, 0];
+    }
+    [
+        ((sums[0] * 100) / total) as u32,
+        ((sums[1] * 100) / total) as u32,
+        ((sums[2] * 100) / total) as u32,
+        ((sums[3] * 100) / total) as u32,
+    ]
 }
 
 fn compute_depth_pcts(
@@ -419,24 +665,25 @@ fn compute_depth_pcts(
 fn relative_dir_label(px: f32, py: f32, tx: f32, ty: f32) -> String {
     let dx = tx - px;
     let dy = ty - py;
-    if dx.abs() < 0.05 && dy.abs() < 0.06 {
+    if dx.abs() < 0.006 && dy.abs() < 0.012 {
         return "就在附近".to_owned();
     }
-    let horiz = if dx < -0.055 {
+    let horiz = if dx < -0.008 {
         "左"
-    } else if dx > 0.055 {
+    } else if dx > 0.008 {
         "右"
     } else {
         ""
     };
-    let vert = if dy < -0.065 {
+    let vert = if dy < -0.015 {
         "上"
-    } else if dy > 0.065 {
+    } else if dy > 0.015 {
         "下"
     } else {
         ""
     };
     match (horiz, vert) {
+        ("", "") => "就在附近".to_owned(),
         ("", v) => format!("正{v}方"),
         (h, "") => format!("正{h}方"),
         (h, v) => format!("{h}{v}方"),
@@ -444,19 +691,33 @@ fn relative_dir_label(px: f32, py: f32, tx: f32, ty: f32) -> String {
 }
 
 fn approx_distance_label(player: (f32, f32), target: (f32, f32), max_x: u32, max_y: u32) -> String {
+    format_distance_label(player, target, max_x, max_y, 50)
+}
+
+fn exact_distance_label(player: (f32, f32), target: (f32, f32), max_x: u32, max_y: u32) -> String {
+    format_distance_label(player, target, max_x, max_y, 10)
+}
+
+fn format_distance_label(
+    player: (f32, f32),
+    target: (f32, f32),
+    max_x: u32,
+    max_y: u32,
+    step: i32,
+) -> String {
     let dx_tiles = ((target.0 - player.0) * max_x as f32).round() as i32;
     let dy_tiles = ((target.1 - player.1) * max_y as f32).round() as i32;
-    let rx = ((dx_tiles.abs() + 25) / 50) * 50;
-    let ry = ((dy_tiles.abs() + 25) / 50) * 50;
+    let rx = ((dx_tiles.abs() + step / 2) / step) * step;
+    let ry = ((dy_tiles.abs() + step / 2) / step) * step;
 
-    let h_part = if rx < 50 {
+    let h_part = if rx < step {
         String::new()
     } else if dx_tiles < 0 {
         format!("西{rx}格")
     } else {
         format!("东{rx}格")
     };
-    let v_part = if ry < 50 {
+    let v_part = if ry < step {
         String::new()
     } else if dy_tiles < 0 {
         format!("上{ry}格")
@@ -465,7 +726,7 @@ fn approx_distance_label(player: (f32, f32), target: (f32, f32), max_x: u32, max
     };
 
     match (h_part.is_empty(), v_part.is_empty()) {
-        (true, true) => "约50格内".to_owned(),
+        (true, true) => format!("约{step}格内"),
         (false, true) => h_part,
         (true, false) => v_part,
         (false, false) => format!("{h_part} · {v_part}"),
@@ -570,47 +831,81 @@ fn rasterize_fuzzy_map(
     ore: &RawOreEntry,
     player_x: f32,
     player_y: f32,
+    view: MapViewport,
 ) -> Vec<u8> {
     let w = MAP_W as usize;
     let h = MAP_H as usize;
     let mut rgba = vec![0u8; w * h * 4];
+    let vp = MapViewport::clamped(view.zoom, view.center_x, view.center_y);
+    let (nx0, ny0, span) = vp.bounds();
+    let is_point_treasure = ore.points.len() >= 2;
 
-    let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
-    let mut nonzero: Vec<f32> = blurred.iter().copied().filter(|&v| v > 0.5).collect();
-    nonzero.sort_by(f32::total_cmp);
-    // Adaptive hotspot threshold: only highlight the top ~20% richest clusters for abundant ores
-    // (such as Platinum/Copper/Iron/Thorium), while keeping rare ores clearly visible!
-    let (floor_cut, norm_span) = if nonzero.is_empty() {
-        (1.0, 1.0)
+    let (blurred, floor_cut, norm_span) = if is_point_treasure {
+        (Vec::new(), 1.0, 1.0)
     } else {
-        let p99 = nonzero[(nonzero.len() * 99 / 100).min(nonzero.len() - 1)].max(1.0);
-        let p80 = nonzero[(nonzero.len() * 80 / 100).min(nonzero.len() - 1)];
-        let floor = p80.max(p99 * 0.45);
-        (floor, (p99 - floor).max(p99 * 0.25).max(1.0))
+        let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
+        let mut nonzero: Vec<f32> = blurred.iter().copied().filter(|&v| v > 0.5).collect();
+        nonzero.sort_by(f32::total_cmp);
+        let (floor_cut, norm_span) = if nonzero.is_empty() {
+            (1.0, 1.0)
+        } else {
+            let p99 = nonzero[(nonzero.len() * 99 / 100).min(nonzero.len() - 1)].max(1.0);
+            let p80 = nonzero[(nonzero.len() * 80 / 100).min(nonzero.len() - 1)];
+            let floor = p80.max(p99 * 0.45);
+            (floor, (p99 - floor).max(p99 * 0.25).max(1.0))
+        };
+        (blurred, floor_cut, norm_span)
     };
+
     let ore_rgb = parse_hex_rgb(&ore.color);
-    let peaks = find_top_peaks(&blurred, scan.grid_w, 3);
+    let pin_targets: Vec<(f32, f32)> = if is_point_treasure {
+        find_nearest_points(
+            &ore.points,
+            scan.max_tiles_x,
+            scan.max_tiles_y,
+            player_x,
+            player_y,
+            3,
+        )
+    } else {
+        find_top_peaks(&blurred, scan.grid_w, 3)
+            .into_iter()
+            .map(|(gx, gy, _)| {
+                (
+                    (gx as f32 + 0.5) / scan.grid_w as f32,
+                    (gy as f32 + 0.5) / scan.grid_h as f32,
+                )
+            })
+            .collect()
+    };
 
     let has_biome =
         scan.biome_w > 0 && scan.biome_h > 0 && scan.biome_map.len() >= scan.biome_w * scan.biome_h;
 
-    let surf_px = (scan.surface_y * h as f32).round() as usize;
-    let rock_px = (scan.rock_y * h as f32).round() as usize;
-    let hell_px = (scan.hell_y * h as f32).round() as usize;
+    let surf_px = vp.to_px(0.5, scan.surface_y, w, h).1;
+    let rock_px = vp.to_px(0.5, scan.rock_y, w, h).1;
+    let hell_px = vp.to_px(0.5, scan.hell_y, w, h).1;
+    let m1_px = vp.to_px(0.25, 0.5, w, h).0;
+    let m2_px = vp.to_px(0.50, 0.5, w, h).0;
+    let m3_px = vp.to_px(0.75, 0.5, w, h).0;
+    let ny_step = span / h as f32;
 
     for py in 0..h {
-        let ny = (py as f32 + 0.5) / h as f32;
+        let ny = (ny0 + (py as f32 + 0.5) * ny_step).clamp(0.0, 1.0);
+        let py_i = py as i32;
+        let is_strata_line = py_i == surf_px || py_i == rock_px || py_i == hell_px;
 
-        // Bilinear sample Y in coarse blurred ore grid
-        let gy_f = (ny * scan.grid_h as f32 - 0.5).clamp(0.0, (scan.grid_h - 1) as f32);
-        let gy0 = gy_f.floor() as usize;
-        let gy1 = (gy0 + 1).min(scan.grid_h - 1);
-        let wy = gy_f - gy0 as f32;
-
-        let is_strata_line = py == surf_px || py == rock_px || py == hell_px;
+        let (gy0, gy1, wy) = if !is_point_treasure {
+            let gy_f = (ny * scan.grid_h as f32 - 0.5).clamp(0.0, (scan.grid_h - 1) as f32);
+            let y0 = gy_f.floor() as usize;
+            (y0, (y0 + 1).min(scan.grid_h - 1), gy_f - y0 as f32)
+        } else {
+            (0, 0, 0.0)
+        };
 
         for px in 0..w {
-            let nx = (px as f32 + 0.5) / w as f32;
+            let nx = (nx0 + (px as f32 + 0.5) / w as f32 * span).clamp(0.0, 1.0);
+            let px_i = px as i32;
 
             // 1. Crisp Pixel-Art Explored Terrain Map (unexplored fog-of-war stays dark ink black!)
             let mut is_unexplored = true;
@@ -633,7 +928,7 @@ fn rasterize_fuzzy_map(
             // Crisp shoreline / surface outline ONLY within explored areas
             if has_biome && py > 0 {
                 let c_here = sample_biome_code(scan, nx, ny);
-                let c_above = sample_biome_code(scan, nx, (py as f32 - 0.5) / h as f32);
+                let c_above = sample_biome_code(scan, nx, (ny - ny_step).clamp(0.0, 1.0));
                 if c_here != 11 && c_above != 11 && (c_here == 0) != (c_above == 0) {
                     r *= 0.58;
                     g *= 0.56;
@@ -641,12 +936,12 @@ fn rasterize_fuzzy_map(
                 }
             }
 
-            // Delicate dashed depth strata lines & subtle compass meridians (visible faintly over dark fog too)
+            // Delicate dashed depth strata lines & subtle compass meridians
             if is_strata_line && (px / 6).is_multiple_of(2) {
                 r = r * 0.72 + 115.0 * 0.28;
                 g = g * 0.72 + 95.0 * 0.28;
                 b = b * 0.72 + 70.0 * 0.28;
-            } else if (px == w / 4 || px == w / 2 || px == (w * 3) / 4)
+            } else if (px_i == m1_px || px_i == m2_px || px_i == m3_px)
                 && (py / 7).is_multiple_of(2)
             {
                 r = r * 0.86 + 90.0 * 0.14;
@@ -654,52 +949,52 @@ fn rasterize_fuzzy_map(
                 b = b * 0.86 + 56.0 * 0.14;
             }
 
-            // 2. Concentrated Top-20% Hotspot Ore Contours (keeps ~80% of biome map clean!)
-            let gx_f = (nx * scan.grid_w as f32 - 0.5).clamp(0.0, (scan.grid_w - 1) as f32);
-            let gx0 = gx_f.floor() as usize;
-            let gx1 = (gx0 + 1).min(scan.grid_w - 1);
-            let wx = gx_f - gx0 as f32;
+            // 2. Concentrated Top-20% Hotspot Ore Contours (for vein ores & structures only)
+            if !is_point_treasure {
+                let gx_f = (nx * scan.grid_w as f32 - 0.5).clamp(0.0, (scan.grid_w - 1) as f32);
+                let gx0 = gx_f.floor() as usize;
+                let gx1 = (gx0 + 1).min(scan.grid_w - 1);
+                let wx = gx_f - gx0 as f32;
 
-            let v00 = blurred[gy0 * scan.grid_w + gx0];
-            let v10 = blurred[gy0 * scan.grid_w + gx1];
-            let v01 = blurred[gy1 * scan.grid_w + gx0];
-            let v11 = blurred[gy1 * scan.grid_w + gx1];
-            let top = v00 * (1.0 - wx) + v10 * wx;
-            let bot = v01 * (1.0 - wx) + v11 * wx;
-            let raw_val = top * (1.0 - wy) + bot * wy;
+                let v00 = blurred[gy0 * scan.grid_w + gx0];
+                let v10 = blurred[gy0 * scan.grid_w + gx1];
+                let v01 = blurred[gy1 * scan.grid_w + gx0];
+                let v11 = blurred[gy1 * scan.grid_w + gx1];
+                let top = v00 * (1.0 - wx) + v10 * wx;
+                let bot = v01 * (1.0 - wx) + v11 * wx;
+                let raw_val = top * (1.0 - wy) + bot * wy;
 
-            if raw_val > floor_cut {
-                let val = ((raw_val - floor_cut) / norm_span).clamp(0.0, 1.25);
-                let base_alpha = if val > 0.55 {
-                    0.54 + (val - 0.55).min(0.5) * 0.34
-                } else {
-                    0.22 + val * 0.50
-                };
-                // Boost glow slightly over dark unexplored fog-of-war so ores stay vivid without leaking terrain
-                let fill_alpha = if is_unexplored {
-                    (base_alpha + 0.16).min(0.92)
-                } else {
-                    base_alpha
-                };
-                let core = (val - 0.65).clamp(0.0, 0.55) * 0.58;
-                let fog_lift = if is_unexplored { 0.18 } else { 0.0 };
-                let cr = (ore_rgb[0] + (255.0 - ore_rgb[0]) * (core + fog_lift).min(0.85))
-                    .clamp(0.0, 255.0);
-                let cg = (ore_rgb[1] + (255.0 - ore_rgb[1]) * (core + fog_lift).min(0.85))
-                    .clamp(0.0, 255.0);
-                let cb = (ore_rgb[2] + (245.0 - ore_rgb[2]) * (core + fog_lift).min(0.85))
-                    .clamp(0.0, 255.0);
+                if raw_val > floor_cut {
+                    let val = ((raw_val - floor_cut) / norm_span).clamp(0.0, 1.25);
+                    let base_alpha = if val > 0.55 {
+                        0.54 + (val - 0.55).min(0.5) * 0.34
+                    } else {
+                        0.22 + val * 0.50
+                    };
+                    let fill_alpha = if is_unexplored {
+                        (base_alpha + 0.16).min(0.92)
+                    } else {
+                        base_alpha
+                    };
+                    let core = (val - 0.65).clamp(0.0, 0.55) * 0.58;
+                    let fog_lift = if is_unexplored { 0.18 } else { 0.0 };
+                    let cr = (ore_rgb[0] + (255.0 - ore_rgb[0]) * (core + fog_lift).min(0.85))
+                        .clamp(0.0, 255.0);
+                    let cg = (ore_rgb[1] + (255.0 - ore_rgb[1]) * (core + fog_lift).min(0.85))
+                        .clamp(0.0, 255.0);
+                    let cb = (ore_rgb[2] + (245.0 - ore_rgb[2]) * (core + fog_lift).min(0.85))
+                        .clamp(0.0, 255.0);
 
-                r = r * (1.0 - fill_alpha) + cr * fill_alpha;
-                g = g * (1.0 - fill_alpha) + cg * fill_alpha;
-                b = b * (1.0 - fill_alpha) + cb * fill_alpha;
+                    r = r * (1.0 - fill_alpha) + cr * fill_alpha;
+                    g = g * (1.0 - fill_alpha) + cg * fill_alpha;
+                    b = b * (1.0 - fill_alpha) + cb * fill_alpha;
 
-                // Crisp outer & inner topographic contour lines
-                if val < 0.08 || (val - 0.58).abs() < 0.035 {
-                    let edge_a = if is_unexplored { 0.68 } else { 0.55 };
-                    r = r * (1.0 - edge_a) + (ore_rgb[0] * 0.6 + 100.0).min(255.0) * edge_a;
-                    g = g * (1.0 - edge_a) + (ore_rgb[1] * 0.6 + 100.0).min(255.0) * edge_a;
-                    b = b * (1.0 - edge_a) + (ore_rgb[2] * 0.6 + 95.0).min(255.0) * edge_a;
+                    if val < 0.08 || (val - 0.58).abs() < 0.035 {
+                        let edge_a = if is_unexplored { 0.68 } else { 0.55 };
+                        r = r * (1.0 - edge_a) + (ore_rgb[0] * 0.6 + 100.0).min(255.0) * edge_a;
+                        g = g * (1.0 - edge_a) + (ore_rgb[1] * 0.6 + 100.0).min(255.0) * edge_a;
+                        b = b * (1.0 - edge_a) + (ore_rgb[2] * 0.6 + 95.0).min(255.0) * edge_a;
+                    }
                 }
             }
 
@@ -720,30 +1015,65 @@ fn rasterize_fuzzy_map(
         }
     }
 
-    let plx = (player_x * w as f32).round() as i32;
-    let ply = (player_y * h as f32).round() as i32;
+    // 2b. Exact Point-Treasure Beacons (Life Crystal crisp ♥ / Life Fruit ♦ — ZERO blurry cloud!)
+    if is_point_treasure {
+        let mw = scan.max_tiles_x.max(1) as f32;
+        let mh = scan.max_tiles_y.max(1) as f32;
+        let is_heart = ore.id == "life_crystal";
+        let detailed = vp.zoom >= 2.0;
+        let fill = [
+            ore_rgb[0].round().clamp(0.0, 255.0) as u8,
+            ore_rgb[1].round().clamp(0.0, 255.0) as u8,
+            ore_rgb[2].round().clamp(0.0, 255.0) as u8,
+        ];
+        for &[px, py] in ore.points.as_chunks::<2>().0 {
+            let nx = (px as f32 + 1.0) / mw;
+            let ny = (py as f32 + 1.0) / mh;
+            let (cx, cy) = vp.to_px(nx, ny, w, h);
+            if cx < -10 || cy < -10 || cx >= w as i32 + 10 || cy >= h as i32 + 10 {
+                continue;
+            }
+            if is_heart {
+                draw_heart_beacon(&mut rgba, w, h, (cx, cy), detailed);
+            } else {
+                draw_diamond(
+                    &mut rgba,
+                    w,
+                    h,
+                    (cx, cy),
+                    if detailed { 4 } else { 2 },
+                    fill,
+                    [28, 36, 16],
+                );
+                put_px(&mut rgba, w, h, cx, cy, [252, 255, 224]);
+            }
+        }
+    }
 
-    // 3. Dotted compass guide line from player -> #1 richest fuzzy zone
-    if let Some(&(gx, gy, _)) = peaks.first() {
-        let tx = ((gx as f32 + 0.5) / scan.grid_w as f32 * w as f32).round() as i32;
-        let ty = ((gy as f32 + 0.5) / scan.grid_h as f32 * h as f32).round() as i32;
+    let (plx, ply) = vp.to_px(player_x, player_y, w, h);
+
+    // 3. Dotted compass guide line from player -> #1 target
+    if let Some(&(tx_n, ty_n)) = pin_targets.first() {
+        let (tx, ty) = vp.to_px(tx_n, ty_n, w, h);
         draw_dotted_line(&mut rgba, w, h, (plx, ply), (tx, ty));
     }
 
     // 4. World spawn diamond marker (pale gold)
-    let sx = (scan.spawn_x * w as f32).round() as i32;
-    let sy = (scan.spawn_y * h as f32).round() as i32;
+    let (sx, sy) = vp.to_px(scan.spawn_x, scan.spawn_y, w, h);
     draw_diamond(&mut rgba, w, h, (sx, sy), 5, [250, 224, 132], [58, 35, 18]);
 
     // 5. Numbered vintage map pins (`1`, `2`, `3`) matching the 3 recommendation cards below!
-    for (rank, &(gx, gy, _)) in peaks.iter().enumerate() {
-        let cx = ((gx as f32 + 0.5) / scan.grid_w as f32 * w as f32).round() as i32;
-        let cy = ((gy as f32 + 0.5) / scan.grid_h as f32 * h as f32).round() as i32;
-        draw_numbered_pin(&mut rgba, w, h, (cx, cy), (rank + 1) as u8);
+    for (rank, &(tx_n, ty_n)) in pin_targets.iter().enumerate() {
+        let (cx, cy) = vp.to_px(tx_n, ty_n, w, h);
+        if cx >= -12 && cy >= -12 && cx < w as i32 + 12 && cy < h as i32 + 12 {
+            draw_numbered_pin(&mut rgba, w, h, (cx, cy), (rank + 1) as u8);
+        }
     }
 
     // 6. Live player marker on top (bright crimson-ivory crosshair + center star)
-    draw_player_marker(&mut rgba, w, h, plx, ply);
+    if plx >= -10 && ply >= -10 && plx < w as i32 + 10 && ply < h as i32 + 10 {
+        draw_player_marker(&mut rgba, w, h, plx, ply);
+    }
 
     rgba
 }
@@ -855,6 +1185,50 @@ fn draw_numbered_pin(rgba: &mut [u8], w: usize, h: usize, center: (i32, i32), di
     }
 }
 
+/// Draws a crisp glowing pixel-art Life Crystal heart beacon (`5x5` overview / `9x9` zoomed).
+fn draw_heart_beacon(rgba: &mut [u8], w: usize, h: usize, center: (i32, i32), detailed: bool) {
+    let (cx, cy) = center;
+    let outline = [54, 12, 26];
+    let fill = [255, 71, 126];
+    let glow = [255, 182, 208];
+    let spec = [255, 246, 250];
+    let sprite: &[&str] = if detailed {
+        &[
+            "..OO.OO..",
+            ".O*FFOFO.",
+            "O*FFFFFFO",
+            "OFFFFFFFO",
+            ".OFFFFFO.",
+            "..OFFFO..",
+            "...OFO...",
+            "....O....",
+        ]
+    } else {
+        &[".O.O.", "O*FFO", "OFFFO", ".OFO.", "..O.."]
+    };
+    let half_h = (sprite.len() as i32) / 2;
+    let half_w = (sprite[0].len() as i32) / 2;
+    for (ry, row) in sprite.iter().enumerate() {
+        for (rx, ch) in row.bytes().enumerate() {
+            let rgb = match ch {
+                b'O' => outline,
+                b'F' => fill,
+                b'*' => spec,
+                b'G' => glow,
+                _ => continue,
+            };
+            put_px(
+                rgba,
+                w,
+                h,
+                cx - half_w + rx as i32,
+                cy - half_h + ry as i32,
+                rgb,
+            );
+        }
+    }
+}
+
 fn draw_diamond(
     rgba: &mut [u8],
     w: usize,
@@ -959,6 +1333,7 @@ mod tests {
                 color: "#f6c945".to_owned(),
                 total_tiles: 1920,
                 grid,
+                points: Vec::new(),
             }],
             structures: Vec::new(),
         };
@@ -969,7 +1344,8 @@ mod tests {
             player_x: 0.5,
             player_y: 0.24,
             scan_rev: 1,
-            tex_cache: HashMap::new(),
+            live_handle: None,
+            last_render_key: None,
         };
         let summary = store.summary();
         assert!(summary.available);
@@ -978,7 +1354,13 @@ mod tests {
         assert_eq!(summary.ores[0].top_zones[0].biome_label, "丛林地带");
         assert_eq!(summary.ores[0].top_zones[0].depth_label, "洞穴层");
 
-        let rgba = rasterize_fuzzy_map(&scan, &scan.ores[0], 0.5, 0.24);
+        let rgba = rasterize_fuzzy_map(
+            &scan,
+            &scan.ores[0],
+            0.5,
+            0.24,
+            MapViewport::clamped(1.0, 0.5, 0.5),
+        );
         assert_eq!(rgba.len(), (MAP_W * MAP_H * 4) as usize);
     }
 
@@ -1020,6 +1402,7 @@ mod tests {
                 color: "#9fd3e8".to_owned(),
                 total_tiles: 2400,
                 grid,
+                points: Vec::new(),
             }],
             structures: Vec::new(),
         };
@@ -1030,13 +1413,20 @@ mod tests {
             player_x: 0.5,
             player_y: 0.24,
             scan_rev: 1,
-            tex_cache: HashMap::new(),
+            live_handle: None,
+            last_render_key: None,
         };
         let summary = store.summary();
         assert_eq!(summary.ores[0].top_zones[0].biome_label, "未探索暗域");
         assert_eq!(summary.ores[0].top_zones[0].dir_label, "右下方");
 
-        let rgba = rasterize_fuzzy_map(&scan, &scan.ores[0], 0.5, 0.24);
+        let rgba = rasterize_fuzzy_map(
+            &scan,
+            &scan.ores[0],
+            0.5,
+            0.24,
+            MapViewport::clamped(1.0, 0.5, 0.5),
+        );
         // Empty unexplored corner stays dark charcoal fog (no terrain leak)
         let dark_idx = (180 * MAP_W as usize + 40) * 4;
         assert!(rgba[dark_idx] < 35 && rgba[dark_idx + 1] < 35 && rgba[dark_idx + 2] < 35);
@@ -1050,6 +1440,65 @@ mod tests {
             rgba[ore_idx],
             rgba[ore_idx + 1],
             rgba[ore_idx + 2]
+        );
+    }
+
+    #[test]
+    fn point_treasure_ranks_nearest_life_crystal_and_supports_zoom() {
+        let scan = RawOreScan {
+            world_name: "生命水晶精确定位".to_owned(),
+            max_tiles_x: 8400,
+            max_tiles_y: 2400,
+            grid_w: 144,
+            grid_h: 56,
+            biome_w: 128,
+            biome_h: 48,
+            biome_map: "u".repeat(128 * 48),
+            surface_y: 0.25,
+            rock_y: 0.42,
+            hell_y: 0.90,
+            spawn_x: 0.5,
+            spawn_y: 0.24,
+            player_x: 0.5,
+            player_y: 0.25,
+            scanned_at: "22:20:00".to_owned(),
+            ores: vec![RawOreEntry {
+                id: "life_crystal".to_owned(),
+                name: "生命水晶".to_owned(),
+                item_name: "生命水晶".to_owned(),
+                mod_key: "vanilla".to_owned(),
+                color: "#ff477e".to_owned(),
+                total_tiles: 12,
+                grid: vec![0u32; 144 * 56],
+                // Player is at (4200, 600); nearest crystal is at (4320, 720) -> 东120格 · 下120格
+                points: vec![1200, 1800, 4320, 720, 7100, 1500],
+            }],
+            structures: Vec::new(),
+        };
+
+        let store = OreMapStore {
+            web_root: PathBuf::new(),
+            scan: Some(scan.clone()),
+            player_x: 0.5,
+            player_y: 0.25,
+            scan_rev: 1,
+            live_handle: None,
+            last_render_key: None,
+        };
+        let summary = store.summary();
+        let lc = &summary.ores[0];
+        assert!(lc.is_point_treasure);
+        assert_eq!(lc.abundance, "剩余 3 颗");
+        assert_eq!(lc.top_zones[0].dist_label, "东120格 · 下120格");
+
+        // Zoom 4x centered right on the nearest crystal -> bright crimson-pink/pin pixels at center
+        let vp = MapViewport::clamped(4.0, lc.top_zones[0].norm_x, lc.top_zones[0].norm_y);
+        assert!((vp.zoom - 4.0).abs() < 1e-4);
+        let rgba = rasterize_fuzzy_map(&scan, &scan.ores[0], 0.5, 0.25, vp);
+        let mid_idx = ((MAP_H as usize / 2) * MAP_W as usize + (MAP_W as usize / 2)) * 4;
+        assert!(
+            rgba[mid_idx] > 120,
+            "expected bright #1 pin / heart at zoomed center"
         );
     }
 }

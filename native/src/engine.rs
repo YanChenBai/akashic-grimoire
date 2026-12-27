@@ -31,7 +31,7 @@ use rquickjs::Function;
 use crate::{
     catalog::Catalog,
     font::RuntimeFontProvider,
-    ore_map::OreMapStore,
+    ore_map::{MapViewport, OreMapStore},
     pocket_profile,
     sprites::{BookBackdrop4k, SpriteCache, SpriteLookup, alpha_over_premul},
 };
@@ -65,6 +65,8 @@ pub(crate) struct PendingInput {
     pub pointer_pressed: bool,
     pub has_pointer: bool,
     pub scroll_y: f32,
+    pub map_capture_rect: Option<[f32; 4]>,
+    pub map_scroll_y: f32,
     pub text_events: Vec<TextEvent>,
 }
 
@@ -75,6 +77,7 @@ struct HostBridge {
     fonts: RuntimeFontProvider,
     sprites: SpriteCache,
     ore_map: OreMapStore,
+    input: Rc<RefCell<PendingInput>>,
     events: VecDeque<String>,
     ops: Option<OpContext>,
 }
@@ -185,7 +188,20 @@ impl InputSource for GameInputSource {
             });
         }
         if p.scroll_y.abs() > f32::EPSILON {
-            frame.scroll[1] += p.scroll_y;
+            let over_map = p.has_pointer
+                && p.map_capture_rect.is_some_and(|[rx, ry, rw, rh]| {
+                    rw > 0.0
+                        && rh > 0.0
+                        && p.pointer_x >= rx
+                        && p.pointer_x <= rx + rw
+                        && p.pointer_y >= ry
+                        && p.pointer_y <= ry + rh
+                });
+            if over_map {
+                p.map_scroll_y += p.scroll_y;
+            } else {
+                frame.scroll[1] += p.scroll_y;
+            }
             p.scroll_y = 0.0;
         }
         if !p.text_events.is_empty() {
@@ -502,20 +518,82 @@ impl Guest for AkashicGuest {
                 api.set("oreScanSummary", f)?;
             }
 
-            // renderOreMapInfo(oreId) -> [handle, width, height] for the hazy 512x256 heatmap texture
+            // renderOreMapInfo(oreId, zoom?, centerX?, centerY?) -> [handle, width, height]
             {
                 let b = Rc::clone(&bridge);
                 let ops_c = ops_for_sprite.clone();
-                let f = Function::new(ctx.clone(), move |ore_id: String| -> Vec<i32> {
-                    let Ok(mut core) = ops_c.core_mut() else {
-                        return vec![-1, 0, 0];
-                    };
-                    match b.borrow_mut().ore_map.render_texture(&mut core.ui, &ore_id) {
-                        Some((h, w, hh)) => vec![h, w as i32, hh as i32],
-                        None => vec![-1, 0, 0],
-                    }
-                })?;
+                let f = Function::new(
+                    ctx.clone(),
+                    move |ore_id: String,
+                          zoom: rquickjs::function::Opt<f32>,
+                          center_x: rquickjs::function::Opt<f32>,
+                          center_y: rquickjs::function::Opt<f32>|
+                          -> Vec<i32> {
+                        let Ok(mut core) = ops_c.core_mut() else {
+                            return vec![-1, 0, 0];
+                        };
+                        let view = MapViewport::clamped(
+                            zoom.0.unwrap_or(1.0),
+                            center_x.0.unwrap_or(0.5),
+                            center_y.0.unwrap_or(0.5),
+                        );
+                        match b
+                            .borrow_mut()
+                            .ore_map
+                            .render_texture(&mut core.ui, &ore_id, view)
+                        {
+                            Some((h, w, hh)) => vec![h, w as i32, hh as i32],
+                            None => vec![-1, 0, 0],
+                        }
+                    },
+                )?;
                 api.set("renderOreMapInfo", f)?;
+            }
+
+            // pollMapGesture(hostNodeId) -> [localX, localY, width, height, pressed, wheelDelta]
+            // Pass hostNodeId <= 0 when leaving the divination tab to release map wheel capture.
+            {
+                let b = Rc::clone(&bridge);
+                let ops_c = ops_for_sprite.clone();
+                let f = Function::new(ctx.clone(), move |host_node_id: i32| -> Vec<f32> {
+                    let inp_rc = Rc::clone(&b.borrow().input);
+                    if host_node_id <= 0 {
+                        let mut inp = inp_rc.borrow_mut();
+                        inp.map_capture_rect = None;
+                        inp.map_scroll_y = 0.0;
+                        return vec![-1.0, -1.0, 0.0, 0.0, 0.0, 0.0];
+                    }
+                    let rect = ops_c
+                        .core_mut()
+                        .ok()
+                        .and_then(|core| core.ui.layout_of(host_node_id));
+                    let mut inp = inp_rc.borrow_mut();
+                    let Some((rx, ry, rw, rh)) = rect else {
+                        inp.map_capture_rect = None;
+                        inp.map_scroll_y = 0.0;
+                        return vec![-1.0, -1.0, 0.0, 0.0, 0.0, 0.0];
+                    };
+                    if rw <= 0.0 || rh <= 0.0 {
+                        inp.map_capture_rect = None;
+                        inp.map_scroll_y = 0.0;
+                        return vec![-1.0, -1.0, 0.0, 0.0, 0.0, 0.0];
+                    }
+                    inp.map_capture_rect = Some([rx, ry, rw, rh]);
+                    let wheel = inp.map_scroll_y;
+                    inp.map_scroll_y = 0.0;
+                    if !inp.has_pointer {
+                        return vec![-1.0, -1.0, rw, rh, 0.0, wheel];
+                    }
+                    vec![
+                        inp.pointer_x - rx,
+                        inp.pointer_y - ry,
+                        rw,
+                        rh,
+                        if inp.pointer_pressed { 1.0 } else { 0.0 },
+                        wheel,
+                    ]
+                })?;
+                api.set("pollMapGesture", f)?;
             }
 
             ctx.globals().set("__akashic", api)?;
@@ -609,6 +687,7 @@ impl PocketEngine {
             fonts,
             sprites: SpriteCache::new(web_root.clone()),
             ore_map: OreMapStore::new(web_root),
+            input: Rc::clone(&input),
             events: VecDeque::new(),
             ops: None,
         }));

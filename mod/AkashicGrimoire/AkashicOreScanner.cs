@@ -28,8 +28,8 @@ namespace AkashicGrimoire;
 /// </summary>
 public static class AkashicOreScanner
 {
-    public const int GridW = 72;
-    public const int GridH = 28;
+    public const int GridW = 144;
+    public const int GridH = 56;
     public const int BiomeW = 256;
     public const int BiomeH = 112;
 
@@ -45,6 +45,9 @@ public static class AkashicOreScanner
         public required string ColorHex;
         public required int Tier;
         public required int[] Grid;
+        public bool IsPointTreasure;
+        public List<int>? Points;
+        public HashSet<long>? PointKeys;
         public int TotalTiles;
     }
 
@@ -58,6 +61,7 @@ public static class AkashicOreScanner
         public int Tier { get; set; }
         public int TotalTiles { get; set; }
         public int[] Grid { get; set; } = Array.Empty<int>();
+        public List<int>? Points { get; set; }
     }
 
     private sealed class ServerOrePayload
@@ -145,8 +149,15 @@ public static class AkashicOreScanner
                         if (spec == null)
                             continue;
 
-                        spec.Grid[gy * GridW + gx] += 4;
-                        spec.TotalTiles += 4;
+                        if (spec.IsPointTreasure)
+                        {
+                            RecordPointTreasure(spec, tile, x, y, maxX, maxY);
+                        }
+                        else
+                        {
+                            spec.Grid[gy * GridW + gx] += 4;
+                            spec.TotalTiles += 4;
+                        }
                     }
                 }
 
@@ -164,7 +175,8 @@ public static class AkashicOreScanner
                         Color = s.ColorHex,
                         Tier = s.Tier,
                         TotalTiles = s.TotalTiles,
-                        Grid = s.Grid
+                        Grid = s.Grid,
+                        Points = s.Points
                     })
                     .ToList();
 
@@ -346,8 +358,15 @@ public static class AkashicOreScanner
                         if (spec == null)
                             continue;
 
-                        spec.Grid[gy * GridW + gx] += 4;
-                        spec.TotalTiles += 4;
+                        if (spec.IsPointTreasure)
+                        {
+                            RecordPointTreasure(spec, tile, x, y, maxX, maxY);
+                        }
+                        else
+                        {
+                            spec.Grid[gy * GridW + gx] += 4;
+                            spec.TotalTiles += 4;
+                        }
                     }
                 }
 
@@ -400,7 +419,8 @@ public static class AkashicOreScanner
                         color = s.Color,
                         tier = s.Tier,
                         totalTiles = s.TotalTiles,
-                        grid = s.Grid
+                        grid = s.Grid,
+                        points = s.Points
                     }).ToList();
                     structuresOut = serverOres.Structures.Select(s => new
                     {
@@ -430,7 +450,8 @@ public static class AkashicOreScanner
                             color = s.ColorHex,
                             tier = s.Tier,
                             totalTiles = s.TotalTiles,
-                            grid = s.Grid
+                            grid = s.Grid,
+                            points = s.Points
                         })
                         .ToList();
                     structuresOut = allStructSpecs
@@ -535,6 +556,24 @@ public static class AkashicOreScanner
         return fallback;
     }
 
+    private static void RecordPointTreasure(OreSpec spec, Tile tile, int x, int y, int maxX, int maxY)
+    {
+        // Both TileID.Heart (Life Crystal) and TileID.LifeFruit are 2x2 multi-tiles (18px frame step).
+        // Normalize any hit sub-tile back to its exact top-left tile so every crystal is recorded once!
+        int cx = Math.Clamp(x - ((tile.TileFrameX % 36) / 18), 0, maxX - 1);
+        int cy = Math.Clamp(y - ((tile.TileFrameY % 36) / 18), 0, maxY - 1);
+        long key = ((long)cx << 20) | (uint)cy;
+        if (spec.PointKeys != null && spec.PointKeys.Add(key))
+        {
+            spec.Points!.Add(cx);
+            spec.Points.Add(cy);
+            int gx = Math.Clamp(cx * GridW / maxX, 0, GridW - 1);
+            int gy = Math.Clamp(cy * GridH / maxY, 0, GridH - 1);
+            spec.Grid[gy * GridW + gx] += 4;
+            spec.TotalTiles += 4;
+        }
+    }
+
     private static OreSpec?[] BuildOreLookupTable()
     {
         int count = Math.Max(TileLoader.TileCount, (int)TileID.Count);
@@ -562,7 +601,7 @@ public static class AkashicOreScanner
             }
         }
 
-        void Register(int tileId, string id, string name, string itemName, string modKey, string colorHex, int tier)
+        void Register(int tileId, string id, string name, string itemName, string modKey, string colorHex, int tier, bool isPointTreasure = false)
         {
             if (tileId < 0 || tileId >= table.Length || table[tileId] != null)
                 return;
@@ -574,7 +613,10 @@ public static class AkashicOreScanner
                 ModKey = modKey,
                 ColorHex = colorHex,
                 Tier = tier,
-                Grid = new int[GridW * GridH]
+                Grid = new int[GridW * GridH],
+                IsPointTreasure = isPointTreasure,
+                Points = isPointTreasure ? new List<int>(256) : null,
+                PointKeys = isPointTreasure ? new HashSet<long>() : null
             };
         }
 
@@ -589,8 +631,8 @@ public static class AkashicOreScanner
             }
         }
 
-        // --- Vanilla Life, Diamond (MagicStorage!), & Pre-Hardmode Ores ---
-        Register(TileID.Heart, "life_crystal", "生命水晶", "生命水晶", "vanilla", "#ff477e", 5);
+        // --- Vanilla Life (exact point markers!), Diamond (MagicStorage!), & Pre-Hardmode Ores ---
+        Register(TileID.Heart, "life_crystal", "生命水晶", "生命水晶", "vanilla", "#ff477e", 5, isPointTreasure: true);
         Register(TileID.Diamond, "diamond", "钻石", "钻石", "vanilla", "#e0f2fe", 8);
         Register(TileID.Copper, "copper", "铜矿", "铜矿", "vanilla", "#d97b43", 10);
         Register(TileID.Tin, "tin", "锡矿", "锡矿", "vanilla", "#a9b388", 11);
@@ -613,7 +655,7 @@ public static class AkashicOreScanner
         Register(TileID.Adamantite, "adamantite", "精金矿", "精金矿", "vanilla", "#dc2626", 34);
         Register(TileID.Titanium, "titanium", "钛金矿", "钛金矿", "vanilla", "#e2e8f0", 35);
         Register(TileID.Chlorophyte, "chlorophyte", "叶绿矿", "叶绿矿", "vanilla", "#65d639", 38);
-        Register(TileID.LifeFruit, "life_fruit", "生命果", "生命果", "vanilla", "#a3e635", 39);
+        Register(TileID.LifeFruit, "life_fruit", "生命果", "生命果", "vanilla", "#a3e635", 39, isPointTreasure: true);
 
         // --- Calamity Mod Ores (curated Chinese names + exact item links + progression tiers) ---
         RegisterMod(new[] { "CalamityMod/SeaPrism" }, "sea_prism", "海棱晶", "海棱晶", "calamity", "#22d3ee", 21);
