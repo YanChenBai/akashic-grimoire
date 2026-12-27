@@ -1,0 +1,42 @@
+import { expect, test } from "bun:test";
+import { planCraft, type CraftingRules } from "../crafting.ts";
+import type { TreeNode } from "../bridge.ts";
+
+function item(itemType: number, count: number, children: TreeNode[] = []): TreeNode {
+  return { itemType, id: String(itemType), name: String(itemType), count, children };
+}
+
+const rules: CraftingRules = { yields: {}, groups: {}, members: {} };
+const target = (tree: TreeNode[]) => ({ id: "root", itemType: 100, tree });
+
+test("shared ingredients are consumed once and surplus is visible", () => {
+  const first = item(1, 3);
+  const second = item(1, 5);
+  const recipe = target([first, second]);
+  const counts = { 1: 6 };
+  const plan = planCraft(recipe, counts, rules, () => []);
+  expect(plan.branches.get(second)?.available).toBe(3);
+  expect(plan.materials[0]).toMatchObject({ count: 8, available: 6 });
+  expect(counts[1]).toBe(6);
+  expect(planCraft(recipe, { 1: 42 }, rules, () => []).materials[0]?.available).toBe(42);
+});
+
+test("owned intermediates skip their entire branch and batches share leftovers", () => {
+  const recipe = target([item(2, 3, [item(1, 4)]), item(2, 1, [item(1, 4)])]);
+  const batches = { ...rules, yields: { 2: 3 } };
+  expect(planCraft(recipe, { 2: 4 }, batches, () => []).materials).toEqual([]);
+  expect(planCraft(recipe, { 2: 1 }, batches, () => []).materials[0]?.count).toBe(4);
+});
+
+test("substitutes are restricted to the recipe accepting their group", () => {
+  const recipe = target([item(1, 3), item(2, 1, [item(1, 2)])]);
+  const groups = { ...rules, groups: { 100: [8] }, members: { 8: [1, 3] } };
+  const plan = planCraft(recipe, { 3: 12 }, groups, () => []);
+  expect(plan.materials[0]).toMatchObject({ count: 5, available: 3 });
+});
+
+test("deep lookup stops when a recipe loops back to an ancestor", () => {
+  const chain = [1, 2, 3, 4].reduceRight((child, type) => item(type, 1, [child]), item(5, 1));
+  const plan = planCraft(target([chain]), {}, rules, () => [item(1, 7)]);
+  expect(plan.materials[0]).toMatchObject({ itemType: 1, count: 7 });
+});

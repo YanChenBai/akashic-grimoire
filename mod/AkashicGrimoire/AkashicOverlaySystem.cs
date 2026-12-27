@@ -22,6 +22,7 @@ namespace AkashicGrimoire;
 /// </summary>
 public class AkashicOverlaySystem : ModSystem
 {
+    private readonly CraftingStock _stock = new();
     private Texture2D? _texture;
     private byte[]? _rgbaBuffer;
     private int _texW;
@@ -31,6 +32,12 @@ public class AkashicOverlaySystem : ModSystem
     private bool _liveSpritesEnabled;
     private Color[] _spriteColorScratch = Array.Empty<Color>();
     private byte[] _spriteByteScratch = Array.Empty<byte>();
+
+    public override void PostSetupRecipes()
+    {
+        if (!Main.dedServ)
+            _stock.PrepareRules();
+    }
 
     public override void Unload()
     {
@@ -71,6 +78,7 @@ public class AkashicOverlaySystem : ModSystem
                 }
                 else
                 {
+                    _stock.Reset();
                     _prevScrollWheel = Mouse.GetState().ScrollWheelValue;
                     _prevKeyState = Keyboard.GetState();
                 }
@@ -90,6 +98,7 @@ public class AkashicOverlaySystem : ModSystem
             _liveSpritesEnabled = true;
         }
 
+        _stock.Update(Main.LocalPlayer);
         DrainLiveSpriteRequests();
 
         int w = (int)AkashicNative.wiki_pocket_width();

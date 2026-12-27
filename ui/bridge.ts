@@ -1,3 +1,4 @@
+import type { CraftingRules } from "./crafting.ts";
 // Typed bridge to Rust native host (`globalThis.__akashic`) + curated Boss Flowchart & 4 Mod Guides.
 
 export interface SearchHit {
@@ -243,12 +244,15 @@ export function rasterAtlasBytes(
   return raw instanceof Uint8Array ? raw : new Uint8Array(raw);
 }
 
-export interface GameEvent {
-  type?: string;
-  x?: number;
-  y?: number;
-  target?: { name?: string; itemType?: number };
-}
+export type GameEvent =
+  | ({ type: "crafting_rules" } & CraftingRules)
+  | { type: "crafting_stock"; counts: Record<number, number> }
+  | {
+    type: "lookup" | "ore_scan_ready" | "player_pos" | "state";
+    x?: number;
+    y?: number;
+    target?: { name?: string; itemType?: number };
+  };
 
 export function pollGameEvent(): GameEvent | null {
   const raw = api()?.pollEvent();

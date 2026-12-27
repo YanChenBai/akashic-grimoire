@@ -30,12 +30,12 @@ import {
   updatePlayerPos,
   type BossEntry,
   type ItemDetail,
-  type MaterialTotal,
   type OreScanSummary,
   type OreSummaryItem,
   type SearchHit,
   type TreeNode,
 } from "./bridge.ts";
+import { planCraft, type CraftingRules, type Requirement } from "./crafting.ts";
 import { BezierConnector } from "./bezier.tsx";
 import { AssetBackdrop, BossSlot, OreHeatmapCanvas, OrePin, pumpSpriteLoads, SpriteSlot } from "./sprite.tsx";
 
@@ -132,7 +132,7 @@ interface FlatBranch {
   ancestorLines: boolean[];
   isLast: boolean;
   name: string;
-  count: number;
+  source: TreeNode;
   station?: string | null;
   hasChildren: boolean;
   isCollapsed: boolean;
@@ -176,7 +176,7 @@ function flattenTree(
       ancestorLines,
       isLast,
       name: n.name,
-      count: n.count,
+      source: n,
       station: n.station,
       hasChildren,
       isCollapsed,
@@ -218,6 +218,21 @@ function chunkTriples<T>(items: readonly T[]): [T, T | null, T | null][] {
   return rows;
 }
 
+function Quantity(props: { material: Requirement }) {
+  const color = () => {
+    const { count, available } = props.material;
+    if (available === undefined) return "#7c4a0c";
+    return available < count ? "#a22c21" : "#216a3f";
+  };
+  return (
+    <Text role="caption" lines={1} color={color()}>
+      {props.material.available === undefined
+        ? `×${props.material.count}`
+        : `${props.material.available}/${props.material.count}`}
+    </Text>
+  );
+}
+
 export default function App() {
   const ui = useUI();
   const [tab, setTab] = createSignal<TabId>("items");
@@ -240,6 +255,8 @@ export default function App() {
   const [history, setHistory] = createSignal<string[]>([initialId]);
   const [histIdx, setHistIdx] = createSignal(0);
 
+  const [rules, setRules] = createSignal<CraftingRules>({ yields: {}, groups: {}, members: {} });
+  const [stock, setStock] = createSignal<Record<number, number>>();
   const [showMaterials, setShowMaterials] = createSignal(true);
   const [expandedNodes, setExpandedNodes] = createSignal<Record<string, boolean>>({});
   const [defeated, setDefeated] = createSignal<Record<string, boolean>>({});
@@ -374,7 +391,11 @@ export default function App() {
     }
 
     const ev = pollGameEvent();
-    if (ev?.type === "lookup" && ev.target?.name) {
+    if (ev?.type === "crafting_rules") {
+      setRules(ev);
+    } else if (ev?.type === "crafting_stock") {
+      setStock(ev.counts);
+    } else if (ev?.type === "lookup" && ev.target?.name) {
       const name = ev.target.name;
       setEventLog((prev) => [{ time: "K 直查", label: `查询指针物品：${name}`, itemName: name }, ...prev].slice(0, 30));
       const found = findItemIdByName(name);
@@ -426,12 +447,25 @@ export default function App() {
       setTab("ores");
     });
   };
-  const materialTriples = createMemo<[MaterialTotal, MaterialTotal | null, MaterialTotal | null][]>(
-    () => {
-      const d = detail();
-      return d ? chunkTriples(d.totalMaterials) : [];
-    },
-  );
+  // 同一页库存更新时复用深层配方，只在切换物品时释放。
+  const deepRecipes = createMemo(() => {
+    void selectedId();
+    return new Map<string, TreeNode[]>();
+  });
+
+  function computePlan(item: ItemDetail | null) {
+    const counts = stock();
+    if (!item || !counts) return null;
+    const cache = deepRecipes();
+    return planCraft(item, counts, rules(), (id) => {
+      if (!cache.has(id)) cache.set(id, getItemDetail(id)?.tree ?? []);
+      return cache.get(id)!;
+    });
+  }
+
+  const plan = createMemo(() => computePlan(detail()));
+  const materials = createMemo<Requirement[]>(() => plan()?.materials ?? detail()?.totalMaterials ?? []);
+  const materialTriples = createMemo(() => chunkTriples(materials()));
   const usedInTriples = createMemo<[SearchHit, SearchHit | null, SearchHit | null][]>(() => {
     const d = detail();
     return d ? chunkTriples(d.usedIn) : [];
@@ -929,7 +963,7 @@ export default function App() {
                         </Show>
 
                         {/* 3-Column Total Base Materials Card */}
-                        <Show when={d().totalMaterials.length > 0}>
+                        <Show when={materials().length > 0}>
                           <VStack
                             part="card"
                             padding={[8, 10, 8, 10]}
@@ -939,18 +973,11 @@ export default function App() {
                             <HStack spacing={6} align="center" justify="between">
                               <HStack spacing={6} align="center">
                                 <Text role="strong" color="#1f5c3e">
-                                  ◆ 原材料总计（含子分支）
+                                  {`◆ 所需原材料（${materials().length} 种）`}
                                 </Text>
-                                <HStack
-                                  padding={[1, 6, 1, 6]}
-                                  background="#e6f4ea"
-                                  borderColor="#2f6e49"
-                                  borderWidth={1}
-                                >
-                                  <Text role="caption" color="#1f5938" lines={1}>
-                                    {`共 ${d().totalMaterials.length} 种`}
-                                  </Text>
-                                </HStack>
+                                <Show when={stock()}>
+                                  <Text role="caption" color="#765332">已有 / 所需</Text>
+                                </Show>
                               </HStack>
                               <HStack
                                 part="button"
@@ -968,81 +995,37 @@ export default function App() {
                             <Show when={showMaterials()}>
                               <VStack spacing={4}>
                                 <For each={materialTriples()}>
-                                  {([c1, c2, c3]) => (
+                                  {(row) => (
                                     <HStack spacing={4}>
-                                      <HStack
-                                        part="button"
-                                        grow={1}
-                                        padding={[3, 5, 3, 4]}
-                                        spacing={4}
-                                        align="center"
-                                        justify="between"
-                                        background="#f7ebd2"
-                                        pressedBackground="#e6cf9f"
-                                        onPress={() => c1.id && navigateItem(c1.id)}
-                                      >
-                                        <HStack spacing={4} align="center" grow={1}>
-                                          <SpriteSlot itemType={c1.itemType} size={20} />
-                                          <Text role="caption" color="#362010" lines={1}>
-                                            {c1.name}
-                                          </Text>
-                                        </HStack>
-                                        <Text role="caption" color="#7c4a0c" lines={1}>
-                                          {`×${c1.count}`}
-                                        </Text>
-                                      </HStack>
-
-                                      <Show when={c2} fallback={<VStack grow={1} />}>
-                                        {(m) => (
-                                          <HStack
-                                            part="button"
-                                            grow={1}
-                                            padding={[3, 5, 3, 4]}
-                                            spacing={4}
-                                            align="center"
-                                            justify="between"
-                                            background="#f7ebd2"
-                                            pressedBackground="#e6cf9f"
-                                            onPress={() => m().id && navigateItem(m().id!)}
-                                          >
-                                            <HStack spacing={4} align="center" grow={1}>
-                                              <SpriteSlot itemType={m().itemType} size={20} />
-                                              <Text role="caption" color="#362010" lines={1}>
-                                                {m().name}
-                                              </Text>
-                                            </HStack>
-                                            <Text role="caption" color="#7c4a0c" lines={1}>
-                                              {`×${m().count}`}
-                                            </Text>
-                                          </HStack>
+                                      <For each={row}>
+                                        {(material) => (
+                                          <Show when={material} keyed fallback={<VStack grow={1} />}>
+                                            {(m) => (
+                                              <HStack
+                                                part="button"
+                                                grow={1}
+                                                padding={[3, 5, 3, 4]}
+                                                spacing={5}
+                                                align="center"
+                                                background="#f7ebd2"
+                                                pressedBackground="#e6cf9f"
+                                                onPress={() => m.id && navigateItem(m.id)}
+                                              >
+                                                <SpriteSlot itemType={m.itemType} size={32} />
+                                                <VStack grow={1} spacing={1}>
+                                                  <Text role="caption" color="#362010" lines={1}>{m.name}</Text>
+                                                  <Show when={stock()}>
+                                                    <Quantity material={m} />
+                                                  </Show>
+                                                </VStack>
+                                                <Show when={!stock()}>
+                                                  <Quantity material={m} />
+                                                </Show>
+                                              </HStack>
+                                            )}
+                                          </Show>
                                         )}
-                                      </Show>
-
-                                      <Show when={c3} fallback={<VStack grow={1} />}>
-                                        {(m) => (
-                                          <HStack
-                                            part="button"
-                                            grow={1}
-                                            padding={[3, 5, 3, 4]}
-                                            spacing={4}
-                                            align="center"
-                                            justify="between"
-                                            background="#f7ebd2"
-                                            pressedBackground="#e6cf9f"
-                                            onPress={() => m().id && navigateItem(m().id!)}
-                                          >
-                                            <HStack spacing={4} align="center" grow={1}>
-                                              <SpriteSlot itemType={m().itemType} size={20} />
-                                              <Text role="caption" color="#362010" lines={1}>
-                                                {m().name}
-                                              </Text>
-                                            </HStack>
-                                            <Text role="caption" color="#7c4a0c" lines={1}>
-                                              {`×${m().count}`}
-                                            </Text>
-                                          </HStack>
-                                        )}
-                                      </Show>
+                                      </For>
                                     </HStack>
                                   )}
                                 </For>
@@ -1232,6 +1215,9 @@ export default function App() {
                                         <Text role="strong" color="#362010" lines={1}>
                                           {node.name}
                                         </Text>
+                                        <Show when={node.source.count > 1 || plan()?.branches.has(node.source)}>
+                                          <Quantity material={plan()?.branches.get(node.source) ?? node.source} />
+                                        </Show>
                                         <Show when={node.station}>
                                           <HStack
                                             padding={[1, 6, 1, 6]}
@@ -1241,18 +1227,6 @@ export default function App() {
                                           >
                                             <Text role="caption" color="#7c531c" lines={1}>
                                               {node.station!}
-                                            </Text>
-                                          </HStack>
-                                        </Show>
-                                        <Show when={node.count > 1}>
-                                          <HStack
-                                            padding={[1, 6, 1, 6]}
-                                            background="#f5e7cb"
-                                            borderColor="#b89764"
-                                            borderWidth={1}
-                                          >
-                                            <Text role="caption" color="#7c4a0c" lines={1}>
-                                              {`×${node.count}`}
                                             </Text>
                                           </HStack>
                                         </Show>
@@ -1648,7 +1622,8 @@ export default function App() {
                           <For each={b.summonItems ?? []}>
                             {(sName) => {
                               const sId = () => findItemIdByName(sName);
-                              const sDetail = () => (sId() ? getItemDetail(sId()) : null);
+                              const sDetail = createMemo(() => sId() ? getItemDetail(sId()) : null);
+                              const summonPlan = createMemo(() => computePlan(sDetail()));
                               const sType = () => sDetail()?.itemType ?? findItemTypeByName(sName);
                               return (
                                 <VStack
@@ -1732,9 +1707,7 @@ export default function App() {
                                                     {i1.name}
                                                   </Text>
                                                 </HStack>
-                                                <Text role="caption" color="#8c4e0e" lines={1}>
-                                                  {`×${i1.count}`}
-                                                </Text>
+                                                <Quantity material={summonPlan()?.branches.get(i1) ?? i1} />
                                               </HStack>
 
                                               <Show when={i2} fallback={<VStack grow={1} />}>
@@ -1764,9 +1737,7 @@ export default function App() {
                                                         {ing2().name}
                                                       </Text>
                                                     </HStack>
-                                                    <Text role="caption" color="#8c4e0e" lines={1}>
-                                                      {`×${ing2().count}`}
-                                                    </Text>
+                                                    <Quantity material={summonPlan()?.branches.get(ing2()) ?? ing2()} />
                                                   </HStack>
                                                 )}
                                               </Show>
