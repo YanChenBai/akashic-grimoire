@@ -384,6 +384,50 @@ function StarMeter(props: { value: number; activeColor?: string }) {
   );
 }
 
+function SubTabSwitch(props: {
+  options: readonly { id: string; label: string }[];
+  activeId: string;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <HStack
+      padding={[3, 3, 3, 3]}
+      spacing={3}
+      align="stretch"
+      background="#dfcaa1"
+      borderColor="#9c7446"
+      borderWidth={1}
+    >
+      <For each={props.options}>
+        {(opt) => {
+          const active = () => props.activeId === opt.id;
+          return (
+            <VStack
+              spacing={0}
+              background={active() ? "#fffdf7" : "#dfcaa1"}
+              pressedBackground="#ebd6ae"
+              borderColor={active() ? "#8f673c" : "#dfcaa1"}
+              borderWidth={active() ? 1 : 0}
+              onPress={() => props.onSelect(opt.id)}
+            >
+              <HStack padding={[4, 12, 3, 12]} align="center" justify="center">
+                <Text
+                  role={active() ? "strong" : "caption"}
+                  color={active() ? "#8b2323" : "#6e4c2e"}
+                  lines={1}
+                >
+                  {active() ? `◆ ${opt.label}` : opt.label}
+                </Text>
+              </HStack>
+              <VStack height={2} background={active() ? "#9e2a2b" : "#dfcaa1"} />
+            </VStack>
+          );
+        }}
+      </For>
+    </HStack>
+  );
+}
+
 function ClassItemChipGrid(props: { items: readonly string[]; onSelect: (name: string) => void }) {
   const rows = () => chunkTriples(props.items);
   return (
@@ -3079,50 +3123,22 @@ export default function App() {
                 background="#fffaf0"
               >
                 <HStack spacing={8} align="center">
-                  <Text role="strong" color="#7c3f0c" lines={1}>
-                    ◆ 阿卡西地脉占卜
-                  </Text>
-                  {/* Mode Switcher: Ores vs World Landmarks/Ruins */}
-                  <HStack spacing={3}>
-                    <HStack
-                      part="button"
-                      variant={oreMode() === "ores" ? "filled" : undefined}
-                      padding={[2, 8, 2, 8]}
-                      background={oreMode() === "ores" ? "#a36617" : "#f5e6c8"}
-                      pressedBackground="#e6cf9f"
-                      onPress={() => {
-                        sfxClick();
-                        batch(() => {
-                          setOreMode("ores");
-                          setOreModFilter("all");
-                          setSelectedOreId("");
-                        });
-                      }}
-                    >
-                      <Text role="caption" color={oreMode() === "ores" ? "#fffaf0" : "#3a2312"} lines={1}>
-                        {`矿脉 (${oreSummary().ores.length})`}
-                      </Text>
-                    </HStack>
-                    <HStack
-                      part="button"
-                      variant={oreMode() === "structures" ? "filled" : undefined}
-                      padding={[2, 8, 2, 8]}
-                      background={oreMode() === "structures" ? "#643ca3" : "#f5e6c8"}
-                      pressedBackground="#e6cf9f"
-                      onPress={() => {
-                        sfxClick();
-                        batch(() => {
-                          setOreMode("structures");
-                          setOreModFilter("all");
-                          setSelectedOreId("");
-                        });
-                      }}
-                    >
-                      <Text role="caption" color={oreMode() === "structures" ? "#faf5ff" : "#3a2312"} lines={1}>
-                        {`遗迹结构 (${(oreSummary().structures ?? []).length})`}
-                      </Text>
-                    </HStack>
-                  </HStack>
+                  <SubTabSwitch
+                    options={[
+                      { id: "ores", label: `矿脉分布 (${oreSummary().ores.length})` },
+                      { id: "structures", label: `遗迹结构 (${(oreSummary().structures ?? []).length})` },
+                    ]}
+                    activeId={oreMode()}
+                    onSelect={(id) => {
+                      if (id === oreMode()) return;
+                      sfxClick();
+                      batch(() => {
+                        setOreMode(id === "structures" ? "structures" : "ores");
+                        setOreModFilter("all");
+                        setSelectedOreId("");
+                      });
+                    }}
+                  />
                   <Show
                     when={oreSummary().available}
                     fallback={
@@ -3418,46 +3434,21 @@ export default function App() {
           <Show when={tab() === "npcs"}>
             <VStack grow={1} spacing={8} padding={[0, 0, 12, 0]}>
               <HStack align="center" justify="between" spacing={8}>
-                <HStack spacing={6} align="center">
-                  <Text role="strong" color="#5a391c" lines={1}>
-                    ◆ 城镇 NPC 入住与晶塔 (Pylon) 搭配
-                  </Text>
-                  <HStack spacing={3}>
-                    <HStack
-                      part="button"
-                      variant={npcMode() === "pylons" ? "filled" : undefined}
-                      padding={[3, 9, 3, 9]}
-                      background={npcMode() === "pylons" ? "#2f6e49" : "#f5e6c8"}
-                      pressedBackground="#e6cf9f"
-                      onPress={() => {
-                        sfxClick();
-                        setNpcMode("pylons");
-                      }}
-                    >
-                      <Text role="caption" color={npcMode() === "pylons" ? "#f5fdf8" : "#3a2312"} lines={1}>
-                        8 大晶塔最佳室友
-                      </Text>
-                    </HStack>
-                    <HStack
-                      part="button"
-                      variant={npcMode() === "list" ? "filled" : undefined}
-                      padding={[3, 9, 3, 9]}
-                      background={npcMode() === "list" ? "#7a4c28" : "#f5e6c8"}
-                      pressedBackground="#e6cf9f"
-                      onPress={() => {
-                        sfxClick();
-                        setNpcMode("list");
-                      }}
-                    >
-                      <Text role="caption" color={npcMode() === "list" ? "#fffaf0" : "#3a2312"} lines={1}>
-                        {`全部 NPC 入住条件 (${TOWN_NPCS.length})`}
-                      </Text>
-                    </HStack>
-                  </HStack>
-                </HStack>
+                <SubTabSwitch
+                  options={[
+                    { id: "pylons", label: "8 大晶塔最佳室友" },
+                    { id: "list", label: `全部 NPC 入住条件 (${TOWN_NPCS.length})` },
+                  ]}
+                  activeId={npcMode()}
+                  onSelect={(id) => {
+                    if (id === npcMode()) return;
+                    sfxClick();
+                    setNpcMode(id === "list" ? "list" : "pylons");
+                  }}
+                />
 
                 <HStack
-                  padding={[2, 8, 2, 8]}
+                  padding={[3, 9, 3, 9]}
                   background={presentNpcCount() > 0 ? "#e6f4ea" : "#f5e7cb"}
                   borderColor={presentNpcCount() > 0 ? "#2f6e49" : "#9c7446"}
                   borderWidth={1}
@@ -3534,7 +3525,7 @@ export default function App() {
 
                       <VStack spacing={5}>
                         <Text role="strong" color="#362010">◆ 推荐室友入住状态</Text>
-                        <HStack spacing={6}>
+                        <HStack spacing={6} align="stretch">
                           <For each={activePylon().bestPair}>
                             {(npcName) => {
                               const npc = () => TOWN_NPCS.find((x) => x.name === npcName);
