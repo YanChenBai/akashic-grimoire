@@ -1,0 +1,21 @@
+# Rust build artifacts
+target/
+native/target/
+
+# JS / Bun / PocketJS build outputs
+node_modules/
+ui/node_modules/
+ui/dist/
+
+# C# / tModLoader build outputs
+bin/
+obj/
+*.user
+*.suo
+*.tmod
+*.dll
+*.pdb
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

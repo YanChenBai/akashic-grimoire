@@ -1,0 +1,753 @@
+{
+  "extends": "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "jsx": "preserve",
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "incremental": false,
+    "composite": false,
+    "paths": {
+      "@pocketjs/framework": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\index.ts"
+      ],
+      "@pocketjs/framework/solid": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\index.ts"
+      ],
+      "@pocketjs/framework/vue-vapor": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\index-vue-vapor.ts"
+      ],
+      "@pocketjs/framework/animation": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\animation.ts"
+      ],
+      "@pocketjs/framework/solid/animation": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\animation.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/animation": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\animation.ts"
+      ],
+      "@pocketjs/framework/classic": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\classic.ts"
+      ],
+      "@pocketjs/framework/solid/classic": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\classic.ts"
+      ],
+      "@pocketjs/framework/offload/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-provider.ts"
+      ],
+      "@pocketjs/framework/solid/offload/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-provider.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/offload/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-provider.ts"
+      ],
+      "@pocketjs/framework/offload/usb-provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-usb-provider.ts"
+      ],
+      "@pocketjs/framework/solid/offload/usb-provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-usb-provider.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/offload/usb-provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-usb-provider.ts"
+      ],
+      "@pocketjs/framework/offload/capabilities": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-capabilities.ts"
+      ],
+      "@pocketjs/framework/solid/offload/capabilities": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-capabilities.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/offload/capabilities": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\offload-capabilities.ts"
+      ],
+      "@pocketjs/framework/ime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\ime.ts"
+      ],
+      "@pocketjs/framework/solid/ime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\ime.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/ime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\ime.ts"
+      ],
+      "@pocketjs/framework/pak": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\pak.ts"
+      ],
+      "@pocketjs/framework/solid/pak": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\pak.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/pak": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\pak.ts"
+      ],
+      "@pocketjs/framework/text": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text.ts"
+      ],
+      "@pocketjs/framework/solid/text": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/text": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text.ts"
+      ],
+      "@pocketjs/framework/text-view": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text-view.ts"
+      ],
+      "@pocketjs/framework/solid/text-view": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text-view.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/text-view": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text-view.ts"
+      ],
+      "@pocketjs/framework/text/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\text-glyph-provider.ts"
+      ],
+      "@pocketjs/framework/solid/text/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\text-glyph-provider.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/text/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\text-glyph-provider.ts"
+      ],
+      "@pocketjs/framework/fonts": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\fonts.ts"
+      ],
+      "@pocketjs/framework/solid/fonts": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\fonts.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/fonts": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\fonts.ts"
+      ],
+      "@pocketjs/framework/fonts/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\font-archive-provider.ts"
+      ],
+      "@pocketjs/framework/solid/fonts/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\font-archive-provider.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/fonts/provider": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\font-archive-provider.ts"
+      ],
+      "@pocketjs/framework/offload": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\offload.ts"
+      ],
+      "@pocketjs/framework/solid/offload": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\offload.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/offload": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\offload.ts"
+      ],
+      "@pocketjs/framework/text-layout": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text-layout.ts"
+      ],
+      "@pocketjs/framework/solid/text-layout": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text-layout.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/text-layout": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\text-layout.ts"
+      ],
+      "@pocketjs/framework/resource-state": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-state.ts"
+      ],
+      "@pocketjs/framework/solid/resource-state": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-state.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/resource-state": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-state.ts"
+      ],
+      "@pocketjs/framework/resource-cache": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-cache.ts"
+      ],
+      "@pocketjs/framework/solid/resource-cache": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-cache.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/resource-cache": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-cache.ts"
+      ],
+      "@pocketjs/framework/resource-offload": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-offload.ts"
+      ],
+      "@pocketjs/framework/solid/resource-offload": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-offload.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/resource-offload": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-offload.ts"
+      ],
+      "@pocketjs/framework/resource-view": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-view.ts"
+      ],
+      "@pocketjs/framework/solid/resource-view": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource-view.ts"
+      ],
+      "@pocketjs/framework/resource": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource.ts"
+      ],
+      "@pocketjs/framework/solid/resource": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\resource.ts"
+      ],
+      "@pocketjs/framework/audio": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\audio-api.ts"
+      ],
+      "@pocketjs/framework/solid/audio": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\audio-api.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/audio": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\audio-api.ts"
+      ],
+      "@pocketjs/framework/clock": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\clock.ts"
+      ],
+      "@pocketjs/framework/solid/clock": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\clock.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/clock": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\clock.ts"
+      ],
+      "@pocketjs/framework/worker/channels": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\worker-channels.ts"
+      ],
+      "@pocketjs/framework/solid/worker/channels": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\worker-channels.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/worker/channels": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\worker-channels.ts"
+      ],
+      "@pocketjs/framework/profile": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\profile.ts"
+      ],
+      "@pocketjs/framework/solid/profile": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\profile.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/profile": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\profile.ts"
+      ],
+      "@pocketjs/framework/host-config": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\host-config.ts"
+      ],
+      "@pocketjs/framework/solid/host-config": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\host-config.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/host-config": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\host-config.ts"
+      ],
+      "@pocketjs/framework/repack": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\repack\\shared\\runtime.ts"
+      ],
+      "@pocketjs/framework/solid/repack": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\repack\\shared\\runtime.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/repack": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\repack\\shared\\runtime.ts"
+      ],
+      "@pocketjs/framework/runtime-release": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\release\\runtime-release.ts"
+      ],
+      "@pocketjs/framework/solid/runtime-release": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\release\\runtime-release.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/runtime-release": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\release\\runtime-release.ts"
+      ],
+      "@pocketjs/framework/plan": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\plan.ts"
+      ],
+      "@pocketjs/framework/solid/plan": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\plan.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/plan": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\plan.ts"
+      ],
+      "@pocketjs/framework/hosts": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\index.ts"
+      ],
+      "@pocketjs/framework/solid/hosts": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\index.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\index.ts"
+      ],
+      "@pocketjs/framework/hosts/psp-runtime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\psp-runtime\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/psp-runtime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\psp-runtime\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/psp-runtime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\psp-runtime\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/3ds-runtime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\3ds-runtime\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/3ds-runtime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\3ds-runtime\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/3ds-runtime": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\3ds-runtime\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/psp": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\psp\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/psp": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\psp\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/psp": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\psp\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/vita": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\vita\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/vita": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\vita\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/vita": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\vita\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/pocketbook": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\pocketbook\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/pocketbook": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\pocketbook\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/pocketbook": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\pocketbook\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/web-app": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\web-app\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/web-app": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\web-app\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/web-app": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\web-app\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/macos-widget": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\macos-widget\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/macos-widget": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\macos-widget\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/macos-widget": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\macos-widget\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/symbian-e7-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\symbian-e7-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/symbian-e7-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\symbian-e7-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/symbian-e7-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\symbian-e7-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/ios-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ios-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/ios-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ios-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/ios-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ios-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/ipodtouch-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodtouch-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/ipodtouch-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodtouch-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/ipodtouch-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodtouch-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/ipodtouch4-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodtouch4-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/ipodtouch4-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodtouch4-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/ipodtouch4-dev": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodtouch4-dev\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/macos-embedded": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\macos-embedded\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/macos-embedded": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\macos-embedded\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/macos-embedded": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\macos-embedded\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/gba": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\gba\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/gba": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\gba\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/gba": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\gba\\pocket.host.json"
+      ],
+      "@pocketjs/framework/hosts/ipodnano": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodnano\\pocket.host.json"
+      ],
+      "@pocketjs/framework/solid/hosts/ipodnano": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodnano\\pocket.host.json"
+      ],
+      "@pocketjs/framework/vue-vapor/hosts/ipodnano": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\hosts\\ipodnano\\pocket.host.json"
+      ],
+      "@pocketjs/framework/components": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\components.ts"
+      ],
+      "@pocketjs/framework/solid/components": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\components.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/components": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\components-vue-vapor.ts"
+      ],
+      "@pocketjs/framework/devtools": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\devtools.ts"
+      ],
+      "@pocketjs/framework/solid/devtools": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\devtools.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/devtools": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\devtools.ts"
+      ],
+      "@pocketjs/framework/display": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\display.ts"
+      ],
+      "@pocketjs/framework/solid/display": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\display.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/display": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\display.ts"
+      ],
+      "@pocketjs/framework/effects": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\effects.ts"
+      ],
+      "@pocketjs/framework/solid/effects": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\effects.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/effects": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\effects.ts"
+      ],
+      "@pocketjs/framework/fs": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\fs-api.ts"
+      ],
+      "@pocketjs/framework/solid/fs": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\fs-api.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/fs": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\fs-api.ts"
+      ],
+      "@pocketjs/framework/gesture": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\gesture.ts"
+      ],
+      "@pocketjs/framework/solid/gesture": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\gesture.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/gesture": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\gesture.vue-vapor.ts"
+      ],
+      "@pocketjs/framework/host": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\host.ts"
+      ],
+      "@pocketjs/framework/solid/host": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\host.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/host": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\host.ts"
+      ],
+      "@pocketjs/framework/native-tree": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\native-tree.ts"
+      ],
+      "@pocketjs/framework/solid/native-tree": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\native-tree.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/native-tree": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\native-tree.ts"
+      ],
+      "@pocketjs/framework/adapter": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\adapter.ts"
+      ],
+      "@pocketjs/framework/solid/adapter": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\adapter.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/adapter": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\adapter.ts"
+      ],
+      "@pocketjs/framework/bench-sdk": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\bench-sdk.ts"
+      ],
+      "@pocketjs/framework/solid/bench-sdk": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\bench-sdk.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/bench-sdk": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\bench-sdk.ts"
+      ],
+      "@pocketjs/framework/guest-web": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\engine\\guest-web\\src\\generated-ui.js"
+      ],
+      "@pocketjs/framework/solid/guest-web": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\engine\\guest-web\\src\\generated-ui.js"
+      ],
+      "@pocketjs/framework/vue-vapor/guest-web": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\engine\\guest-web\\src\\generated-ui.js"
+      ],
+      "@pocketjs/framework/overlay-host": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\overlay-host.ts"
+      ],
+      "@pocketjs/framework/solid/overlay-host": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\overlay-host.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/overlay-host": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\overlay-host.ts"
+      ],
+      "@pocketjs/framework/themes/desktop": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\themes\\desktop.ts"
+      ],
+      "@pocketjs/framework/solid/themes/desktop": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\themes\\desktop.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/themes/desktop": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\themes\\desktop.ts"
+      ],
+      "@pocketjs/framework/lifecycle": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\lifecycle.ts"
+      ],
+      "@pocketjs/framework/solid/lifecycle": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\lifecycle.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/lifecycle": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\lifecycle-vue-vapor.ts"
+      ],
+      "@pocketjs/framework/hot": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\hot.ts"
+      ],
+      "@pocketjs/framework/solid/hot": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\hot.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/hot": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\hot.ts"
+      ],
+      "@pocketjs/framework/input": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\input-api.ts"
+      ],
+      "@pocketjs/framework/solid/input": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\input-api.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/input": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\input-api-vue-vapor.ts"
+      ],
+      "@pocketjs/framework/kinetics": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\kinetics.ts"
+      ],
+      "@pocketjs/framework/solid/kinetics": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\kinetics.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/kinetics": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\kinetics.vue-vapor.ts"
+      ],
+      "@pocketjs/framework/osk": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\osk.tsx"
+      ],
+      "@pocketjs/framework/solid/osk": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\osk.tsx"
+      ],
+      "@pocketjs/framework/bundle": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\contracts\\spec\\bundle.ts"
+      ],
+      "@pocketjs/framework/solid/bundle": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\contracts\\spec\\bundle.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/bundle": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\contracts\\spec\\bundle.ts"
+      ],
+      "@pocketjs/framework/service-client": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\service-client.ts"
+      ],
+      "@pocketjs/framework/solid/service-client": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\service-client.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/service-client": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\service-client.ts"
+      ],
+      "@pocketjs/framework/media-service": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\media-service.ts"
+      ],
+      "@pocketjs/framework/solid/media-service": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\media-service.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/media-service": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\media-service.ts"
+      ],
+      "@pocketjs/framework/platform": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\platform.ts"
+      ],
+      "@pocketjs/framework/solid/platform": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\platform.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/platform": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\platform.ts"
+      ],
+      "@pocketjs/framework/modality": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\modality.ts"
+      ],
+      "@pocketjs/framework/solid/modality": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\modality.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/modality": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\modality.ts"
+      ],
+      "@pocketjs/framework/actions": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\actions.ts"
+      ],
+      "@pocketjs/framework/solid/actions": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\actions.ts"
+      ],
+      "@pocketjs/framework/system-layers": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\system-layers-api.ts"
+      ],
+      "@pocketjs/framework/solid/system-layers": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\system-layers-api.ts"
+      ],
+      "@pocketjs/framework/sim": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\programs\\sim\\sim.ts"
+      ],
+      "@pocketjs/framework/solid/sim": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\programs\\sim\\sim.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/sim": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\programs\\sim\\sim.ts"
+      ],
+      "@pocketjs/framework/vita-package": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\vita-package.ts"
+      ],
+      "@pocketjs/framework/solid/vita-package": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\vita-package.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/vita-package": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\tools\\vita-package.ts"
+      ],
+      "@pocketjs/framework/prelude": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\prelude.ts"
+      ],
+      "@pocketjs/framework/solid/prelude": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\prelude.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/prelude": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\prelude.ts"
+      ],
+      "@pocketjs/framework/renderer": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\renderer-solid.ts"
+      ],
+      "@pocketjs/framework/solid/renderer": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\renderer-solid.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/renderer": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\renderer-vue-vapor.ts"
+      ],
+      "@pocketjs/framework/virtual-list": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\virtual-list.ts"
+      ],
+      "@pocketjs/framework/solid/virtual-list": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\virtual-list.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/vue-vapor/std": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\std-microts.ts"
+      ],
+      "@pocketjs/framework/solid/std": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\std-microts.ts"
+      ],
+      "@pocketjs/framework/solid/solid/std": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\std-microts.ts"
+      ],
+      "@pocketjs/framework/solid/reactive": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\reactive-solid.ts"
+      ],
+      "@pocketjs/framework/solid/solid/reactive": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\reactive-solid.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/vue-vapor/reactive": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\reactive-vue-vapor.ts"
+      ],
+      "@pocketjs/framework/model/tasks": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\model-tasks.ts"
+      ],
+      "@pocketjs/framework/solid/model/tasks": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\model-tasks.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/model/tasks": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\model-tasks.ts"
+      ],
+      "@pocketjs/framework/model/animation": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\model-animation.ts"
+      ],
+      "@pocketjs/framework/solid/model/animation": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\model-animation.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/model/animation": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\model-animation.ts"
+      ],
+      "@pocketjs/framework/physics": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\physics.ts"
+      ],
+      "@pocketjs/framework/solid/physics": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\physics.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/physics": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\physics.ts"
+      ],
+      "@pocketjs/framework/game2d": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\game2d\\index.ts"
+      ],
+      "@pocketjs/framework/solid/game2d": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\game2d\\index.ts"
+      ],
+      "@pocketjs/framework/ui": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\pocketui\\index.ts"
+      ],
+      "@pocketjs/framework/solid/ui": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\pocketui\\index.ts"
+      ],
+      "@pocketjs/framework/worker": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/solid/worker": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/worker": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/io": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/solid/io": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/io": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/io/i2c": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/solid/io/i2c": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/io/i2c": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/io/mqtt": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/solid/io/mqtt": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ],
+      "@pocketjs/framework/vue-vapor/io/mqtt": [
+        "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\compiler\\not-in-domain.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\main.tsx",
+    "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\jsx.d.ts",
+    "C:\\Users\\bycrx\\MyCode\\terraria-wiki-pocket\\ui\\node_modules\\@pocketjs\\framework\\framework\\src\\vue-sfc.d.ts"
+  ],
+  "include": [],
+  "exclude": []
+}

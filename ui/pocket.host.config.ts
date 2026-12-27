@@ -1,0 +1,23 @@
+import { defineHostConfig } from "@pocketjs/framework/host-config";
+
+export default defineHostConfig({
+  host: "web-app",
+  app: {
+    id: "dev.akashic.grimoire",
+    title: "阿卡西魔典",
+    version: "1.0.0",
+    entry: "main.tsx",
+    output: "akashic-grimoire",
+    framework: "solid",
+    viewport: { logical: [1080, 760], presentation: "native" },
+    features: [
+      "display.viewport.live",
+      "text.glyphs.baked",
+      "text.glyphs.runtime",
+      "input.buttons",
+      "input.pointer",
+      "input.scroll",
+      "input.text",
+    ],
+  },
+});

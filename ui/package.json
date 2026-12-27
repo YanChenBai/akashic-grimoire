@@ -1,0 +1,18 @@
+{
+  "name": "ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "pocket check",
+    "compile": "pocket compile --output dist/ui.pkb",
+    "build": "pocket compile --output dist/ui.pkb",
+    "dev": "pocket dev"
+  },
+  "dependencies": {
+    "@pocketjs/framework": "^0.18.0",
+    "solid-js": "1.9.14"
+  },
+  "devDependencies": {
+    "@pocketjs/cli": "^0.18.0"
+  }
+}

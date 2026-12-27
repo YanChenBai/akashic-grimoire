@@ -1,0 +1,951 @@
+//! Vintage parchment world-biome atlas + intentionally fuzzy topographic ore contour heatmap
+//! (`512x256` RGBA8) with numbered `#1 / #2 / #3` pins and biome-aware directional mining guidance.
+
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use pocket_spec::tex_format;
+use pocketjs_core::Ui;
+use serde::{Deserialize, Serialize};
+
+pub(crate) const MAP_W: u32 = 512;
+pub(crate) const MAP_H: u32 = 256;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawOreScan {
+    world_name: String,
+    max_tiles_x: u32,
+    #[serde(default = "default_tiles_y")]
+    max_tiles_y: u32,
+    grid_w: usize,
+    grid_h: usize,
+    #[serde(default)]
+    biome_w: usize,
+    #[serde(default)]
+    biome_h: usize,
+    #[serde(default)]
+    biome_map: String,
+    surface_y: f32,
+    rock_y: f32,
+    hell_y: f32,
+    spawn_x: f32,
+    spawn_y: f32,
+    player_x: f32,
+    player_y: f32,
+    #[serde(default)]
+    scanned_at: String,
+    #[serde(default)]
+    ores: Vec<RawOreEntry>,
+}
+
+const fn default_tiles_y() -> u32 {
+    2400
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawOreEntry {
+    id: String,
+    name: String,
+    #[serde(default)]
+    item_name: String,
+    mod_key: String,
+    color: String,
+    total_tiles: u32,
+    grid: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OreZoneHint {
+    pub dir_label: String,
+    pub biome_label: String,
+    pub depth_label: String,
+    pub dist_label: String,
+    pub stars: u8,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OreSummaryItem {
+    pub id: String,
+    pub name: String,
+    pub item_name: String,
+    pub mod_key: String,
+    pub color: String,
+    pub abundance: &'static str,
+    pub depth_pcts: [u32; 4],
+    pub top_zones: Vec<OreZoneHint>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OreScanSummary {
+    pub available: bool,
+    pub world_name: String,
+    pub world_size: &'static str,
+    pub scanned_at: String,
+    pub surface_y: f32,
+    pub rock_y: f32,
+    pub hell_y: f32,
+    pub player_x: f32,
+    pub player_y: f32,
+    pub ores: Vec<OreSummaryItem>,
+}
+
+/// Holds the latest world ore scan and renders hazy `512x256` parchment biome+ore maps on demand.
+pub(crate) struct OreMapStore {
+    web_root: PathBuf,
+    scan: Option<RawOreScan>,
+    player_x: f32,
+    player_y: f32,
+    scan_rev: u32,
+    tex_cache: HashMap<(String, u32, i32, i32), i32>,
+}
+
+impl OreMapStore {
+    pub(crate) fn new(web_root: PathBuf) -> Self {
+        let mut store = Self {
+            web_root,
+            scan: None,
+            player_x: 0.5,
+            player_y: 0.25,
+            scan_rev: 0,
+            tex_cache: HashMap::with_capacity(32),
+        };
+        store.reload();
+        store
+    }
+
+    pub(crate) fn reload(&mut self) -> bool {
+        let path = self.web_root.join("data").join("ore_scan.json");
+        let Some(parsed) = load_scan_file(&path) else {
+            return false;
+        };
+        self.player_x = parsed.player_x.clamp(0.0, 1.0);
+        self.player_y = parsed.player_y.clamp(0.0, 1.0);
+        self.scan = Some(parsed);
+        self.scan_rev = self.scan_rev.wrapping_add(1);
+        self.tex_cache.clear();
+        true
+    }
+
+    pub(crate) fn set_player_pos(&mut self, x: f32, y: f32) {
+        self.player_x = x.clamp(0.0, 1.0);
+        self.player_y = y.clamp(0.0, 1.0);
+    }
+
+    pub(crate) fn summary(&self) -> OreScanSummary {
+        let Some(scan) = &self.scan else {
+            return OreScanSummary {
+                available: false,
+                world_name: String::new(),
+                world_size: "",
+                scanned_at: String::new(),
+                surface_y: 0.25,
+                rock_y: 0.42,
+                hell_y: 0.90,
+                player_x: self.player_x,
+                player_y: self.player_y,
+                ores: Vec::new(),
+            };
+        };
+
+        let world_size = if scan.max_tiles_x >= 7500 {
+            "大世界"
+        } else if scan.max_tiles_x >= 5500 {
+            "中世界"
+        } else {
+            "小世界"
+        };
+
+        let ores = scan
+            .ores
+            .iter()
+            .map(|ore| {
+                let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
+                let depth_pcts = compute_depth_pcts(
+                    &ore.grid,
+                    scan.grid_w,
+                    scan.grid_h,
+                    scan.surface_y,
+                    scan.rock_y,
+                    scan.hell_y,
+                );
+                let peaks = find_top_peaks(&blurred, scan.grid_w, 3);
+                let max_val = peaks.first().map_or(1.0, |p| p.2).max(1e-4);
+                let top_zones = peaks
+                    .into_iter()
+                    .map(|(gx, gy, val)| {
+                        let nx = (gx as f32 + 0.5) / scan.grid_w as f32;
+                        let ny = (gy as f32 + 0.5) / scan.grid_h as f32;
+                        let stars = ((val / max_val) * 4.0).round().clamp(0.0, 4.0) as u8 + 1;
+                        let biome_code = sample_biome_code(scan, nx, ny);
+                        OreZoneHint {
+                            dir_label: relative_dir_label(self.player_x, self.player_y, nx, ny),
+                            biome_label: biome_display_name(biome_code, nx).to_owned(),
+                            depth_label: depth_layer_label(
+                                ny,
+                                scan.surface_y,
+                                scan.rock_y,
+                                scan.hell_y,
+                            ),
+                            dist_label: approx_distance_label(
+                                (self.player_x, self.player_y),
+                                (nx, ny),
+                                scan.max_tiles_x,
+                                scan.max_tiles_y,
+                            ),
+                            stars,
+                        }
+                    })
+                    .collect();
+
+                let abundance = if ore.total_tiles >= 20_000 {
+                    "极丰富"
+                } else if ore.total_tiles >= 6_000 {
+                    "丰富"
+                } else if ore.total_tiles >= 1_200 {
+                    "中等"
+                } else {
+                    "稀有"
+                };
+
+                OreSummaryItem {
+                    id: ore.id.clone(),
+                    name: ore.name.clone(),
+                    item_name: if ore.item_name.is_empty() {
+                        ore.name.clone()
+                    } else {
+                        ore.item_name.clone()
+                    },
+                    mod_key: ore.mod_key.clone(),
+                    color: ore.color.clone(),
+                    abundance,
+                    depth_pcts,
+                    top_zones,
+                }
+            })
+            .collect();
+
+        OreScanSummary {
+            available: true,
+            world_name: scan.world_name.clone(),
+            world_size,
+            scanned_at: scan.scanned_at.clone(),
+            surface_y: scan.surface_y,
+            rock_y: scan.rock_y,
+            hell_y: scan.hell_y,
+            player_x: self.player_x,
+            player_y: self.player_y,
+            ores,
+        }
+    }
+
+    /// Renders (or retrieves cached) `512x256` RGBA8 parchment biome+ore contour map for `ore_id`.
+    pub(crate) fn render_texture(&mut self, ui: &mut Ui, ore_id: &str) -> Option<(i32, u32, u32)> {
+        let scan = self.scan.as_ref()?;
+        let px_bucket = (self.player_x * 64.0).round() as i32;
+        let py_bucket = (self.player_y * 32.0).round() as i32;
+        let key = (ore_id.to_owned(), self.scan_rev, px_bucket, py_bucket);
+
+        if let Some(&handle) = self.tex_cache.get(&key) {
+            return Some((handle, MAP_W, MAP_H));
+        }
+
+        let ore = scan
+            .ores
+            .iter()
+            .find(|o| o.id == ore_id)
+            .or_else(|| scan.ores.first())?;
+
+        let rgba = rasterize_fuzzy_map(scan, ore, self.player_x, self.player_y);
+        let handle = ui.upload_texture(&rgba, MAP_W, MAP_H, tex_format::RGBA8);
+        if handle < 0 {
+            return None;
+        }
+        if self.tex_cache.len() > 24 {
+            self.tex_cache.clear();
+        }
+        self.tex_cache.insert(key, handle);
+        Some((handle, MAP_W, MAP_H))
+    }
+}
+
+fn load_scan_file(path: &Path) -> Option<RawOreScan> {
+    let text = fs::read_to_string(path).ok()?;
+    let scan: RawOreScan = serde_json::from_str(&text).ok()?;
+    if scan.grid_w == 0 || scan.grid_h == 0 {
+        return None;
+    }
+    Some(scan)
+}
+
+/// Applies 1 light pass of 3x3 weighted blur over linear raw density so dense rich veins
+/// stay sharply separated from sparse background cells (prevents abundant ores from flooding the map).
+fn blur_ore_grid(raw: &[u32], gw: usize, gh: usize) -> Vec<f32> {
+    let n = gw * gh;
+    let mut src = vec![0.0f32; n];
+    for (i, &v) in raw.iter().take(n).enumerate() {
+        src[i] = v as f32;
+    }
+    let mut tmp = vec![0.0f32; n];
+    let mut out = vec![0.0f32; n];
+
+    // Tight 3-tap [1, 4, 1] horizontal + vertical smoothing keeps clusters crisp and localized
+    for y in 0..gh {
+        let row = y * gw;
+        for x in 0..gw {
+            let mut sum = src[row + x] * 4.0;
+            let mut wsum = 4.0;
+            if x > 0 {
+                sum += src[row + x - 1];
+                wsum += 1.0;
+            }
+            if x + 1 < gw {
+                sum += src[row + x + 1];
+                wsum += 1.0;
+            }
+            tmp[row + x] = sum / wsum;
+        }
+    }
+    for y in 0..gh {
+        for x in 0..gw {
+            let mut sum = tmp[y * gw + x] * 4.0;
+            let mut wsum = 4.0;
+            if y > 0 {
+                sum += tmp[(y - 1) * gw + x];
+                wsum += 1.0;
+            }
+            if y + 1 < gh {
+                sum += tmp[(y + 1) * gw + x];
+                wsum += 1.0;
+            }
+            out[y * gw + x] = sum / wsum;
+        }
+    }
+    out
+}
+
+fn find_top_peaks(blurred: &[f32], gw: usize, count: usize) -> Vec<(usize, usize, f32)> {
+    let mut candidates: Vec<(usize, usize, f32)> = blurred
+        .iter()
+        .enumerate()
+        .filter(|&(_, &v)| v > 0.15)
+        .map(|(i, &v)| (i % gw, i / gw, v))
+        .collect();
+    candidates.sort_by(|a, b| b.2.total_cmp(&a.2));
+
+    let mut chosen: Vec<(usize, usize, f32)> = Vec::with_capacity(count);
+    for (x, y, v) in candidates {
+        let too_close = chosen.iter().any(|&(cx, cy, _)| {
+            let dx = x as f32 - cx as f32;
+            let dy = (y as f32 - cy as f32) * 2.1;
+            (dx * dx + dy * dy).sqrt() < 12.0
+        });
+        if !too_close {
+            chosen.push((x, y, v));
+            if chosen.len() >= count {
+                break;
+            }
+        }
+    }
+    chosen
+}
+
+fn compute_depth_pcts(
+    raw: &[u32],
+    gw: usize,
+    gh: usize,
+    surface_y: f32,
+    rock_y: f32,
+    hell_y: f32,
+) -> [u32; 4] {
+    let mut sums = [0u64; 4];
+    for y in 0..gh {
+        let ny = (y as f32 + 0.5) / gh as f32;
+        let band = if ny < surface_y {
+            0
+        } else if ny < rock_y {
+            1
+        } else if ny < hell_y {
+            2
+        } else {
+            3
+        };
+        let row = y * gw;
+        for x in 0..gw {
+            if let Some(&v) = raw.get(row + x) {
+                sums[band] += u64::from(v);
+            }
+        }
+    }
+    let total: u64 = sums.iter().sum();
+    if total == 0 {
+        return [0, 0, 0, 0];
+    }
+    [
+        ((sums[0] * 100) / total) as u32,
+        ((sums[1] * 100) / total) as u32,
+        ((sums[2] * 100) / total) as u32,
+        ((sums[3] * 100) / total) as u32,
+    ]
+}
+
+fn relative_dir_label(px: f32, py: f32, tx: f32, ty: f32) -> String {
+    let dx = tx - px;
+    let dy = ty - py;
+    if dx.abs() < 0.05 && dy.abs() < 0.06 {
+        return "就在附近".to_owned();
+    }
+    let horiz = if dx < -0.055 {
+        "左"
+    } else if dx > 0.055 {
+        "右"
+    } else {
+        ""
+    };
+    let vert = if dy < -0.065 {
+        "上"
+    } else if dy > 0.065 {
+        "下"
+    } else {
+        ""
+    };
+    match (horiz, vert) {
+        ("", v) => format!("正{v}方"),
+        (h, "") => format!("正{h}方"),
+        (h, v) => format!("{h}{v}方"),
+    }
+}
+
+fn approx_distance_label(player: (f32, f32), target: (f32, f32), max_x: u32, max_y: u32) -> String {
+    let dx_tiles = ((target.0 - player.0) * max_x as f32).round() as i32;
+    let dy_tiles = ((target.1 - player.1) * max_y as f32).round() as i32;
+    let rx = ((dx_tiles.abs() + 25) / 50) * 50;
+    let ry = ((dy_tiles.abs() + 25) / 50) * 50;
+
+    let h_part = if rx < 50 {
+        String::new()
+    } else if dx_tiles < 0 {
+        format!("西{rx}格")
+    } else {
+        format!("东{rx}格")
+    };
+    let v_part = if ry < 50 {
+        String::new()
+    } else if dy_tiles < 0 {
+        format!("上{ry}格")
+    } else {
+        format!("下{ry}格")
+    };
+
+    match (h_part.is_empty(), v_part.is_empty()) {
+        (true, true) => "约50格内".to_owned(),
+        (false, true) => h_part,
+        (true, false) => v_part,
+        (false, false) => format!("{h_part} · {v_part}"),
+    }
+}
+
+fn depth_layer_label(ny: f32, surface_y: f32, rock_y: f32, hell_y: f32) -> String {
+    if ny < surface_y {
+        "地表".to_owned()
+    } else if ny < rock_y {
+        "地下层".to_owned()
+    } else if ny < hell_y {
+        "洞穴层".to_owned()
+    } else {
+        "地狱层".to_owned()
+    }
+}
+
+fn sample_biome_code(scan: &RawOreScan, nx: f32, ny: f32) -> u8 {
+    let bw = scan.biome_w;
+    let bh = scan.biome_h;
+    let bytes = scan.biome_map.as_bytes();
+    if bw == 0 || bh == 0 || bytes.len() < bw * bh {
+        return 9;
+    }
+    let bx = ((nx * bw as f32).floor() as isize).clamp(0, bw as isize - 1) as usize;
+    let by = ((ny * bh as f32).floor() as isize).clamp(0, bh as isize - 1) as usize;
+    decode_biome_char(bytes[by * bw + bx])
+}
+
+fn decode_biome_char(ch: u8) -> u8 {
+    match ch {
+        b'0'..=b'9' => ch - b'0',
+        b'a' | b'A' => 10,
+        b'u' | b'U' => 11, // Unexplored fog-of-war
+        _ => 11,
+    }
+}
+
+fn biome_display_name(code: u8, nx: f32) -> &'static str {
+    match code {
+        0 => "空岛/高空",
+        1 => "森林地表",
+        2 => "雪原/冰川",
+        3 => "沙漠地带",
+        4 => "丛林地带",
+        5 => "腐化/猩红",
+        6 => "神圣之地",
+        7 => "海洋/沉沦海",
+        8 => "地牢/星幻",
+        10 => "地狱熔岩",
+        11 => "未探索暗域",
+        _ => {
+            if nx < 0.35 {
+                "偏西岩层"
+            } else if nx > 0.65 {
+                "偏东岩层"
+            } else {
+                "中部岩层"
+            }
+        }
+    }
+}
+
+/// Harmonious antique parchment cartography palette for explored Terraria biomes + dark fog-of-war.
+fn biome_rgb(code: u8, ny: f32, surface_y: f32, rock_y: f32, hell_y: f32) -> [f32; 3] {
+    match code {
+        0 => {
+            let t = (ny / surface_y.max(0.05)).clamp(0.0, 1.0);
+            lerp_rgb([238.0, 229.0, 204.0], [220.0, 208.0, 178.0], t)
+        }
+        1 => [146.0, 140.0, 98.0],  // Forest / Surface Dirt & Grass
+        2 => [164.0, 186.0, 198.0], // Snow / Ice
+        3 => [206.0, 176.0, 118.0], // Desert
+        4 => [86.0, 124.0, 70.0],   // Jungle
+        5 => [124.0, 82.0, 114.0],  // Corruption / Crimson
+        6 => [178.0, 152.0, 196.0], // Hallow
+        7 => [68.0, 120.0, 150.0],  // Ocean / Sunken Sea
+        8 => [86.0, 90.0, 122.0],   // Dungeon / Astral / Granite
+        10 => [82.0, 38.0, 32.0],   // Underworld
+        11 => [22.0, 20.0, 19.0], // Unexplored Fog-of-War (dark ink black, zero terrain spoilers!)
+        _ => strata_color(ny, surface_y, rock_y, hell_y),
+    }
+}
+
+fn parse_hex_rgb(hex: &str) -> [f32; 3] {
+    let h = hex.trim_start_matches('#');
+    if h.len() == 6
+        && let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&h[0..2], 16),
+            u8::from_str_radix(&h[2..4], 16),
+            u8::from_str_radix(&h[4..6], 16),
+        )
+    {
+        return [r as f32, g as f32, b as f32];
+    }
+    [245.0, 200.0, 75.0]
+}
+
+fn rasterize_fuzzy_map(
+    scan: &RawOreScan,
+    ore: &RawOreEntry,
+    player_x: f32,
+    player_y: f32,
+) -> Vec<u8> {
+    let w = MAP_W as usize;
+    let h = MAP_H as usize;
+    let mut rgba = vec![0u8; w * h * 4];
+
+    let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
+    let mut nonzero: Vec<f32> = blurred.iter().copied().filter(|&v| v > 0.5).collect();
+    nonzero.sort_by(f32::total_cmp);
+    // Adaptive hotspot threshold: only highlight the top ~20% richest clusters for abundant ores
+    // (such as Platinum/Copper/Iron/Thorium), while keeping rare ores clearly visible!
+    let (floor_cut, norm_span) = if nonzero.is_empty() {
+        (1.0, 1.0)
+    } else {
+        let p99 = nonzero[(nonzero.len() * 99 / 100).min(nonzero.len() - 1)].max(1.0);
+        let p80 = nonzero[(nonzero.len() * 80 / 100).min(nonzero.len() - 1)];
+        let floor = p80.max(p99 * 0.45);
+        (floor, (p99 - floor).max(p99 * 0.25).max(1.0))
+    };
+    let ore_rgb = parse_hex_rgb(&ore.color);
+    let peaks = find_top_peaks(&blurred, scan.grid_w, 3);
+
+    let has_biome =
+        scan.biome_w > 0 && scan.biome_h > 0 && scan.biome_map.len() >= scan.biome_w * scan.biome_h;
+
+    let surf_px = (scan.surface_y * h as f32).round() as usize;
+    let rock_px = (scan.rock_y * h as f32).round() as usize;
+    let hell_px = (scan.hell_y * h as f32).round() as usize;
+
+    for py in 0..h {
+        let ny = (py as f32 + 0.5) / h as f32;
+
+        // Bilinear sample Y in coarse blurred ore grid
+        let gy_f = (ny * scan.grid_h as f32 - 0.5).clamp(0.0, (scan.grid_h - 1) as f32);
+        let gy0 = gy_f.floor() as usize;
+        let gy1 = (gy0 + 1).min(scan.grid_h - 1);
+        let wy = gy_f - gy0 as f32;
+
+        let is_strata_line = py == surf_px || py == rock_px || py == hell_px;
+
+        for px in 0..w {
+            let nx = (px as f32 + 0.5) / w as f32;
+
+            // 1. Crisp Pixel-Art Explored Terrain Map (unexplored fog-of-war stays dark ink black!)
+            let [mut r, mut g, mut b] = if has_biome {
+                let code = sample_biome_code(scan, nx, ny);
+                let mut c = biome_rgb(code, ny, scan.surface_y, scan.rock_y, scan.hell_y);
+                if code != 0 && code != 11 && ny > scan.rock_y && ny < scan.hell_y {
+                    let shade =
+                        0.94 - ((ny - scan.rock_y) / (scan.hell_y - scan.rock_y).max(0.05)) * 0.16;
+                    c[0] *= shade;
+                    c[1] *= shade;
+                    c[2] *= shade;
+                }
+                c
+            } else {
+                [22.0, 20.0, 19.0]
+            };
+
+            // Crisp shoreline / surface outline ONLY within explored areas
+            if has_biome && py > 0 {
+                let c_here = sample_biome_code(scan, nx, ny);
+                let c_above = sample_biome_code(scan, nx, (py as f32 - 0.5) / h as f32);
+                if c_here != 11 && c_above != 11 && (c_here == 0) != (c_above == 0) {
+                    r *= 0.58;
+                    g *= 0.56;
+                    b *= 0.52;
+                }
+            }
+
+            // Delicate dashed depth strata lines & subtle compass meridians (visible faintly over dark fog too)
+            if is_strata_line && (px / 6).is_multiple_of(2) {
+                r = r * 0.72 + 115.0 * 0.28;
+                g = g * 0.72 + 95.0 * 0.28;
+                b = b * 0.72 + 70.0 * 0.28;
+            } else if (px == w / 4 || px == w / 2 || px == (w * 3) / 4)
+                && (py / 7).is_multiple_of(2)
+            {
+                r = r * 0.86 + 90.0 * 0.14;
+                g = g * 0.86 + 74.0 * 0.14;
+                b = b * 0.86 + 56.0 * 0.14;
+            }
+
+            // 2. Concentrated Top-20% Hotspot Ore Contours (keeps ~80% of biome map clean!)
+            let gx_f = (nx * scan.grid_w as f32 - 0.5).clamp(0.0, (scan.grid_w - 1) as f32);
+            let gx0 = gx_f.floor() as usize;
+            let gx1 = (gx0 + 1).min(scan.grid_w - 1);
+            let wx = gx_f - gx0 as f32;
+
+            let v00 = blurred[gy0 * scan.grid_w + gx0];
+            let v10 = blurred[gy0 * scan.grid_w + gx1];
+            let v01 = blurred[gy1 * scan.grid_w + gx0];
+            let v11 = blurred[gy1 * scan.grid_w + gx1];
+            let top = v00 * (1.0 - wx) + v10 * wx;
+            let bot = v01 * (1.0 - wx) + v11 * wx;
+            let raw_val = top * (1.0 - wy) + bot * wy;
+
+            if raw_val > floor_cut {
+                let val = ((raw_val - floor_cut) / norm_span).clamp(0.0, 1.25);
+                let fill_alpha = if val > 0.55 {
+                    0.54 + (val - 0.55).min(0.5) * 0.34
+                } else {
+                    0.22 + val * 0.50
+                };
+                let core = (val - 0.65).clamp(0.0, 0.55) * 0.58;
+                let cr = (ore_rgb[0] + (255.0 - ore_rgb[0]) * core).clamp(0.0, 255.0);
+                let cg = (ore_rgb[1] + (255.0 - ore_rgb[1]) * core).clamp(0.0, 255.0);
+                let cb = (ore_rgb[2] + (245.0 - ore_rgb[2]) * core).clamp(0.0, 255.0);
+
+                r = r * (1.0 - fill_alpha) + cr * fill_alpha;
+                g = g * (1.0 - fill_alpha) + cg * fill_alpha;
+                b = b * (1.0 - fill_alpha) + cb * fill_alpha;
+
+                // Crisp outer & inner topographic contour lines
+                if val < 0.08 || (val - 0.58).abs() < 0.035 {
+                    let edge_a = 0.55;
+                    r = r * (1.0 - edge_a) + (ore_rgb[0] * 0.6 + 100.0).min(255.0) * edge_a;
+                    g = g * (1.0 - edge_a) + (ore_rgb[1] * 0.6 + 100.0).min(255.0) * edge_a;
+                    b = b * (1.0 - edge_a) + (ore_rgb[2] * 0.6 + 95.0).min(255.0) * edge_a;
+                }
+            }
+
+            // Subtle antique sepia map vignette on outer 6px frame
+            let edge_d = px.min(w - 1 - px).min(py).min(h - 1 - py);
+            if edge_d < 6 {
+                let vf = 0.78 + (edge_d as f32 / 6.0) * 0.22;
+                r *= vf;
+                g *= vf;
+                b *= vf;
+            }
+
+            let idx = (py * w + px) * 4;
+            rgba[idx] = r.round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 1] = g.round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 2] = b.round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 3] = 255;
+        }
+    }
+
+    let plx = (player_x * w as f32).round() as i32;
+    let ply = (player_y * h as f32).round() as i32;
+
+    // 3. Dotted compass guide line from player -> #1 richest fuzzy zone
+    if let Some(&(gx, gy, _)) = peaks.first() {
+        let tx = ((gx as f32 + 0.5) / scan.grid_w as f32 * w as f32).round() as i32;
+        let ty = ((gy as f32 + 0.5) / scan.grid_h as f32 * h as f32).round() as i32;
+        draw_dotted_line(&mut rgba, w, h, (plx, ply), (tx, ty));
+    }
+
+    // 4. World spawn diamond marker (pale gold)
+    let sx = (scan.spawn_x * w as f32).round() as i32;
+    let sy = (scan.spawn_y * h as f32).round() as i32;
+    draw_diamond(&mut rgba, w, h, (sx, sy), 5, [250, 224, 132], [58, 35, 18]);
+
+    // 5. Numbered vintage map pins (`1`, `2`, `3`) matching the 3 recommendation cards below!
+    for (rank, &(gx, gy, _)) in peaks.iter().enumerate() {
+        let cx = ((gx as f32 + 0.5) / scan.grid_w as f32 * w as f32).round() as i32;
+        let cy = ((gy as f32 + 0.5) / scan.grid_h as f32 * h as f32).round() as i32;
+        draw_numbered_pin(&mut rgba, w, h, (cx, cy), (rank + 1) as u8);
+    }
+
+    // 6. Live player marker on top (bright crimson-ivory crosshair + center star)
+    draw_player_marker(&mut rgba, w, h, plx, ply);
+
+    rgba
+}
+
+fn strata_color(ny: f32, surface_y: f32, rock_y: f32, hell_y: f32) -> [f32; 3] {
+    if ny < surface_y {
+        let t = (ny / surface_y.max(0.01)).clamp(0.0, 1.0);
+        lerp_rgb([234.0, 224.0, 198.0], [210.0, 196.0, 162.0], t)
+    } else if ny < rock_y {
+        let t = ((ny - surface_y) / (rock_y - surface_y).max(0.01)).clamp(0.0, 1.0);
+        lerp_rgb([152.0, 128.0, 96.0], [118.0, 98.0, 74.0], t)
+    } else if ny < hell_y {
+        let t = ((ny - rock_y) / (hell_y - rock_y).max(0.01)).clamp(0.0, 1.0);
+        lerp_rgb([96.0, 84.0, 72.0], [68.0, 58.0, 50.0], t)
+    } else {
+        let t = ((ny - hell_y) / (1.0 - hell_y).max(0.01)).clamp(0.0, 1.0);
+        lerp_rgb([78.0, 38.0, 34.0], [104.0, 42.0, 30.0], t)
+    }
+}
+
+fn lerp_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
+}
+
+fn put_px(rgba: &mut [u8], w: usize, h: usize, x: i32, y: i32, rgb: [u8; 3]) {
+    if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
+        return;
+    }
+    let i = (y as usize * w + x as usize) * 4;
+    rgba[i] = rgb[0];
+    rgba[i + 1] = rgb[1];
+    rgba[i + 2] = rgb[2];
+    rgba[i + 3] = 255;
+}
+
+fn draw_dotted_line(rgba: &mut [u8], w: usize, h: usize, a: (i32, i32), b: (i32, i32)) {
+    let dx = (b.0 - a.0) as f32;
+    let dy = (b.1 - a.1) as f32;
+    let dist = (dx * dx + dy * dy).sqrt();
+    if dist < 16.0 {
+        return;
+    }
+    let steps = (dist / 5.0).round() as i32;
+    for s in 2..(steps - 2) {
+        if s % 2 != 0 {
+            continue;
+        }
+        let t = s as f32 / steps as f32;
+        let x = (a.0 as f32 + dx * t).round() as i32;
+        let y = (a.1 as f32 + dy * t).round() as i32;
+        put_px(rgba, w, h, x, y + 1, [48, 22, 14]);
+        put_px(rgba, w, h, x, y, [255, 240, 186]);
+        put_px(rgba, w, h, x + 1, y, [255, 240, 186]);
+    }
+}
+
+fn draw_numbered_pin(rgba: &mut [u8], w: usize, h: usize, center: (i32, i32), digit: u8) {
+    let (cx, cy) = center;
+    let (fill, ring) = if digit == 1 {
+        ([178, 36, 32], [255, 228, 138]) // #1: crimson wax + gold rim
+    } else {
+        ([92, 58, 30], [235, 214, 168]) // #2/#3: bronze + cream rim
+    };
+    let dark = [38, 18, 10];
+    let ivory = [255, 250, 236];
+
+    for dy in -9i32..=9 {
+        for dx in -9i32..=9 {
+            let d2 = dx * dx + dy * dy;
+            if d2 <= 52 {
+                put_px(rgba, w, h, cx + dx, cy + dy, fill);
+            } else if d2 <= 72 {
+                put_px(rgba, w, h, cx + dx, cy + dy, ring);
+            } else if d2 <= 88 {
+                put_px(rgba, w, h, cx + dx, cy + dy, dark);
+            }
+        }
+    }
+
+    // Crisp 5x7 pixel bitmap digits '1', '2', '3'
+    let glyph: &[&str] = match digit {
+        1 => &[
+            "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###.",
+        ],
+        2 => &[
+            ".###.", "#...#", "....#", "..##.", ".#...", "#....", "#####",
+        ],
+        _ => &[
+            ".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###.",
+        ],
+    };
+    for (row_i, row) in glyph.iter().enumerate() {
+        for (col_i, ch) in row.bytes().enumerate() {
+            if ch == b'#' {
+                put_px(
+                    rgba,
+                    w,
+                    h,
+                    cx - 2 + col_i as i32,
+                    cy - 3 + row_i as i32,
+                    ivory,
+                );
+            }
+        }
+    }
+}
+
+fn draw_diamond(
+    rgba: &mut [u8],
+    w: usize,
+    h: usize,
+    center: (i32, i32),
+    r: i32,
+    fill: [u8; 3],
+    border: [u8; 3],
+) {
+    let (cx, cy) = center;
+    for dy in -r..=r {
+        for dx in -r..=r {
+            let d = dx.abs() + dy.abs();
+            if d == r {
+                put_px(rgba, w, h, cx + dx, cy + dy, border);
+            } else if d < r {
+                put_px(rgba, w, h, cx + dx, cy + dy, fill);
+            }
+        }
+    }
+}
+
+fn draw_player_marker(rgba: &mut [u8], w: usize, h: usize, cx: i32, cy: i32) {
+    let dark = [40, 12, 12];
+    let red = [235, 58, 58];
+    let ivory = [255, 250, 235];
+    for d in -8i32..=8 {
+        if d.abs() >= 4 {
+            put_px(rgba, w, h, cx + d, cy - 1, dark);
+            put_px(rgba, w, h, cx + d, cy, ivory);
+            put_px(rgba, w, h, cx + d, cy + 1, dark);
+            put_px(rgba, w, h, cx - 1, cy + d, dark);
+            put_px(rgba, w, h, cx, cy + d, ivory);
+            put_px(rgba, w, h, cx + 1, cy + d, dark);
+        }
+    }
+    for dy in -4i32..=4 {
+        for dx in -4i32..=4 {
+            let d2 = dx * dx + dy * dy;
+            if d2 <= 4 {
+                put_px(rgba, w, h, cx + dx, cy + dy, ivory);
+            } else if d2 <= 10 {
+                put_px(rgba, w, h, cx + dx, cy + dy, red);
+            } else if d2 <= 16 {
+                put_px(rgba, w, h, cx + dx, cy + dy, dark);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fuzzy_heatmap_identifies_peak_direction_and_renders_rgba() {
+        let gw = 72;
+        let gh = 28;
+        let mut grid = vec![0u32; gw * gh];
+        for y in 16..20 {
+            for x in 12..18 {
+                grid[y * gw + x] = 80;
+            }
+        }
+        let bw = 128;
+        let bh = 48;
+        let mut biome_chars = vec![b'9'; bw * bh];
+        for y in 0..bh {
+            for x in 0..bw {
+                if y < 11 {
+                    biome_chars[y * bw + x] = b'0';
+                } else if x < 42 {
+                    biome_chars[y * bw + x] = b'4'; // Jungle on left
+                } else if x > 86 {
+                    biome_chars[y * bw + x] = b'2'; // Snow on right
+                }
+            }
+        }
+
+        let scan = RawOreScan {
+            world_name: "测试世界".to_owned(),
+            max_tiles_x: 8400,
+            max_tiles_y: 2400,
+            grid_w: gw,
+            grid_h: gh,
+            biome_w: bw,
+            biome_h: bh,
+            biome_map: String::from_utf8(biome_chars).expect("ascii biome map"),
+            surface_y: 0.25,
+            rock_y: 0.42,
+            hell_y: 0.90,
+            spawn_x: 0.5,
+            spawn_y: 0.24,
+            player_x: 0.5,
+            player_y: 0.24,
+            scanned_at: "14:00:00".to_owned(),
+            ores: vec![RawOreEntry {
+                id: "gold".to_owned(),
+                name: "金矿".to_owned(),
+                item_name: "金矿".to_owned(),
+                mod_key: "vanilla".to_owned(),
+                color: "#f6c945".to_owned(),
+                total_tiles: 1920,
+                grid,
+            }],
+        };
+
+        let store = OreMapStore {
+            web_root: PathBuf::new(),
+            scan: Some(scan.clone()),
+            player_x: 0.5,
+            player_y: 0.24,
+            scan_rev: 1,
+            tex_cache: HashMap::new(),
+        };
+        let summary = store.summary();
+        assert!(summary.available);
+        assert_eq!(summary.ores.len(), 1);
+        assert_eq!(summary.ores[0].top_zones[0].dir_label, "左下方");
+        assert_eq!(summary.ores[0].top_zones[0].biome_label, "丛林地带");
+        assert_eq!(summary.ores[0].top_zones[0].depth_label, "洞穴层");
+
+        let rgba = rasterize_fuzzy_map(&scan, &scan.ores[0], 0.5, 0.24);
+        assert_eq!(rgba.len(), (MAP_W * MAP_H * 4) as usize);
+    }
+}

@@ -1,0 +1,5 @@
+displayName = 阿卡西魔典 (Akashic Grimoire)
+author = Antigravity
+version = 1.0.0
+side = NoSync
+buildIgnore = bin/*, obj/*, .vs/*, *.csproj, *.user

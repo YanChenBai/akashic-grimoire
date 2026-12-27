@@ -1,0 +1,1212 @@
+//! Full 11,636-item Terraria + Calamity + Thorium + MagicStorage catalog with Rust `pinyin`
+//! search, recursive crafting trees, and total base materials aggregation.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::Path,
+    time::UNIX_EPOCH,
+};
+
+use pinyin::ToPinyin;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCatalog {
+    #[serde(default)]
+    items: Vec<RawItem>,
+    #[serde(default)]
+    recipes: HashMap<String, RawRecipe>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawItem {
+    id: String,
+    #[serde(rename = "type")]
+    item_type: i32,
+    name: String,
+    en_name: String,
+    #[serde(default)]
+    r#mod: String,
+    #[serde(default)]
+    mod_name: String,
+    #[serde(default)]
+    category: String,
+    #[serde(default)]
+    rarity: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    stats: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RawRecipe {
+    pub station: String,
+    pub ingredients: Vec<RawIngredient>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RawIngredient {
+    #[serde(default)]
+    pub item_id: Option<String>,
+    pub name: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CatalogItem {
+    pub id: String,
+    pub item_type: i32,
+    pub name: String,
+    pub en_name: String,
+    pub mod_key: &'static str,
+    pub mod_label: &'static str,
+    pub category: &'static str,
+    pub rarity: String,
+    pub summary: String,
+    pub stats: Vec<String>,
+    pub has_recipe: bool,
+    name_lower: String,
+    en_lower: String,
+    py_full: String,
+    py_initials: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SearchHit {
+    pub id: String,
+    pub item_type: i32,
+    pub name: String,
+    pub mod_key: &'static str,
+    pub mod_label: &'static str,
+    pub category: &'static str,
+    pub has_recipe: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SearchResponse {
+    pub total: usize,
+    pub items: Vec<SearchHit>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TreeNode {
+    pub id: Option<String>,
+    pub item_type: i32,
+    pub name: String,
+    pub count: u32,
+    pub station: Option<String>,
+    pub children: Vec<TreeNode>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MaterialTotal {
+    pub id: Option<String>,
+    pub item_type: i32,
+    pub name: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ItemDetail {
+    pub id: String,
+    pub item_type: i32,
+    pub name: String,
+    pub en_name: String,
+    pub mod_key: &'static str,
+    pub mod_label: &'static str,
+    pub category: &'static str,
+    pub rarity: String,
+    pub summary: String,
+    pub stats: Vec<String>,
+    pub station: Option<String>,
+    pub tree: Vec<TreeNode>,
+    pub total_materials: Vec<MaterialTotal>,
+    pub used_in: Vec<SearchHit>,
+}
+
+type CharIndex = HashMap<char, Vec<u32>>;
+type BigramIndex = HashMap<[u8; 2], Vec<u32>>;
+/// Pre-indexed item positions by `[mod_slot 0..5][cat_slot 0..5]` (`cat_slot 0` = all categories).
+type ModCatBuckets = [[Vec<u32>; 5]; 5];
+
+pub(crate) struct Catalog {
+    items: Vec<CatalogItem>,
+    by_id: HashMap<String, usize>,
+    recipes: HashMap<String, RawRecipe>,
+    used_in: HashMap<String, Vec<usize>>,
+    /// Inverted index: CJK/Unicode character -> sorted item indices containing that character.
+    char_index: CharIndex,
+    /// Inverted index: ASCII 2-byte gram -> sorted item indices matching name/en/pinyin/initials.
+    bigram_index: BigramIndex,
+    /// Pre-grouped indices for O(limit) empty-query mod/category toggles.
+    mod_cat_buckets: ModCatBuckets,
+}
+
+const CACHE_MAGIC: &[u8; 8] = b"AKCAT001";
+const CACHE_VERSION: u32 = 1;
+
+impl Catalog {
+    pub(crate) fn load_from_web_root(web_root: &Path) -> Self {
+        let data_dir = web_root.join("data");
+        let path = data_dir.join("catalog.json");
+        let cache_path = data_dir.join("catalog.cache.bin");
+        let source_sig = file_signature(&path);
+
+        if let Some((src_len, src_mtime)) = source_sig
+            && let Some(cached) = Self::load_binary_cache(&cache_path, src_len, src_mtime)
+        {
+            return cached;
+        }
+
+        let Ok(text) = fs::read_to_string(&path) else {
+            return Self::empty();
+        };
+        let Ok(raw) = serde_json::from_str::<RawCatalog>(&text) else {
+            return Self::empty();
+        };
+
+        let mut items = Vec::with_capacity(raw.items.len());
+        let mut by_id = HashMap::with_capacity(raw.items.len());
+
+        for r in raw.items {
+            if r.name.starts_with("Config//")
+                || r.name.starts_with("Error//")
+                || r.name.starts_with("Meta//")
+                || r.name.starts_with("ItemName.Fake_newchest")
+                || r.en_name.ends_with("Dummy")
+            {
+                continue;
+            }
+            if by_id.contains_key(&r.id) {
+                continue;
+            }
+
+            let (mod_key, mod_label) = normalize_mod(&r.r#mod, &r.mod_name);
+            let category = normalize_category(&r.category);
+            let (name, summary) = apply_zh_override(&r.id, r.name, r.summary);
+            let (py_full, py_initials) = compute_pinyin(&name);
+            let has_recipe = raw.recipes.contains_key(&r.id);
+
+            let idx = items.len();
+            by_id.insert(r.id.clone(), idx);
+            items.push(CatalogItem {
+                id: r.id,
+                item_type: r.item_type,
+                name_lower: name.to_lowercase(),
+                en_lower: r.en_name.to_lowercase(),
+                name,
+                en_name: r.en_name,
+                mod_key,
+                mod_label,
+                category,
+                rarity: r.rarity,
+                summary,
+                stats: r.stats,
+                has_recipe,
+                py_full,
+                py_initials,
+            });
+        }
+
+        let mut used_in: HashMap<String, Vec<usize>> = HashMap::new();
+        for (result_id, recipe) in &raw.recipes {
+            let Some(&res_idx) = by_id.get(result_id) else {
+                continue;
+            };
+            for ing in &recipe.ingredients {
+                if let Some(ing_id) = &ing.item_id {
+                    let list = used_in.entry(ing_id.clone()).or_default();
+                    if !list.contains(&res_idx) {
+                        list.push(res_idx);
+                    }
+                }
+            }
+        }
+
+        let (char_index, bigram_index) = build_inverted_index(&items);
+        let mod_cat_buckets = build_mod_cat_buckets(&items);
+
+        let catalog = Self {
+            items,
+            by_id,
+            recipes: raw.recipes,
+            used_in,
+            char_index,
+            bigram_index,
+            mod_cat_buckets,
+        };
+
+        if let Some((src_len, src_mtime)) = source_sig {
+            let _ = catalog.save_binary_cache(&cache_path, src_len, src_mtime);
+        }
+
+        catalog
+    }
+
+    fn save_binary_cache(
+        &self,
+        cache_path: &Path,
+        source_len: u64,
+        source_mtime_secs: u64,
+    ) -> std::io::Result<()> {
+        let mut buf = Vec::with_capacity(4 * 1024 * 1024);
+        buf.extend_from_slice(CACHE_MAGIC);
+        write_u32(&mut buf, CACHE_VERSION);
+        write_u64(&mut buf, source_len);
+        write_u64(&mut buf, source_mtime_secs);
+
+        write_u32(&mut buf, self.items.len() as u32);
+        for it in &self.items {
+            write_str(&mut buf, &it.id);
+            write_i32(&mut buf, it.item_type);
+            write_str(&mut buf, &it.name);
+            write_str(&mut buf, &it.en_name);
+            buf.push(mod_slot(it.mod_key) as u8);
+            buf.push(category_slot(it.category) as u8);
+            buf.push(u8::from(it.has_recipe));
+            write_str(&mut buf, &it.rarity);
+            write_str(&mut buf, &it.summary);
+            write_u32(&mut buf, it.stats.len() as u32);
+            for s in &it.stats {
+                write_str(&mut buf, s);
+            }
+            write_str(&mut buf, &it.name_lower);
+            write_str(&mut buf, &it.en_lower);
+            write_str(&mut buf, &it.py_full);
+            write_str(&mut buf, &it.py_initials);
+        }
+
+        write_u32(&mut buf, self.recipes.len() as u32);
+        for (id, rec) in &self.recipes {
+            write_str(&mut buf, id);
+            write_str(&mut buf, &rec.station);
+            write_u32(&mut buf, rec.ingredients.len() as u32);
+            for ing in &rec.ingredients {
+                match &ing.item_id {
+                    Some(iid) => {
+                        buf.push(1);
+                        write_str(&mut buf, iid);
+                    }
+                    None => buf.push(0),
+                }
+                write_str(&mut buf, &ing.name);
+                write_u32(&mut buf, ing.count);
+            }
+        }
+
+        write_u32(&mut buf, self.used_in.len() as u32);
+        for (id, indices) in &self.used_in {
+            write_str(&mut buf, id);
+            write_u32(&mut buf, indices.len() as u32);
+            for &idx in indices {
+                write_u32(&mut buf, idx as u32);
+            }
+        }
+
+        write_u32(&mut buf, self.char_index.len() as u32);
+        for (&ch, indices) in &self.char_index {
+            write_u32(&mut buf, ch as u32);
+            write_u32_slice(&mut buf, indices);
+        }
+
+        write_u32(&mut buf, self.bigram_index.len() as u32);
+        for (&bg, indices) in &self.bigram_index {
+            buf.extend_from_slice(&bg);
+            write_u32_slice(&mut buf, indices);
+        }
+
+        for mod_row in &self.mod_cat_buckets {
+            for bucket in mod_row {
+                write_u32_slice(&mut buf, bucket);
+            }
+        }
+
+        let tmp = cache_path.with_extension("bin.tmp");
+        fs::write(&tmp, &buf)?;
+        if fs::rename(&tmp, cache_path).is_err() {
+            fs::write(cache_path, &buf)?;
+            let _ = fs::remove_file(&tmp);
+        }
+        Ok(())
+    }
+
+    fn load_binary_cache(
+        cache_path: &Path,
+        expected_len: u64,
+        expected_mtime_secs: u64,
+    ) -> Option<Self> {
+        let bytes = fs::read(cache_path).ok()?;
+        let mut rd = BinReader::new(&bytes);
+        if rd.read_bytes(8)? != CACHE_MAGIC {
+            return None;
+        }
+        if rd.read_u32()? != CACHE_VERSION {
+            return None;
+        }
+        if rd.read_u64()? != expected_len || rd.read_u64()? != expected_mtime_secs {
+            return None;
+        }
+
+        let item_count = rd.read_u32()? as usize;
+        let mut items = Vec::with_capacity(item_count);
+        let mut by_id = HashMap::with_capacity(item_count);
+
+        for idx in 0..item_count {
+            let id = rd.read_string()?;
+            let item_type = rd.read_i32()?;
+            let name = rd.read_string()?;
+            let en_name = rd.read_string()?;
+            let (mod_key, mod_label) = mod_from_slot(rd.read_u8()?);
+            let category = category_from_slot(rd.read_u8()?);
+            let has_recipe = rd.read_u8()? != 0;
+            let rarity = rd.read_string()?;
+            let summary = rd.read_string()?;
+            let stat_count = rd.read_u32()? as usize;
+            let mut stats = Vec::with_capacity(stat_count);
+            for _ in 0..stat_count {
+                stats.push(rd.read_string()?);
+            }
+            let name_lower = rd.read_string()?;
+            let en_lower = rd.read_string()?;
+            let py_full = rd.read_string()?;
+            let py_initials = rd.read_string()?;
+
+            by_id.insert(id.clone(), idx);
+            items.push(CatalogItem {
+                id,
+                item_type,
+                name,
+                en_name,
+                mod_key,
+                mod_label,
+                category,
+                rarity,
+                summary,
+                stats,
+                has_recipe,
+                name_lower,
+                en_lower,
+                py_full,
+                py_initials,
+            });
+        }
+
+        let recipe_count = rd.read_u32()? as usize;
+        let mut recipes = HashMap::with_capacity(recipe_count);
+        for _ in 0..recipe_count {
+            let id = rd.read_string()?;
+            let station = rd.read_string()?;
+            let ing_count = rd.read_u32()? as usize;
+            let mut ingredients = Vec::with_capacity(ing_count);
+            for _ in 0..ing_count {
+                let has_iid = rd.read_u8()? != 0;
+                let item_id = if has_iid {
+                    Some(rd.read_string()?)
+                } else {
+                    None
+                };
+                let name = rd.read_string()?;
+                let count = rd.read_u32()?;
+                ingredients.push(RawIngredient {
+                    item_id,
+                    name,
+                    count,
+                });
+            }
+            recipes.insert(
+                id,
+                RawRecipe {
+                    station,
+                    ingredients,
+                },
+            );
+        }
+
+        let used_in_count = rd.read_u32()? as usize;
+        let mut used_in = HashMap::with_capacity(used_in_count);
+        for _ in 0..used_in_count {
+            let id = rd.read_string()?;
+            let n = rd.read_u32()? as usize;
+            let mut list = Vec::with_capacity(n);
+            for _ in 0..n {
+                list.push(rd.read_u32()? as usize);
+            }
+            used_in.insert(id, list);
+        }
+
+        let char_count = rd.read_u32()? as usize;
+        let mut char_index = HashMap::with_capacity(char_count);
+        for _ in 0..char_count {
+            let ch = char::from_u32(rd.read_u32()?)?;
+            let indices = rd.read_u32_vec()?;
+            char_index.insert(ch, indices);
+        }
+
+        let bg_count = rd.read_u32()? as usize;
+        let mut bigram_index = HashMap::with_capacity(bg_count);
+        for _ in 0..bg_count {
+            let b = rd.read_bytes(2)?;
+            let indices = rd.read_u32_vec()?;
+            bigram_index.insert([b[0], b[1]], indices);
+        }
+
+        let mut mod_cat_buckets: ModCatBuckets = Default::default();
+        for mod_row in &mut mod_cat_buckets {
+            for bucket in mod_row {
+                *bucket = rd.read_u32_vec()?;
+            }
+        }
+
+        Some(Self {
+            items,
+            by_id,
+            recipes,
+            used_in,
+            char_index,
+            bigram_index,
+            mod_cat_buckets,
+        })
+    }
+
+    pub(crate) fn empty() -> Self {
+        Self {
+            items: Vec::new(),
+            by_id: HashMap::new(),
+            recipes: HashMap::new(),
+            used_in: HashMap::new(),
+            char_index: HashMap::new(),
+            bigram_index: HashMap::new(),
+            mod_cat_buckets: Default::default(),
+        }
+    }
+
+    /// Searches all items using Chinese, English, full Pinyin, and Pinyin initials
+    /// backed by a CJK-char + ASCII-bigram inverted index for sub-millisecond lookups.
+    /// `mods_mask`: bit0=vanilla, bit1=calamity, bit2=thorium, bit3=magicstorage, bit4=other.
+    pub(crate) fn search(
+        &self,
+        query: &str,
+        mods_mask: u32,
+        category: &str,
+        offset: usize,
+        limit: usize,
+    ) -> SearchResponse {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return self.search_by_buckets(mods_mask, category, offset, limit);
+        }
+
+        let q_nospace: String = q.chars().filter(|c| !c.is_whitespace()).collect();
+        let mut total = 0usize;
+        let mut hits = Vec::with_capacity(limit.min(64));
+
+        // Fast path: narrow candidates via inverted index when query has indexable tokens
+        if let Some(candidates) = self.candidate_indices(&q_nospace) {
+            for &idx in candidates {
+                let it = &self.items[idx as usize];
+                if (mods_mask & mod_bit(it.mod_key)) == 0 {
+                    continue;
+                }
+                if category != "all" && it.category != category {
+                    continue;
+                }
+                if !matches_item(it, &q, &q_nospace) {
+                    continue;
+                }
+                if total >= offset && hits.len() < limit {
+                    hits.push(make_search_hit(it));
+                }
+                total += 1;
+            }
+            return SearchResponse { total, items: hits };
+        }
+
+        for it in &self.items {
+            if (mods_mask & mod_bit(it.mod_key)) == 0 {
+                continue;
+            }
+            if category != "all" && it.category != category {
+                continue;
+            }
+            if !matches_item(it, &q, &q_nospace) {
+                continue;
+            }
+            if total >= offset && hits.len() < limit {
+                hits.push(make_search_hit(it));
+            }
+            total += 1;
+        }
+
+        SearchResponse { total, items: hits }
+    }
+
+    /// O(offset + limit) k-way merge across the enabled `(mod, category)` buckets.
+    fn search_by_buckets(
+        &self,
+        mods_mask: u32,
+        category: &str,
+        offset: usize,
+        limit: usize,
+    ) -> SearchResponse {
+        let cat_idx = category_slot(category);
+        let mut active: [&[u32]; 5] = [&[]; 5];
+        let mut active_len = 0usize;
+        let mut total = 0usize;
+
+        for (mod_idx, buckets) in self.mod_cat_buckets.iter().enumerate() {
+            if (mods_mask & (1u32 << mod_idx)) != 0 {
+                let slice = buckets[cat_idx].as_slice();
+                if !slice.is_empty() {
+                    total += slice.len();
+                    active[active_len] = slice;
+                    active_len += 1;
+                }
+            }
+        }
+
+        if limit == 0 || offset >= total || active_len == 0 {
+            return SearchResponse {
+                total,
+                items: Vec::new(),
+            };
+        }
+
+        // Single enabled mod bucket: direct O(limit) slice without k-way merge
+        if active_len == 1 {
+            let slice = active[0];
+            let end = (offset + limit).min(slice.len());
+            let items = slice[offset..end]
+                .iter()
+                .map(|&idx| make_search_hit(&self.items[idx as usize]))
+                .collect();
+            return SearchResponse { total, items };
+        }
+
+        // K-way merge preserving canonical catalog index order, stopping after offset + limit
+        let mut cursors = [0usize; 5];
+        let mut hits = Vec::with_capacity(limit.min(64));
+        let mut seen = 0usize;
+        let target = offset.saturating_add(limit);
+
+        while seen < target {
+            let mut best_k = usize::MAX;
+            let mut best_idx = u32::MAX;
+            for k in 0..active_len {
+                let c = cursors[k];
+                if c < active[k].len() {
+                    let v = active[k][c];
+                    if v < best_idx {
+                        best_idx = v;
+                        best_k = k;
+                    }
+                }
+            }
+            if best_k == usize::MAX {
+                break;
+            }
+            cursors[best_k] += 1;
+            if seen >= offset {
+                hits.push(make_search_hit(&self.items[best_idx as usize]));
+            }
+            seen += 1;
+        }
+
+        SearchResponse { total, items: hits }
+    }
+
+    /// Returns the smallest inverted-index posting list covering `q_nospace`, or `None` if empty/1-ASCII.
+    fn candidate_indices(&self, q_nospace: &str) -> Option<&[u32]> {
+        if q_nospace.is_empty() {
+            return None;
+        }
+        let mut best: Option<&[u32]> = None;
+
+        for ch in q_nospace.chars() {
+            if !ch.is_ascii() {
+                let list = self.char_index.get(&ch).map(Vec::as_slice).unwrap_or(&[]);
+                if best.is_none_or(|b| list.len() < b.len()) {
+                    best = Some(list);
+                }
+            }
+        }
+
+        let bytes = q_nospace.as_bytes();
+        for win in bytes.windows(2) {
+            if win[0].is_ascii_alphanumeric() && win[1].is_ascii_alphanumeric() {
+                let list = self
+                    .bigram_index
+                    .get(&[win[0], win[1]])
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                if best.is_none_or(|b| list.len() < b.len()) {
+                    best = Some(list);
+                }
+            }
+        }
+
+        best
+    }
+
+    pub(crate) fn detail(&self, id: &str) -> Option<ItemDetail> {
+        let &idx = self.by_id.get(id)?;
+        let it = &self.items[idx];
+        let recipe = self.recipes.get(id);
+
+        let mut tree = Vec::new();
+        let mut totals_map: HashMap<String, MaterialTotal> = HashMap::new();
+
+        if let Some(rec) = recipe {
+            let mut ancestors = HashSet::new();
+            ancestors.insert(it.id.clone());
+            for ing in &rec.ingredients {
+                tree.push(self.build_tree_node(ing, 0, &ancestors));
+                self.collect_totals(ing, 1, 0, &ancestors, &mut totals_map);
+            }
+        }
+
+        let mut total_materials: Vec<MaterialTotal> = totals_map.into_values().collect();
+        total_materials.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+
+        let used_in = self
+            .used_in
+            .get(id)
+            .map(|indices| {
+                indices
+                    .iter()
+                    .take(16)
+                    .map(|&i| {
+                        let u = &self.items[i];
+                        SearchHit {
+                            id: u.id.clone(),
+                            item_type: u.item_type,
+                            name: u.name.clone(),
+                            mod_key: u.mod_key,
+                            mod_label: u.mod_label,
+                            category: u.category,
+                            has_recipe: u.has_recipe,
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        Some(ItemDetail {
+            id: it.id.clone(),
+            item_type: it.item_type,
+            name: it.name.clone(),
+            en_name: it.en_name.clone(),
+            mod_key: it.mod_key,
+            mod_label: it.mod_label,
+            category: it.category,
+            rarity: it.rarity.clone(),
+            summary: it.summary.clone(),
+            stats: it.stats.clone(),
+            station: recipe.map(|r| r.station.clone()),
+            tree,
+            total_materials,
+            used_in,
+        })
+    }
+
+    pub(crate) fn find_id_by_name(&self, query: &str) -> Option<String> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return None;
+        }
+        if let Some(it) = self
+            .items
+            .iter()
+            .find(|it| it.name_lower == q || it.en_lower == q)
+        {
+            return Some(it.id.clone());
+        }
+        let q_ns: String = q.chars().filter(|c| !c.is_whitespace()).collect();
+        self.items
+            .iter()
+            .find(|it| matches_item(it, &q, &q_ns))
+            .map(|it| it.id.clone())
+    }
+
+    fn build_tree_node(
+        &self,
+        ing: &RawIngredient,
+        depth: usize,
+        ancestors: &HashSet<String>,
+    ) -> TreeNode {
+        let linked = ing
+            .item_id
+            .as_deref()
+            .and_then(|id| self.by_id.get(id).map(|&i| &self.items[i]));
+
+        let mut children = Vec::new();
+        let mut station = None;
+
+        if let Some(item) = linked
+            && depth < 4
+            && !ancestors.contains(&item.id)
+            && let Some(rec) = self.recipes.get(&item.id)
+        {
+            station = Some(rec.station.clone());
+            let mut next = ancestors.clone();
+            next.insert(item.id.clone());
+            for sub in &rec.ingredients {
+                children.push(self.build_tree_node(sub, depth + 1, &next));
+            }
+        }
+
+        TreeNode {
+            id: linked.map(|l| l.id.clone()),
+            item_type: linked.map_or(0, |l| l.item_type),
+            name: linked.map_or_else(|| ing.name.clone(), |l| l.name.clone()),
+            count: ing.count,
+            station,
+            children,
+        }
+    }
+
+    fn collect_totals(
+        &self,
+        ing: &RawIngredient,
+        mult: u32,
+        depth: usize,
+        ancestors: &HashSet<String>,
+        out: &mut HashMap<String, MaterialTotal>,
+    ) {
+        let needed = ing.count.saturating_mul(mult);
+        let linked = ing
+            .item_id
+            .as_deref()
+            .and_then(|id| self.by_id.get(id).map(|&i| &self.items[i]));
+
+        if let Some(item) = linked
+            && depth < 7
+            && !ancestors.contains(&item.id)
+            && let Some(rec) = self.recipes.get(&item.id)
+            && !rec.ingredients.is_empty()
+        {
+            let mut next = ancestors.clone();
+            next.insert(item.id.clone());
+            for sub in &rec.ingredients {
+                self.collect_totals(sub, needed, depth + 1, &next, out);
+            }
+            return;
+        }
+
+        let key = linked.map_or_else(|| ing.name.clone(), |l| l.id.clone());
+        out.entry(key)
+            .and_modify(|e| e.count = e.count.saturating_add(needed))
+            .or_insert_with(|| MaterialTotal {
+                id: linked.map(|l| l.id.clone()),
+                item_type: linked.map_or(0, |l| l.item_type),
+                name: linked.map_or_else(|| ing.name.clone(), |l| l.name.clone()),
+                count: needed,
+            });
+    }
+}
+
+fn matches_item(it: &CatalogItem, q: &str, q_nospace: &str) -> bool {
+    it.name_lower.contains(q)
+        || it.en_lower.contains(q)
+        || (!q_nospace.is_empty()
+            && (it.py_full.contains(q_nospace) || it.py_initials.contains(q_nospace)))
+}
+
+fn compute_pinyin(text: &str) -> (String, String) {
+    let mut full = String::with_capacity(text.len() * 2);
+    let mut initials = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if let Some(py) = ch.to_pinyin() {
+            let plain = py.plain();
+            full.push_str(plain);
+            if let Some(first) = plain.chars().next() {
+                initials.push(first);
+            }
+        } else if ch.is_ascii_alphanumeric() {
+            let lo = ch.to_ascii_lowercase();
+            full.push(lo);
+            initials.push(lo);
+        }
+    }
+    (full, initials)
+}
+
+fn mod_bit(mod_key: &str) -> u32 {
+    match mod_key {
+        "vanilla" => 1 << 0,
+        "calamity" => 1 << 1,
+        "thorium" => 1 << 2,
+        "magicstorage" => 1 << 3,
+        _ => 1 << 4,
+    }
+}
+
+fn normalize_mod(m: &str, mod_name: &str) -> (&'static str, &'static str) {
+    let mn = mod_name.to_ascii_lowercase();
+    if mn == "magicstorage" || m == "magicstorage" {
+        return ("magicstorage", "魔储");
+    }
+    if m == "calamity"
+        || mn.contains("calamity")
+        || mn == "ragnarokmod"
+        || mn.contains("infernaleclipse")
+    {
+        return ("calamity", "灾厄");
+    }
+    if m == "thorium" || mn.contains("thorium") {
+        return ("thorium", "瑟银");
+    }
+    if mn.is_empty() || mn == "vanilla" || mn == "terraria" {
+        return ("vanilla", "原版");
+    }
+    ("other", "辅助")
+}
+
+fn normalize_category(c: &str) -> &'static str {
+    match c {
+        "weapon" => "weapon",
+        "accessory" => "accessory",
+        "tool" => "tool",
+        _ => "material",
+    }
+}
+
+fn apply_zh_override(id: &str, name: String, summary: String) -> (String, String) {
+    match id {
+        "MagicStorage:DecraftingAccess" => (
+            "微光拆解单元".to_owned(),
+            "接入魔法存储网络后可直接对仓库物品执行微光转化与拆解。".to_owned(),
+        ),
+        "MagicStorage:StorageExtractor" => (
+            "存储核心扳手".to_owned(),
+            "右键存储单元取出存储核心模块，连同内部全部物品无损打包搬家。".to_owned(),
+        ),
+        "MagicStorage:StorageSecurity" => (
+            "存储安全魔杖".to_owned(),
+            "左键存储核心管理联机密码锁，防止他人误拿仓库物品。".to_owned(),
+        ),
+        "MagicStorage:StorageUnitEmpty" => (
+            "空存储单元".to_owned(),
+            "已取出核心的单元外壳，手持存储核心模块右键即可无损还原。".to_owned(),
+        ),
+        "MagicStorage:StorageCore" => (
+            "存储核心模块(基础)".to_owned(),
+            "封装了基础存储单元(40格)全部物品的数据核心，右键空存储单元装回。".to_owned(),
+        ),
+        "MagicStorage:StorageCoreDemonite" => (
+            "存储核心模块(魔金)".to_owned(),
+            "封装了魔金存储单元(80格)全部物品的数据核心。".to_owned(),
+        ),
+        "MagicStorage:StorageCoreCrimtane" => (
+            "存储核心模块(猩红)".to_owned(),
+            "封装了猩红存储单元(80格)全部物品的数据核心。".to_owned(),
+        ),
+        "MagicStorage:StorageCoreHellstone" => (
+            "存储核心模块(狱岩)".to_owned(),
+            "封装了狱岩存储单元(120格)全部物品的数据核心。".to_owned(),
+        ),
+        "MagicStorage:StorageCoreHallowed" => (
+            "存储核心模块(神圣)".to_owned(),
+            "封装了神圣存储单元(160格)全部物品的数据核心。".to_owned(),
+        ),
+        "MagicStorage:StorageCoreBlueChlorophyte" => (
+            "存储核心模块(蓝叶绿)".to_owned(),
+            "封装了蓝色叶绿存储单元(240格)全部物品的数据核心。".to_owned(),
+        ),
+        "MagicStorage:StorageCoreLuminite" => (
+            "存储核心模块(夜明)".to_owned(),
+            "封装了夜明存储单元(320格)全部物品的数据核心。".to_owned(),
+        ),
+        "MagicStorage:StorageCoreTerra" => (
+            "存储核心模块(泰拉)".to_owned(),
+            "封装了泰拉存储单元(640格)全部物品的数据核心。".to_owned(),
+        ),
+        "MagicStorage:PortableCraftingAccessPreHM" => (
+            "基础便携远程制作装置".to_owned(),
+            "右键绑定制作单元后可在1000格内随身远程合成。".to_owned(),
+        ),
+        "MagicStorage:PortableCraftingAccessHM" => (
+            "进阶便携远程制作装置".to_owned(),
+            "右键绑定制作单元后可在3000格内随身远程合成。".to_owned(),
+        ),
+        "MagicStorage:CreativeStorageUnit" => (
+            "创造存储单元".to_owned(),
+            "无限容量存储单元，创造/测试模式专用。".to_owned(),
+        ),
+        "MagicStorage:EnvironmentAccess" => (
+            "存储网络配置单元".to_owned(),
+            "用于管理其它模组接入魔法存储的跨模组兼容模块。".to_owned(),
+        ),
+        _ => (name, summary),
+    }
+}
+
+fn push_unique_sorted(list: &mut Vec<u32>, idx: u32) {
+    if list.last().copied() != Some(idx) {
+        list.push(idx);
+    }
+}
+
+fn index_ascii_bigrams(s: &str, idx: u32, bigrams: &mut HashMap<[u8; 2], Vec<u32>>) {
+    let bytes = s.as_bytes();
+    for win in bytes.windows(2) {
+        if win[0].is_ascii_alphanumeric() && win[1].is_ascii_alphanumeric() {
+            let list = bigrams.entry([win[0], win[1]]).or_default();
+            push_unique_sorted(list, idx);
+        }
+    }
+}
+
+fn make_search_hit(it: &CatalogItem) -> SearchHit {
+    SearchHit {
+        id: it.id.clone(),
+        item_type: it.item_type,
+        name: it.name.clone(),
+        mod_key: it.mod_key,
+        mod_label: it.mod_label,
+        category: it.category,
+        has_recipe: it.has_recipe,
+    }
+}
+
+fn mod_slot(mod_key: &str) -> usize {
+    match mod_key {
+        "vanilla" => 0,
+        "calamity" => 1,
+        "thorium" => 2,
+        "magicstorage" => 3,
+        _ => 4,
+    }
+}
+
+fn category_slot(cat: &str) -> usize {
+    match cat {
+        "weapon" => 1,
+        "accessory" => 2,
+        "tool" => 3,
+        "material" => 4,
+        _ => 0,
+    }
+}
+
+fn mod_from_slot(slot: u8) -> (&'static str, &'static str) {
+    match slot {
+        0 => ("vanilla", "原版"),
+        1 => ("calamity", "灾厄"),
+        2 => ("thorium", "瑟银"),
+        3 => ("magicstorage", "魔储"),
+        _ => ("other", "辅助"),
+    }
+}
+
+fn category_from_slot(slot: u8) -> &'static str {
+    match slot {
+        1 => "weapon",
+        2 => "accessory",
+        3 => "tool",
+        _ => "material",
+    }
+}
+
+fn file_signature(path: &Path) -> Option<(u64, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some((meta.len(), mtime))
+}
+
+fn write_u32(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+fn write_i32(out: &mut Vec<u8>, v: i32) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+fn write_u64(out: &mut Vec<u8>, v: u64) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+fn write_str(out: &mut Vec<u8>, s: &str) {
+    write_u32(out, s.len() as u32);
+    out.extend_from_slice(s.as_bytes());
+}
+
+fn write_u32_slice(out: &mut Vec<u8>, vals: &[u32]) {
+    write_u32(out, vals.len() as u32);
+    for &v in vals {
+        write_u32(out, v);
+    }
+}
+
+struct BinReader<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> BinReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, pos: 0 }
+    }
+
+    fn read_bytes(&mut self, n: usize) -> Option<&'a [u8]> {
+        let end = self.pos.checked_add(n)?;
+        let slice = self.data.get(self.pos..end)?;
+        self.pos = end;
+        Some(slice)
+    }
+
+    fn read_u8(&mut self) -> Option<u8> {
+        Some(self.read_bytes(1)?[0])
+    }
+
+    fn read_u32(&mut self) -> Option<u32> {
+        let b = self.read_bytes(4)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn read_i32(&mut self) -> Option<i32> {
+        let b = self.read_bytes(4)?;
+        Some(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn read_u64(&mut self) -> Option<u64> {
+        let b = self.read_bytes(8)?;
+        Some(u64::from_le_bytes([
+            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+        ]))
+    }
+
+    fn read_string(&mut self) -> Option<String> {
+        let n = self.read_u32()? as usize;
+        let bytes = self.read_bytes(n)?;
+        std::str::from_utf8(bytes).ok().map(str::to_owned)
+    }
+
+    fn read_u32_vec(&mut self) -> Option<Vec<u32>> {
+        let n = self.read_u32()? as usize;
+        let byte_len = n.checked_mul(4)?;
+        let bytes = self.read_bytes(byte_len)?;
+        let mut out = Vec::with_capacity(n);
+        for chunk in bytes.as_chunks::<4>().0 {
+            out.push(u32::from_le_bytes(*chunk));
+        }
+        Some(out)
+    }
+}
+
+fn build_mod_cat_buckets(items: &[CatalogItem]) -> ModCatBuckets {
+    let mut buckets: ModCatBuckets = Default::default();
+    for (i, it) in items.iter().enumerate() {
+        let idx = i as u32;
+        let ms = mod_slot(it.mod_key);
+        let cs = category_slot(it.category);
+        buckets[ms][0].push(idx);
+        if cs > 0 {
+            buckets[ms][cs].push(idx);
+        }
+    }
+    buckets
+}
+
+fn build_inverted_index(items: &[CatalogItem]) -> (CharIndex, BigramIndex) {
+    let mut char_index: HashMap<char, Vec<u32>> = HashMap::with_capacity(4096);
+    let mut bigram_index: HashMap<[u8; 2], Vec<u32>> = HashMap::with_capacity(2048);
+
+    for (i, it) in items.iter().enumerate() {
+        let idx = i as u32;
+        for ch in it.name_lower.chars() {
+            if !ch.is_ascii() {
+                let list = char_index.entry(ch).or_default();
+                push_unique_sorted(list, idx);
+            }
+        }
+        index_ascii_bigrams(&it.name_lower, idx, &mut bigram_index);
+        index_ascii_bigrams(&it.en_lower, idx, &mut bigram_index);
+        index_ascii_bigrams(&it.py_full, idx, &mut bigram_index);
+        index_ascii_bigrams(&it.py_initials, idx, &mut bigram_index);
+    }
+
+    (char_index, bigram_index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn computes_chinese_pinyin_and_initials() {
+        let (full, init) = compute_pinyin("天顶剑");
+        assert_eq!(full, "tiandingjian");
+        assert_eq!(init, "tdj");
+
+        let (full2, init2) = compute_pinyin("存储核心");
+        assert_eq!(full2, "cunchuhexin");
+        assert_eq!(init2, "cchx");
+    }
+
+    #[test]
+    fn inverted_index_matches_chinese_english_and_pinyin() {
+        let (py_full, py_initials) = compute_pinyin("天顶剑");
+        let items = vec![CatalogItem {
+            id: "Vanilla:Zenith".to_owned(),
+            item_type: 4956,
+            name: "天顶剑".to_owned(),
+            en_name: "Zenith".to_owned(),
+            name_lower: "天顶剑".to_owned(),
+            en_lower: "zenith".to_owned(),
+            mod_key: "vanilla",
+            mod_label: "原版",
+            category: "weapon",
+            rarity: "稀有度 15".to_owned(),
+            summary: String::new(),
+            stats: Vec::new(),
+            has_recipe: true,
+            py_full,
+            py_initials,
+        }];
+        let (char_index, bigram_index) = build_inverted_index(&items);
+        let mod_cat_buckets = build_mod_cat_buckets(&items);
+        let cat = Catalog {
+            items,
+            by_id: HashMap::new(),
+            recipes: HashMap::new(),
+            used_in: HashMap::new(),
+            char_index,
+            bigram_index,
+            mod_cat_buckets,
+        };
+
+        for q in ["天顶", "zen", "tianding", "tdj"] {
+            let res = cat.search(q, 0b11111, "all", 0, 10);
+            assert_eq!(res.total, 1, "query {q} should match Zenith");
+        }
+        assert_eq!(cat.search("", 0b00001, "weapon", 0, 10).total, 1);
+        assert_eq!(cat.search("", 0b00010, "all", 0, 10).total, 0);
+        assert_eq!(cat.search("zzz", 0b11111, "all", 0, 10).total, 0);
+
+        let cache = std::env::temp_dir().join("akashic_catalog_test_cache.bin");
+        cat.save_binary_cache(&cache, 1234, 5678)
+            .expect("save binary cache");
+        let reloaded =
+            Catalog::load_binary_cache(&cache, 1234, 5678).expect("reload matching binary cache");
+        assert_eq!(reloaded.search("tdj", 0b11111, "all", 0, 10).total, 1);
+        assert_eq!(reloaded.search("", 0b00001, "weapon", 0, 10).total, 1);
+        assert!(Catalog::load_binary_cache(&cache, 9999, 5678).is_none());
+        let _ = fs::remove_file(&cache);
+    }
+}
