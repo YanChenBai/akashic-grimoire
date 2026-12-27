@@ -1336,22 +1336,36 @@ export default function App() {
                 queryDirtyFrames = 1;
               }} />
             </Show>
-            <HStack spacing={1} background="#b99c6b" padding={1}>
+            <HStack spacing={8}>
               <For each={["来源", "分类", "职业"] as const}>
-                {(name) => (
-                  <HStack width={108} height={26} align="center" justify="between" padding={[0, 9, 0, 9]}
-                    background={filterPanel() === name ? "#76431f" : "#fff4db"}
-                    pressedBackground="#e6cf9f"
-                    onPress={() => {
-                      sfxClick();
-                      setFilterPanel(filterPanel() === name ? null : name);
-                    }}>
-                    <Text role="caption" color={filterPanel() === name ? "#ffdf9a" : "#89623b"}>{name}</Text>
-                    <Text role="strong" color={filterPanel() === name ? "#fffaf0" : filterValue(name) === "全部" ? "#422815" : "#922e1c"}>
-                      {filterValue(name)}
-                    </Text>
-                  </HStack>
-                )}
+                {(name) => {
+                  const open = () => filterPanel() === name;
+                  const filtered = () => filterValue(name) !== "全部";
+                  const ink = () => open() ? "#ffdf9a" : filtered() ? "#922e1c" : "#78512d";
+                  return (
+                    <HStack part="button" width={126} height={28} align="center" spacing={6}
+                      padding={[0, 8, 0, 8]}
+                      background={open() ? "#814522" : filtered() ? "#f9dfb1" : "#f5e6c8"}
+                      pressedBackground={open() ? "#603317" : "#e6cf9f"}
+                      onPress={() => {
+                        sfxClick();
+                        setFilterPanel(open() ? null : name);
+                      }}>
+                      <Text role="caption" color={ink()}>{name}</Text>
+                      <VStack width={1} height={14} background={open() ? "#bd8c55" : "#c3a374"} />
+                      <VStack grow={1} align="center">
+                        <Text role="strong" lines={1} color={open() ? "#fffaf0" : filtered() ? "#922e1c" : "#422815"}>
+                          {filterValue(name)}
+                        </Text>
+                      </VStack>
+                      <VStack align="center" width={9}>
+                        <For each={[9, 7, 5, 3, 1]}>
+                          {(w) => <VStack width={open() ? 10 - w : w} height={1} background={ink()} />}
+                        </For>
+                      </VStack>
+                    </HStack>
+                  );
+                }}
               </For>
             </HStack>
             <HStack width={84} justify="center" align="center">
@@ -1363,7 +1377,7 @@ export default function App() {
             }} />
           </HStack>
           <Show when={filterPanel()}>
-            <HStack align="center" spacing={6} padding={[5, 9, 5, 9]} background="#f8ebce">
+            <HStack align="center" spacing={6} padding={[5, 9, 5, 9]} background="#f8ebce" borderWidth={1} borderColor="#c3a374">
               <Show when={filterPanel() === "来源"}>
                 <Text role="caption" color="#75471f">来源可多选</Text>
                 <BookButton label="全部" active={modsMask() === ALL_MODS}
