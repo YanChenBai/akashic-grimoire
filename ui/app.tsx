@@ -226,7 +226,7 @@ function CraftingStation(props: { name: string }) {
 
   return (
     <HStack spacing={6} align="center">
-      <Text role="caption" color="#6e4c2e">制作站</Text>
+      <Text role="caption" color="#6e4c2e">制作站：</Text>
       <For each={names()}>
         {(name, index) => {
           const type = findItemTypeByName(name);
@@ -236,7 +236,7 @@ function CraftingStation(props: { name: string }) {
                 <Text role="caption" color="#805731">/</Text>
               </Show>
               <Show when={type > 0}>
-                <SpriteSlot itemType={type} size={32} />
+                <SpriteSlot itemType={type} size={23} unframed />
               </Show>
               <Text role="caption" color="#7c4a0c" lines={1}>{name}</Text>
             </HStack>
@@ -1543,7 +1543,7 @@ export default function App() {
                         (b.summonItems?.length ?? 0) >= 2
                           ? 586
                           : (b.summonItems?.length ?? 0) === 1
-                            ? 456
+                            ? 432
                             : 360
                       }
                       padding={[12, 12, 12, 14]}
@@ -1667,7 +1667,7 @@ export default function App() {
                                     onPress={() => navigateByName(sName)}
                                   >
                                     <HStack spacing={6} align="center" grow={1}>
-                                      <SpriteSlot itemType={sType()} size={36} />
+                                      <SpriteSlot itemType={sType()} size={28} />
                                       <Text role="strong" color="#362010" lines={1}>
                                         {sName}
                                       </Text>
@@ -1700,7 +1700,7 @@ export default function App() {
                                                 spacing={4}
                                                 align="center"
                                                 justify="between"
-                                                background="#f5e7cb"
+                                                background="#f7ebd1"
                                                 pressedBackground="#e6cf9f"
                                                 onPress={() =>
                                                   i1.id
@@ -1709,7 +1709,7 @@ export default function App() {
                                                 }
                                               >
                                                 <HStack spacing={4} align="center" grow={1}>
-                                                  <SpriteSlot itemType={i1.itemType} size={32} />
+                                                  <SpriteSlot itemType={i1.itemType} size={24} unframed />
                                                   <Text role="caption" color="#362010" lines={1}>
                                                     {i1.name}
                                                   </Text>
@@ -1725,7 +1725,7 @@ export default function App() {
                                                     spacing={4}
                                                     align="center"
                                                     justify="between"
-                                                    background="#f5e7cb"
+                                                    background="#f7ebd1"
                                                     pressedBackground="#e6cf9f"
                                                     onPress={() =>
                                                       ing2().id
@@ -1734,10 +1734,7 @@ export default function App() {
                                                     }
                                                   >
                                                     <HStack spacing={4} align="center" grow={1}>
-                                                      <SpriteSlot
-                                                        itemType={ing2().itemType}
-                                                        size={32}
-                                                      />
+                                                      <SpriteSlot itemType={ing2().itemType} size={24} unframed />
                                                       <Text role="caption" color="#362010" lines={1}>
                                                         {ing2().name}
                                                       </Text>
@@ -1759,49 +1756,35 @@ export default function App() {
                         </VStack>
                       </Show>
 
-
                       <VStack spacing={5}>
                         <Text role="strong" color="#8c4e0e">
                           核心掉落
                         </Text>
                         <VStack spacing={5}>
                           <For each={chunkPairs(b.drops)}>
-                            {([d1, d2]) => (
+                            {(row) => (
                               <HStack spacing={5}>
-                                <HStack
-                                  part="button"
-                                  grow={1}
-                                  padding={[3, 7, 3, 5]}
-                                  spacing={5}
-                                  align="center"
-                                  background="#f5e6c8"
-                                  pressedBackground="#e6cf9f"
-                                  onPress={() => navigateByName(d1)}
-                                >
-                                  <SpriteSlot itemType={findItemTypeByName(d1)} size={26} />
-                                  <Text role="caption" color="#362010" lines={1}>
-                                    {d1}
-                                  </Text>
-                                </HStack>
-                                <Show when={d2} fallback={<VStack grow={1} />}>
-                                  {(drop2) => (
-                                    <HStack
-                                      part="button"
-                                      grow={1}
-                                      padding={[3, 7, 3, 5]}
-                                      spacing={5}
-                                      align="center"
-                                      background="#f5e6c8"
-                                      pressedBackground="#e6cf9f"
-                                      onPress={() => navigateByName(drop2())}
-                                    >
-                                      <SpriteSlot itemType={findItemTypeByName(drop2())} size={26} />
-                                      <Text role="caption" color="#362010" lines={1}>
-                                        {drop2()}
-                                      </Text>
-                                    </HStack>
-                                  )}
-                                </Show>
+                                <For each={row}>
+                                  {(drop) => {
+                                    if (!drop) return <VStack grow={1} />;
+                                    const type = findItemTypeByName(drop);
+                                    return (
+                                      <HStack
+                                        part={type ? "button" : undefined}
+                                        grow={1}
+                                        padding={[3, 7, 3, 5]}
+                                        spacing={5}
+                                        align="center"
+                                        onPress={type ? () => navigateByName(drop) : undefined}
+                                      >
+                                        <Show when={type > 0}>
+                                          <SpriteSlot itemType={type} size={26} />
+                                        </Show>
+                                        <Text role="caption" color="#362010" lines={1}>{drop}</Text>
+                                      </HStack>
+                                    );
+                                  }}
+                                </For>
                               </HStack>
                             )}
                           </For>

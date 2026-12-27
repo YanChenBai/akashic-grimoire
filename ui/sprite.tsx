@@ -298,7 +298,7 @@ export function BossSlot(props: {
 }
 
 /** Dark-navy pixel item slot displaying the real Terraria item texture with preserved aspect ratio. */
-export function SpriteSlot(props: { itemType: number; size: number }) {
+export function SpriteSlot(props: { itemType: number; size: number; unframed?: boolean }) {
   let imgId = 0;
   let hostId = 0;
   let alive = true;
@@ -321,7 +321,7 @@ export function SpriteSlot(props: { itemType: number; size: number }) {
       ops.setProp(imgId, P_DISPLAY, 1);
       return;
     }
-    const pad = size >= 40 ? 6 : 3;
+    const pad = props.unframed ? 0 : size >= 40 ? 6 : 3;
     const maxDim = Math.max(8, size - pad * 2);
     const scale = Math.min(maxDim / info.width, maxDim / info.height);
     const drawW = Math.max(4, Math.round(info.width * scale));
@@ -414,9 +414,9 @@ export function SpriteSlot(props: { itemType: number; size: number }) {
     <VStack
       width={props.size}
       height={props.size}
-      background="#1d2b44"
+      background={props.unframed ? undefined : "#1d2b44"}
       borderColor="#3e2514"
-      borderWidth={2}
+      borderWidth={props.unframed ? 0 : 2}
       ref={(inst: Instance) => {
         hostId = inst.node.id;
         update();

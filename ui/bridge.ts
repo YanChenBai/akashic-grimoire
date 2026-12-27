@@ -351,7 +351,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           summon: "风暴信号弹",
           summonItems: ["风暴信号弹"],
           biome: "沙漠地表",
-          drops: ["沙石锭", "雷鸣爪"],
+          drops: ["砂石锭", "鹰雷爪"],
         },
         {
           id: "eye_of_cthulhu",
@@ -375,7 +375,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           summonItems: ["荒漠吊坠"],
           biome: "沙漠",
           desc: "灾厄首个 Boss，击杀后解锁沉沦之海 NPC「海王」与海棱晶装备。",
-          drops: ["海底棱晶", "胜利碎片"],
+          drops: ["海棱晶", "胜利碎片"],
           tips: ["穿透类武器或手榴弹有奇效", "注意躲避沙暴冲刺与小沙虫"],
         },
       ],
@@ -411,7 +411,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           summon: "水母共振器 / 不稳定核心",
           summonItems: ["水母共振器", "不稳定核心"],
           biome: "海洋 / 花岗岩",
-          drops: ["海蓝锭", "花岗岩能量核心"],
+          drops: ["海蓝锭", "花岗岩能源核心"],
         },
       ],
       [
@@ -424,7 +424,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           summon: "畸形肿瘤 / 血蠕虫诱饵 / 击杀腐化囊",
           summonItems: ["畸形肿瘤", "血蠕虫诱饵"],
           biome: "腐化 / 猩红",
-          drops: ["腐化锭", "血肉样本"],
+          drops: ["腐化锭", "组织样本"],
         },
         {
           id: "skeletron",
@@ -434,7 +434,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           iconItem: "骷髅王面具",
           summon: "夜晚对话地牢老人",
           biome: "地牢入口",
-          drops: ["骨头", "村正", "暗影钥匙"],
+          drops: ["骨头", "村正大刀", "暗影钥匙"],
         },
       ],
       [
@@ -447,7 +447,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           summon: "过载淤泥",
           summonItems: ["过载淤泥"],
           biome: "任意地表",
-          drops: ["纯化凝胶", "凝胶护符"],
+          drops: ["纯净凝胶", "凝胶护符"],
         },
       ],
       [
@@ -579,7 +579,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           summon: "宇宙之虫",
           summonItems: ["宇宙之虫"],
           biome: "任意",
-          drops: ["宇宙锭", "宇宙之砧"],
+          drops: ["宇宙锭", "星宇砧"],
         },
       ],
       [
@@ -592,7 +592,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           summon: "圣佑烬昭龙蛋",
           summonItems: ["圣佑烬昭龙蛋"],
           biome: "丛林",
-          drops: ["金源矿", "犽戎之魂碎片"],
+          drops: ["圣金源矿", "龙魂碎片"],
         },
         {
           id: "supreme_calamitas",
@@ -603,7 +603,7 @@ export const BOSS_STAGES: readonly BossStage[] = [
           summon: "硫磺火祭坛献祭灾厄尘",
           summonItems: ["灾厄尘"],
           biome: "任意",
-          drops: ["灭世灰烬", "灾厄遗物"],
+          drops: ["湮灭余烬", "灾厄圣物"],
         },
       ],
     ],
