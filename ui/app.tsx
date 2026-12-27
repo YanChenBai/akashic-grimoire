@@ -390,33 +390,25 @@ function SubTabSwitch(props: {
   onSelect: (id: string) => void;
 }) {
   return (
-    <HStack spacing={4} align="end">
+    <HStack spacing={20} align="end">
       <For each={props.options}>
         {(opt) => {
           const active = () => props.activeId === opt.id;
           return (
             <VStack
-              spacing={0}
-              background={active() ? "#fffdf7" : "#e5d3ae"}
-              pressedBackground="#ebd6ae"
-              borderColor={active() ? "#8f673c" : "#b59666"}
-              borderWidth={1}
+              spacing={5}
+              padding={[2, 2, 0, 2]}
+              pressedBackground="#ead7b3"
               onPress={() => props.onSelect(opt.id)}
             >
-              <VStack height={active() ? 3 : 0} background="#9e2a2b" />
-              <HStack
-                padding={active() ? [5, 14, 6, 14] : [4, 12, 4, 12]}
-                align="center"
-                justify="center"
+              <Text
+                role={active() ? "strong" : "caption"}
+                color={active() ? "#8b2323" : "#8a6b48"}
+                lines={1}
               >
-                <Text
-                  role={active() ? "strong" : "caption"}
-                  color={active() ? "#8b2323" : "#6e4c2e"}
-                  lines={1}
-                >
-                  {opt.label}
-                </Text>
-              </HStack>
+                {opt.label}
+              </Text>
+              <VStack height={2} background={active() ? "#9e2a2b" : "#f2e2be"} />
             </VStack>
           );
         }}
@@ -3110,75 +3102,68 @@ export default function App() {
           {/* TAB 4: ORE DIVINATION (FUZZY WHOLE-WORLD MINERAL HEATMAP) */}
           <Show when={tab() === "ores"}>
             <VStack grow={1} spacing={8} padding={[0, 0, 14, 0]}>
-              {/* Header Bar: World Status + Trigger Whole-World Scan */}
-              <HStack
-                part="card"
-                padding={[7, 12, 7, 12]}
-                spacing={10}
-                align="center"
-                justify="between"
-                background="#fffaf0"
-              >
-                <HStack spacing={8} align="center">
-                  <SubTabSwitch
-                    options={[
-                      { id: "ores", label: `矿脉分布 (${oreSummary().ores.length})` },
-                      { id: "structures", label: `遗迹结构 (${(oreSummary().structures ?? []).length})` },
-                    ]}
-                    activeId={oreMode()}
-                    onSelect={(id) => {
-                      if (id === oreMode()) return;
-                      sfxClick();
-                      batch(() => {
-                        setOreMode(id === "structures" ? "structures" : "ores");
-                        setOreModFilter("all");
-                        setSelectedOreId("");
-                      });
-                    }}
-                  />
-                  <Show
-                    when={oreSummary().available}
-                    fallback={
-                      <Text role="caption" color="#6e4c2e" lines={1}>
-                        扫描当前世界生成模糊矿脉与遗迹方位云图
-                      </Text>
-                    }
-                  >
+              {/* Editorial Unboxed Sub-Tab Bar + World Status + Trigger Scan */}
+              <VStack spacing={0}>
+                <HStack spacing={10} align="end" justify="between" padding={[0, 0, 0, 2]}>
+                  <HStack spacing={16} align="end">
+                    <SubTabSwitch
+                      options={[
+                        { id: "ores", label: `矿脉分布 (${oreSummary().ores.length})` },
+                        { id: "structures", label: `遗迹结构 (${(oreSummary().structures ?? []).length})` },
+                      ]}
+                      activeId={oreMode()}
+                      onSelect={(id) => {
+                        if (id === oreMode()) return;
+                        sfxClick();
+                        batch(() => {
+                          setOreMode(id === "structures" ? "structures" : "ores");
+                          setOreModFilter("all");
+                          setSelectedOreId("");
+                        });
+                      }}
+                    />
+                    <HStack padding={[0, 0, 6, 0]} spacing={8} align="center">
+                      <Show
+                        when={oreSummary().available}
+                        fallback={
+                          <Text role="caption" color="#7d5b3b" lines={1}>
+                            扫描当前世界生成模糊矿脉与遗迹方位云图
+                          </Text>
+                        }
+                      >
+                        <Text role="caption" color="#6e4c2e" lines={1}>
+                          {`${oreSummary().worldName} · ${oreSummary().worldSize}`}
+                        </Text>
+                        <Show when={oreSummary().scannedAt}>
+                          <Text role="caption" color="#9a774e" lines={1}>
+                            {`更新 ${oreSummary().scannedAt}`}
+                          </Text>
+                        </Show>
+                      </Show>
+                    </HStack>
+                  </HStack>
+
+                  <HStack padding={[0, 0, 4, 0]}>
                     <HStack
-                      padding={[1, 6, 1, 6]}
-                      background="#f5e7cb"
-                      borderColor="#9c7446"
-                      borderWidth={1}
+                      part="button"
+                      variant="filled"
+                      padding={[3, 11, 3, 11]}
+                      background={scanningOre() ? "#7d5b3b" : "#9e2a2b"}
+                      pressedBackground="#751d1e"
+                      onPress={triggerOreScan}
                     >
-                      <Text role="caption" color="#5a391c" lines={1}>
-                        {`${oreSummary().worldName} · ${oreSummary().worldSize}`}
+                      <Text role="caption" color="#fff8eb" lines={1}>
+                        {scanningOre()
+                          ? "正在占卜扫描..."
+                          : oreSummary().available
+                            ? "重新占卜全图"
+                            : "开始占卜全图"}
                       </Text>
                     </HStack>
-                    <Show when={oreSummary().scannedAt}>
-                      <Text role="caption" color="#8c6438" lines={1}>
-                        {`更新 ${oreSummary().scannedAt}`}
-                      </Text>
-                    </Show>
-                  </Show>
+                  </HStack>
                 </HStack>
-
-                <HStack
-                  part="button"
-                  variant="filled"
-                  padding={[4, 12, 4, 12]}
-                  background={scanningOre() ? "#7d5b3b" : "#9e2a2b"}
-                  pressedBackground="#751d1e"
-                  onPress={triggerOreScan}
-                >
-                  <Text role="caption" color="#fff8eb" lines={1}>
-                    {scanningOre()
-                      ? "正在占卜扫描..."
-                      : oreSummary().available
-                        ? "重新占卜全图"
-                        : "开始占卜全图"}
-                  </Text>
-                </HStack>
-              </HStack>
+                <VStack height={1} background="#c7ae82" />
+              </VStack>
 
               <Show
                 when={oreSummary().available && activeOre()}
@@ -3431,7 +3416,7 @@ export default function App() {
           <Show when={tab() === "npcs"}>
             <VStack grow={1} spacing={8} padding={[0, 0, 12, 0]}>
               <VStack spacing={0}>
-                <HStack align="end" justify="between" spacing={8}>
+                <HStack align="end" justify="between" spacing={8} padding={[0, 0, 0, 2]}>
                   <SubTabSwitch
                     options={[
                       { id: "pylons", label: "8 大晶塔最佳室友" },
@@ -3445,20 +3430,19 @@ export default function App() {
                     }}
                   />
 
-                  <HStack
-                    padding={[3, 9, 5, 9]}
-                    background={presentNpcCount() > 0 ? "#e6f4ea" : "#f5e7cb"}
-                    borderColor={presentNpcCount() > 0 ? "#2f6e49" : "#9c7446"}
-                    borderWidth={1}
-                  >
-                    <Text role="caption" color={presentNpcCount() > 0 ? "#1f5938" : "#5a391c"} lines={1}>
+                  <HStack padding={[0, 0, 5, 0]}>
+                    <Text
+                      role="caption"
+                      color={presentNpcCount() > 0 ? "#1f5938" : "#7d5b3b"}
+                      lines={1}
+                    >
                       {presentNpcCount() > 0
-                        ? `当前世界已入住 ${presentNpcCount()} 位 NPC`
+                        ? `✓ 当前世界已入住 ${presentNpcCount()} 位 NPC`
                         : "进入世界后自动同步已入住状态"}
                     </Text>
                   </HStack>
                 </HStack>
-                <VStack height={2} background="#8f673c" />
+                <VStack height={1} background="#c7ae82" />
               </VStack>
 
               {/* Mode A: 8 Biome Pylon Combos */}
