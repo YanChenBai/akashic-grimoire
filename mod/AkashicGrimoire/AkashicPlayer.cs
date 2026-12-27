@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.GameInput;
+using Terraria.ID;
 using Terraria.ModLoader;
 
 namespace AkashicGrimoire;
@@ -94,13 +95,24 @@ public class AkashicPlayer : ModPlayer
         if (NPC.downedGolemBoss) defeated.Add("golem-plaguebringer");
         if (NPC.downedMoonlord) defeated.Add("moon-lord");
 
+        var presentTownNpcs = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < Main.maxNPCs; i++)
+        {
+            NPC npc = Main.npc[i];
+            if (npc == null || !npc.active || !npc.townNPC) continue;
+            if (npc.type >= 0 && npc.type < NPCID.Sets.IsTownPet.Length && NPCID.Sets.IsTownPet[npc.type]) continue;
+            string n = !string.IsNullOrWhiteSpace(npc.TypeName) ? npc.TypeName : Lang.GetNPCNameValue(npc.type);
+            if (!string.IsNullOrWhiteSpace(n)) presentTownNpcs.Add(n);
+        }
+
         var stateObj = new
         {
             type = "state",
             worldName = Main.worldName ?? "",
             isHardmode = Main.hardMode,
             enabledMods = ModLoader.Mods.Select(m => m.Name).ToArray(),
-            defeatedBosses = defeated.ToArray()
+            defeatedBosses = defeated.ToArray(),
+            presentTownNpcs = presentTownNpcs.ToArray()
         };
 
         AkashicBridge.PushState(JsonSerializer.Serialize(stateObj));

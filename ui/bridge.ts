@@ -277,6 +277,8 @@ export type GameEvent =
     type: "lookup" | "ore_scan_ready" | "player_pos" | "state";
     x?: number;
     y?: number;
+    defeatedBosses?: string[];
+    presentTownNpcs?: string[];
     target?: { name?: string; itemType?: number };
   };
 

@@ -48,9 +48,10 @@ import {
   type ClassStageId,
   type WeaponBranch,
 } from "./classes.ts";
+import { PYLON_COMBOS, TOWN_NPCS, type PylonCombo, type TownNpcEntry } from "./npcs.ts";
 import { AssetBackdrop, BossSlot, OreHeatmapCanvas, OrePin, pumpSpriteLoads, SpriteSlot } from "./sprite.tsx";
 
-type TabId = "items" | "bosses" | "classes" | "guides" | "ores" | "events";
+type TabId = "items" | "bosses" | "classes" | "guides" | "ores" | "npcs" | "events";
 type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
 type ClassFilterId = "all" | "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
 
@@ -446,6 +447,10 @@ export default function App() {
   const [expandedNodes, setExpandedNodes] = createSignal<Record<string, boolean>>({});
   const [expandedUpgrades, setExpandedUpgrades] = createSignal<Record<string, boolean>>({});
   const [defeated, setDefeated] = createSignal<Record<string, boolean>>({});
+  const [presentNpcs, setPresentNpcs] = createSignal<Record<string, boolean>>({});
+  const [npcMode, setNpcMode] = createSignal<"pylons" | "list">("pylons");
+  const [npcModFilter, setNpcModFilter] = createSignal<string>("all");
+  const [selectedPylonId, setSelectedPylonId] = createSignal<string>(PYLON_COMBOS[0]!.id);
   const [openBossId, setOpenBossId] = createSignal<string | null>(null);
   const [selectedClassId, setSelectedClassId] = createSignal<string>("overview");
   const [selectedBranchId, setSelectedBranchId] = createSignal<string>("");
@@ -585,7 +590,18 @@ export default function App() {
     }
 
     const ev = pollGameEvent();
-    if (ev?.type === "crafting_rules") {
+    if (ev?.type === "state") {
+      if (Array.isArray(ev.defeatedBosses)) {
+        const next: Record<string, boolean> = {};
+        for (const id of ev.defeatedBosses) next[id] = true;
+        setDefeated(next);
+      }
+      if (Array.isArray(ev.presentTownNpcs)) {
+        const nextNpcs: Record<string, boolean> = {};
+        for (const n of ev.presentTownNpcs) nextNpcs[n] = true;
+        setPresentNpcs(nextNpcs);
+      }
+    } else if (ev?.type === "crafting_rules") {
       setRules(ev);
     } else if (ev?.type === "crafting_stock") {
       setStock(ev.counts);
@@ -709,6 +725,14 @@ export default function App() {
   const activeGuide = createMemo(
     () => MOD_GUIDES.find((g) => g.id === guideId()) ?? MOD_GUIDES[0]!,
   );
+  const activePylon = createMemo<PylonCombo>(
+    () => PYLON_COMBOS.find((p) => p.id === selectedPylonId()) ?? PYLON_COMBOS[0]!,
+  );
+  const filteredTownNpcs = createMemo<TownNpcEntry[]>(() => {
+    const f = npcModFilter();
+    return f === "all" ? [...TOWN_NPCS] : TOWN_NPCS.filter((n) => n.modKey === f);
+  });
+  const presentNpcCount = createMemo(() => Object.keys(presentNpcs()).length);
   const activeClass = createMemo<ClassGuideEntry | null>(() => {
     const id = selectedClassId();
     if (id === "overview") return null;
@@ -856,7 +880,7 @@ export default function App() {
 
           <VStack padding={[2, 2, 0, 2]} background="#3a2312">
             <HStack
-              padding={tab() === "ores" ? [7, 11, 19, 11] : [5, 9, 16, 9]}
+              padding={tab() === "ores" ? [7, 10, 19, 10] : [5, 8, 16, 8]}
               background={tab() === "ores" ? "#f2e2be" : "#a36617"}
               pressedBackground="#d8c39b"
               onPress={() => switchTab("ores")}
@@ -866,14 +890,31 @@ export default function App() {
                 color={tab() === "ores" ? "#362010" : "#fffaf0"}
                 lines={1}
               >
-                矿脉占卜
+                地脉占卜
               </Text>
             </HStack>
           </VStack>
 
           <VStack padding={[2, 2, 0, 2]} background="#3a2312">
             <HStack
-              padding={tab() === "events" ? [7, 11, 19, 11] : [5, 9, 16, 9]}
+              padding={tab() === "npcs" ? [7, 10, 19, 10] : [5, 8, 16, 8]}
+              background={tab() === "npcs" ? "#f2e2be" : "#7a4c28"}
+              pressedBackground="#d8c39b"
+              onPress={() => switchTab("npcs")}
+            >
+              <Text
+                role={tab() === "npcs" ? "strong" : "caption"}
+                color={tab() === "npcs" ? "#362010" : "#fffaf0"}
+                lines={1}
+              >
+                城镇 NPC
+              </Text>
+            </HStack>
+          </VStack>
+
+          <VStack padding={[2, 2, 0, 2]} background="#3a2312">
+            <HStack
+              padding={tab() === "events" ? [7, 10, 19, 10] : [5, 8, 16, 8]}
               background={tab() === "events" ? "#f2e2be" : "#643ca3"}
               pressedBackground="#d8c39b"
               onPress={() => switchTab("events")}
@@ -3180,7 +3221,313 @@ export default function App() {
             </VStack>
           </Show>
 
-          {/* TAB 5: GAME EVENTS */}
+          {/* TAB 6: TOWN NPC HAPPINESS & PYLON GUIDE */}
+          <Show when={tab() === "npcs"}>
+            <VStack grow={1} spacing={8} padding={[0, 0, 12, 0]}>
+              <HStack align="center" justify="between" spacing={8}>
+                <HStack spacing={6} align="center">
+                  <Text role="strong" color="#5a391c" lines={1}>
+                    ◆ 城镇 NPC 入住与晶塔 (Pylon) 搭配
+                  </Text>
+                  <HStack spacing={3}>
+                    <HStack
+                      part="button"
+                      variant={npcMode() === "pylons" ? "filled" : undefined}
+                      padding={[3, 9, 3, 9]}
+                      background={npcMode() === "pylons" ? "#2f6e49" : "#f5e6c8"}
+                      pressedBackground="#e6cf9f"
+                      onPress={() => {
+                        sfxClick();
+                        setNpcMode("pylons");
+                      }}
+                    >
+                      <Text role="caption" color={npcMode() === "pylons" ? "#f5fdf8" : "#3a2312"} lines={1}>
+                        8 大晶塔最佳室友
+                      </Text>
+                    </HStack>
+                    <HStack
+                      part="button"
+                      variant={npcMode() === "list" ? "filled" : undefined}
+                      padding={[3, 9, 3, 9]}
+                      background={npcMode() === "list" ? "#7a4c28" : "#f5e6c8"}
+                      pressedBackground="#e6cf9f"
+                      onPress={() => {
+                        sfxClick();
+                        setNpcMode("list");
+                      }}
+                    >
+                      <Text role="caption" color={npcMode() === "list" ? "#fffaf0" : "#3a2312"} lines={1}>
+                        {`全部 NPC 入住条件 (${TOWN_NPCS.length})`}
+                      </Text>
+                    </HStack>
+                  </HStack>
+                </HStack>
+
+                <HStack
+                  padding={[2, 8, 2, 8]}
+                  background={presentNpcCount() > 0 ? "#e6f4ea" : "#f5e7cb"}
+                  borderColor={presentNpcCount() > 0 ? "#2f6e49" : "#9c7446"}
+                  borderWidth={1}
+                >
+                  <Text role="caption" color={presentNpcCount() > 0 ? "#1f5938" : "#5a391c"} lines={1}>
+                    {presentNpcCount() > 0
+                      ? `当前世界已入住 ${presentNpcCount()} 位 NPC`
+                      : "进入世界后自动同步已入住状态"}
+                  </Text>
+                </HStack>
+              </HStack>
+
+              <VStack height={1} background="#c7ae82" />
+
+              {/* Mode A: 8 Biome Pylon Combos */}
+              <Show when={npcMode() === "pylons"}>
+                <HStack grow={1} spacing={12} align="stretch">
+                  <VStack width={220} spacing={5}>
+                    <For each={PYLON_COMBOS}>
+                      {(py) => {
+                        const isSel = () => activePylon().id === py.id;
+                        return (
+                          <HStack
+                            part="card"
+                            selected={isSel()}
+                            padding={[6, 8, 6, 6]}
+                            spacing={7}
+                            align="center"
+                            background={isSel() ? "#fffdf7" : "#faf0d7"}
+                            pressedBackground="#ebd6ae"
+                            onPress={() => {
+                              sfxClick();
+                              setSelectedPylonId(py.id);
+                            }}
+                          >
+                            <VStack width={4} height={28} background={py.accentBg} />
+                            <SpriteSlot itemType={findItemTypeByName(py.pylonItem)} size={26} />
+                            <VStack grow={1} spacing={2}>
+                              <Text role="strong" color="#362010" lines={1}>{py.biome}</Text>
+                              <Text role="caption" color="#7d5b3b" lines={1}>
+                                {py.bestPair.join(" + ")}
+                              </Text>
+                            </VStack>
+                          </HStack>
+                        );
+                      }}
+                    </For>
+                  </VStack>
+
+                  <VStack width={1} background="#c7ae82" />
+
+                  <Scroll grow={1} height="fill">
+                    <VStack spacing={10} padding={[2, 14, 14, 4]}>
+                      <HStack spacing={12} align="center" justify="between">
+                        <HStack spacing={10} align="center">
+                          <SpriteSlot itemType={findItemTypeByName(activePylon().pylonItem)} size={48} />
+                          <VStack spacing={3}>
+                            <Text role="title" color="#362010">{activePylon().biome}</Text>
+                            <Text role="caption" color="#6e4c2e">
+                              推荐室友组合（聚落 2~3 人，间距 25 格内可享邻里快乐度折扣）
+                            </Text>
+                          </VStack>
+                        </HStack>
+                        <HStack
+                          part="button"
+                          padding={[3, 9, 3, 9]}
+                          background="#f5e6c8"
+                          pressedBackground="#e6cf9f"
+                          onPress={() => navigateByName(activePylon().pylonItem)}
+                        >
+                          <Text role="caption" color="#7c3f0c" lines={1}>查晶塔详情 →</Text>
+                        </HStack>
+                      </HStack>
+
+                      <VStack spacing={5}>
+                        <Text role="strong" color="#362010">◆ 推荐室友入住状态</Text>
+                        <HStack spacing={6}>
+                          <For each={activePylon().bestPair}>
+                            {(npcName) => {
+                              const npc = () => TOWN_NPCS.find((x) => x.name === npcName);
+                              const arrived = () => Boolean(presentNpcs()[npcName]);
+                              return (
+                                <VStack
+                                  part="card"
+                                  grow={1}
+                                  padding={[8, 10, 8, 10]}
+                                  spacing={4}
+                                  background={arrived() ? "#f3fbf5" : "#fffaf0"}
+                                >
+                                  <HStack spacing={6} align="center" justify="between">
+                                    <HStack spacing={5} align="center">
+                                      <Show when={npc()}>
+                                        {(n) => <SpriteSlot itemType={findItemTypeByName(n().iconItem)} size={24} />}
+                                      </Show>
+                                      <Text role="strong" color="#362010" lines={1}>{npcName}</Text>
+                                    </HStack>
+                                    <HStack
+                                      padding={[1, 5, 1, 5]}
+                                      background={arrived() ? "#e6f4ea" : "#f5e7cb"}
+                                      borderColor={arrived() ? "#2f6e49" : "#9c7446"}
+                                      borderWidth={1}
+                                    >
+                                      <Text role="caption" color={arrived() ? "#1f5938" : "#6e4c2e"} lines={1}>
+                                        {arrived() ? "已入住" : "待入住"}
+                                      </Text>
+                                    </HStack>
+                                  </HStack>
+                                  <Show when={npc()}>
+                                    {(n) => (
+                                      <Text role="caption" color="#5a391c">
+                                        {n().condition}
+                                      </Text>
+                                    )}
+                                  </Show>
+                                </VStack>
+                              );
+                            }}
+                          </For>
+                        </HStack>
+                      </VStack>
+
+                      <HStack spacing={0} align="stretch" background="#f7ebd2">
+                        <VStack width={3} background={activePylon().accentBg} />
+                        <VStack grow={1} padding={[8, 11, 8, 11]} spacing={4}>
+                          <Text role="strong" color="#362010">◆ 降价与晶塔购买要点</Text>
+                          <Text role="caption" color="#4a3019">{`• ${activePylon().discountNote}`}</Text>
+                          <Text role="caption" color="#4a3019">{`• ${activePylon().modBonus}`}</Text>
+                        </VStack>
+                      </HStack>
+
+                      <VStack spacing={4}>
+                        <Text role="strong" color="#362010">◆ 晶塔摆放通用法则</Text>
+                        <Text role="caption" color="#5a391c">
+                          • 购买条件：商贩快乐度 ≥ 90%（处于喜爱群系 + 至少 1 位喜爱邻居 + 25 格内不超过 3 人）即以约 8~9 金出售对应群系晶塔。
+                        </Text>
+                        <Text role="caption" color="#5a391c">
+                          • 激活传送：晶塔放置后只需附近有任意 2 位城镇 NPC（含城镇宠物）即可无限双向传送，不受快乐度影响。
+                        </Text>
+                      </VStack>
+                    </VStack>
+                  </Scroll>
+                </HStack>
+              </Show>
+
+              {/* Mode B: All Vanilla + Calamity + Thorium Town NPCs Directory */}
+              <Show when={npcMode() === "list"}>
+                <VStack grow={1} spacing={6}>
+                  <HStack spacing={5} align="center">
+                    {(
+                      [
+                        { id: "all", label: "全部 NPC" },
+                        { id: "vanilla", label: "原版" },
+                        { id: "calamity", label: "灾厄" },
+                        { id: "thorium", label: "瑟银" },
+                      ] as const
+                    ).map((f) => (
+                      <HStack
+                        part="button"
+                        variant={npcModFilter() === f.id ? "filled" : undefined}
+                        padding={[3, 10, 3, 10]}
+                        background={npcModFilter() === f.id ? "#8b2323" : "#f5e6c8"}
+                        pressedBackground="#e6cf9f"
+                        onPress={() => {
+                          sfxClick();
+                          setNpcModFilter(f.id);
+                        }}
+                      >
+                        <Text role="caption" color={npcModFilter() === f.id ? "#fff8eb" : "#3a2312"} lines={1}>
+                          {f.label}
+                        </Text>
+                      </HStack>
+                    ))}
+                  </HStack>
+
+                  <Scroll grow={1} height="fill">
+                    <VStack spacing={6} padding={[0, 12, 12, 0]}>
+                      <For each={filteredTownNpcs()}>
+                        {(npc) => {
+                          const st = MOD_STYLE[npc.modKey] ?? MOD_STYLE.other!;
+                          const arrived = () => Boolean(presentNpcs()[npc.name]);
+                          return (
+                            <HStack
+                              spacing={0}
+                              align="stretch"
+                              background={arrived() ? "#f3fbf5" : "#faf0d7"}
+                              borderColor={arrived() ? "#2f6e49" : "#c7ae82"}
+                              borderWidth={1}
+                            >
+                              <VStack width={3} background={st.solidBg} />
+                              <VStack grow={1} padding={[7, 10, 7, 10]} spacing={4}>
+                                <HStack align="center" justify="between" spacing={8}>
+                                  <HStack spacing={7} align="center">
+                                    <SpriteSlot itemType={findItemTypeByName(npc.iconItem)} size={26} />
+                                    <Text role="strong" color="#362010" lines={1}>{npc.name}</Text>
+                                    <HStack
+                                      padding={[0, 5, 0, 5]}
+                                      background={st.tintBg}
+                                      borderColor={st.tintBorder}
+                                      borderWidth={1}
+                                    >
+                                      <Text role="caption" color={st.tintInk} lines={1}>{npc.modLabel}</Text>
+                                    </HStack>
+                                    <HStack
+                                      padding={[0, 5, 0, 5]}
+                                      background="#f5e7cb"
+                                      borderColor="#9c7446"
+                                      borderWidth={1}
+                                    >
+                                      <Text role="caption" color="#5a391c" lines={1}>{`喜爱：${npc.favBiome}`}</Text>
+                                    </HStack>
+                                  </HStack>
+                                  <HStack
+                                    padding={[1, 6, 1, 6]}
+                                    background={arrived() ? "#e6f4ea" : "#efe2c6"}
+                                    borderColor={arrived() ? "#2f6e49" : "#9c7446"}
+                                    borderWidth={1}
+                                  >
+                                    <Text role="caption" color={arrived() ? "#1f5938" : "#6e4c2e"} lines={1}>
+                                      {arrived() ? "✓ 已入住" : "未入住"}
+                                    </Text>
+                                  </HStack>
+                                </HStack>
+
+                                <Text role="caption" color="#4a3019">{`入住条件：${npc.condition}`}</Text>
+                                <HStack spacing={14} align="center">
+                                  <Text role="caption" color="#1f5938" lines={1}>{`喜爱邻居：${npc.loves}`}</Text>
+                                  <Text role="caption" color="#8c1d1f" lines={1}>{`讨厌：${npc.dislikes}`}</Text>
+                                </HStack>
+
+                                <Show when={npc.keyGoods.length > 0}>
+                                  <HStack spacing={5} align="center">
+                                    <Text role="caption" color="#7d5b3b" lines={1}>核心物品：</Text>
+                                    <For each={npc.keyGoods}>
+                                      {(good) => (
+                                        <HStack
+                                          part="button"
+                                          padding={[2, 7, 2, 4]}
+                                          spacing={4}
+                                          align="center"
+                                          background="#f5e6c8"
+                                          pressedBackground="#e6cf9f"
+                                          onPress={() => navigateByName(good)}
+                                        >
+                                          <SpriteSlot itemType={findItemTypeByName(good)} size={18} />
+                                          <Text role="caption" color="#362010" lines={1}>{good}</Text>
+                                        </HStack>
+                                      )}
+                                    </For>
+                                  </HStack>
+                                </Show>
+                              </VStack>
+                            </HStack>
+                          );
+                        }}
+                      </For>
+                    </VStack>
+                  </Scroll>
+                </VStack>
+              </Show>
+            </VStack>
+          </Show>
+
+          {/* TAB 7: GAME EVENTS */}
           <Show when={tab() === "events"}>
             <Scroll grow={1}>
               <VStack spacing={6} padding={[4, 8, 12, 8]}>
