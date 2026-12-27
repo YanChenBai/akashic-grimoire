@@ -1,6 +1,6 @@
 {
   "format": "pocket-host/2",
-  "id": "web-app",
+  "id": "akashic-retina",
   "platform": "web",
   "form": "window",
   "cadences": [
@@ -9,8 +9,8 @@
   "display": {
     "logicalViewports": [
       [
-        800,
-        600
+        1080,
+        760
       ]
     ],
     "dynamicViewport": {
@@ -27,13 +27,13 @@
     "presentations": [
       "native"
     ],
-    "rasterDensity": 1,
+    "rasterDensity": 2,
     "animation": "composited"
   },
   "panel": {
     "primary": [
-      800,
-      600
+      2160,
+      1520
     ]
   },
   "capabilities": [

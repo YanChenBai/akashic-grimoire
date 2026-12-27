@@ -7,7 +7,6 @@ using System.Text.Json;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
-using ReLogic.Content;
 using ReLogic.Graphics;
 using Terraria;
 using Terraria.Audio;
@@ -27,12 +26,11 @@ namespace AkashicGrimoire;
 /// </summary>
 public class AkashicOverlaySystem : ModSystem
 {
+    private const int LogicalW = 1080;
+    private const int LogicalH = 760;
+
     private readonly CraftingStock _stock = new();
     private Texture2D? _texture;
-    private Texture2D? _bookCover4k;
-    private Texture2D? _bookPaper4k;
-    private bool _owns4kTextures;
-    private bool _triedLoad4kBackdrop;
     private byte[]? _rgbaBuffer;
     private int _texW;
     private int _texH;
@@ -75,19 +73,8 @@ public class AkashicOverlaySystem : ModSystem
         if (!Main.dedServ)
         {
             var tex = _texture;
-            var cover = _owns4kTextures ? _bookCover4k : null;
-            var paper = _owns4kTextures ? _bookPaper4k : null;
             _texture = null;
-            _bookCover4k = null;
-            _bookPaper4k = null;
-            _owns4kTextures = false;
-            _triedLoad4kBackdrop = false;
-            Main.QueueMainThreadAction(() =>
-            {
-                tex?.Dispose();
-                cover?.Dispose();
-                paper?.Dispose();
-            });
+            Main.QueueMainThreadAction(() => tex?.Dispose());
         }
         _rgbaBuffer = null;
     }
@@ -172,7 +159,7 @@ public class AkashicOverlaySystem : ModSystem
 
         var keyboard = Keyboard.GetState();
         bool ctrl = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
-        var viewport = new BookViewport(Main.screenWidth, Main.screenHeight, w, h);
+        var viewport = new BookViewport(Main.screenWidth, Main.screenHeight, LogicalW, LogicalH);
         int zoom = configuredZoom + _zoomOffset;
         var destRect = viewport.Bounds(zoom);
 
@@ -189,8 +176,8 @@ public class AkashicOverlaySystem : ModSystem
         if (destRect.Contains(mx, my))
         {
             Main.LocalPlayer.mouseInterface = true;
-            float localX = (mx - destRect.X) * (float)w / destRect.Width;
-            float localY = (my - destRect.Y) * (float)h / destRect.Height;
+            float localX = (mx - destRect.X) * (float)LogicalW / destRect.Width;
+            float localY = (my - destRect.Y) * (float)LogicalH / destRect.Height;
             AkashicNative.wiki_pocket_mouse(localX, localY, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
 
             if (scrollDelta != 0)
@@ -205,7 +192,7 @@ public class AkashicOverlaySystem : ModSystem
 
         ForwardKeyboard(keyboard);
 
-        // Advance PocketJS 60Hz tick & upload Texture2D ONLY when dirty (or on initial F6 reveal)
+        // Advance PocketJS 60Hz tick & upload 2x Retina 2160x1520 Texture2D ONLY when dirty
         int dirty = AkashicNative.wiki_pocket_tick();
         if ((dirty != 0 || needsInitialUpload) && _rgbaBuffer != null)
         {
@@ -226,87 +213,7 @@ public class AkashicOverlaySystem : ModSystem
             AkashicOreScanner.ScanWorldAsync();
         }
 
-        Ensure4kBackdropLoaded();
-        if (_bookCover4k != null && !_bookCover4k.IsDisposed && _bookPaper4k != null && !_bookPaper4k.IsDisposed)
-        {
-            // 4-Pass Native 4K GPU Book Composition (2160x1488 cover & paper stay razor-sharp on 4K displays!)
-            // Layer 1 (Back): 4K leather cover + brass corners (logical y=16..760)
-            // Layer 2: Bookmark tabs strip (logical y=0..56) sitting in front of the leather cover
-            // Layer 3: 4K cream parchment paper (logical y=16..760) overlapping the tab bottoms cleanly
-            // Layer 4 (Front): UI page content (logical y=56..760)
-            int coverTopPx = (int)Math.Round(destRect.Height * (16.0 / h));
-            var bookRect = new Rectangle(
-                destRect.X,
-                destRect.Y + coverTopPx,
-                destRect.Width,
-                destRect.Height - coverTopPx);
-            int tabSplitH = Math.Min(56, h);
-            int tabDestH = (int)Math.Round(destRect.Height * (tabSplitH / (double)h));
-            var tabSrc = new Rectangle(0, 0, w, tabSplitH);
-            var tabDest = new Rectangle(destRect.X, destRect.Y, destRect.Width, tabDestH);
-            var bodySrc = new Rectangle(0, tabSplitH, w, h - tabSplitH);
-            var bodyDest = new Rectangle(destRect.X, destRect.Y + tabDestH, destRect.Width, destRect.Height - tabDestH);
-
-            Main.spriteBatch.Draw(_bookCover4k, bookRect, Color.White);
-            Main.spriteBatch.Draw(_texture, tabDest, tabSrc, Color.White);
-            Main.spriteBatch.Draw(_bookPaper4k, bookRect, Color.White);
-            Main.spriteBatch.Draw(_texture, bodyDest, bodySrc, Color.White);
-        }
-        else
-        {
-            Main.spriteBatch.Draw(_texture, destRect, Color.White);
-        }
-    }
-
-    private void Ensure4kBackdropLoaded()
-    {
-        if (_triedLoad4kBackdrop)
-            return;
-        _triedLoad4kBackdrop = true;
-        try
-        {
-            if (ModContent.HasAsset("AkashicGrimoire/Assets/book-cover-4k")
-                && ModContent.HasAsset("AkashicGrimoire/Assets/book-paper-4k"))
-            {
-                _bookCover4k = ModContent.Request<Texture2D>(
-                    "AkashicGrimoire/Assets/book-cover-4k",
-                    AssetRequestMode.ImmediateLoad).Value;
-                _bookPaper4k = ModContent.Request<Texture2D>(
-                    "AkashicGrimoire/Assets/book-paper-4k",
-                    AssetRequestMode.ImmediateLoad).Value;
-                _owns4kTextures = false;
-                Mod.Logger.Info($"[AkashicGrimoire] Loaded embedded 4K book backdrop ({_bookCover4k.Width}x{_bookCover4k.Height}).");
-                return;
-            }
-
-            string assetsDir = Path.Combine(AkashicBridge.GetWebRootDir(), "assets");
-            string coverPath = Path.Combine(assetsDir, "book-cover-4k.png");
-            string paperPath = Path.Combine(assetsDir, "book-paper-4k.png");
-            if (!File.Exists(coverPath) || !File.Exists(paperPath))
-            {
-                Mod.Logger.Warn($"[AkashicGrimoire] 4K book backdrop assets missing at {assetsDir}");
-                return;
-            }
-
-            using (var fs = File.OpenRead(coverPath))
-                _bookCover4k = Texture2D.FromStream(Main.graphics.GraphicsDevice, fs);
-            using (var fs = File.OpenRead(paperPath))
-                _bookPaper4k = Texture2D.FromStream(Main.graphics.GraphicsDevice, fs);
-            _owns4kTextures = true;
-            Mod.Logger.Info($"[AkashicGrimoire] Loaded external 4K book backdrop ({_bookCover4k.Width}x{_bookCover4k.Height}).");
-        }
-        catch (Exception ex)
-        {
-            Mod.Logger.Warn($"[AkashicGrimoire] Failed to load 4K book backdrop: {ex}");
-            if (_owns4kTextures)
-            {
-                _bookCover4k?.Dispose();
-                _bookPaper4k?.Dispose();
-            }
-            _bookCover4k = null;
-            _bookPaper4k = null;
-            _owns4kTextures = false;
-        }
+        Main.spriteBatch.Draw(_texture, destRect, Color.White);
     }
 
     /// <summary>

@@ -7,9 +7,9 @@ import { AKASHIC_THEME } from "./theme.ts";
 mountPocketUI({
   theme: AKASHIC_THEME,
   children: () => {
-    // Dynamic CJK runtime text powered by Rust fontdue + Windows Microsoft YaHei
+    // Dynamic CJK runtime text powered by Rust fontdue + Windows Microsoft YaHei (@2x Retina)
     installRuntimeText({
-      density: 1,
+      density: 2,
       capacity: 4096,
       transport: {
         atlas: async (req) => {

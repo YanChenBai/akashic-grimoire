@@ -917,9 +917,7 @@ export default function App() {
 
   return (
     <ZStack width={1080} height={760}>
-      {/* Layer 1: Book Leather Cover + Brass Corners (back) */}
-      <AssetBackdrop name="book-cover.png" width={1080} height={744} offsetY={16} />
-
+      {/* Layer 1 (4K book cover) & Layer 3 (4K parchment sheet) are composited at native 2160x1488 in Rust. */}
       {/* Layer 2: Bookmark Tabs sandwiched IN FRONT OF the leather cover and BEHIND the parchment paper! */}
       <HStack
         anchor="top"
@@ -1089,11 +1087,9 @@ export default function App() {
         </VStack>
       </HStack>
 
-      {/* Layer 3: Transparent-Exterior Cream Parchment Sheet overlapping the bottom of the bookmarks! */}
-      <AssetBackdrop name="book-paper.png" width={1080} height={744} offsetY={16} />
-
-      {/* Layer 4: Safe-Area Parchment Content */}
-      <VStack width={1080} height={760} padding={[56, 76, 62, 77]} spacing={10}>
+      {/* Layer 4: Safe-Area Parchment Content (padBottom=74 stays comfortably inside 4K paper lip at y=695.5) */}
+      <VStack width={1080} height={760} padding={[56, 76, 74, 77]}>
+        <VStack grow={1} spacing={10} background="#edd9b4">
         {/* Unified Single-Row Search + Mod + Category Filter Bar (Items Tab Only) */}
         <Show when={tab() === "items"}>
           <HStack height={28} spacing={5} align="stretch">
@@ -3807,6 +3803,7 @@ export default function App() {
               </VStack>
             </Scroll>
           </Show>
+        </VStack>
       </VStack>
     </ZStack>
   );

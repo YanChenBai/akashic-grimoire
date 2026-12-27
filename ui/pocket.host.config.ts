@@ -1,7 +1,7 @@
 import { defineHostConfig } from "@pocketjs/framework/host-config";
 
 export default defineHostConfig({
-  host: "web-app",
+  host: "./pocket.host.json",
   app: {
     id: "dev.akashic.grimoire",
     title: "阿卡西魔典",

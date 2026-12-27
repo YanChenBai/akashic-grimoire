@@ -33,11 +33,14 @@ use crate::{
     font::RuntimeFontProvider,
     ore_map::OreMapStore,
     pocket_profile,
-    sprites::{SpriteCache, SpriteLookup},
+    sprites::{BookBackdrop4k, SpriteCache, SpriteLookup, alpha_over_premul},
 };
 
-pub(crate) const FRAME_W: u32 = 1080;
-pub(crate) const FRAME_H: u32 = 760;
+pub(crate) const LOGICAL_W: u32 = 1080;
+pub(crate) const LOGICAL_H: u32 = 760;
+pub(crate) const RENDER_SCALE: u32 = 2;
+pub(crate) const FRAME_W: u32 = LOGICAL_W * RENDER_SCALE;
+pub(crate) const FRAME_H: u32 = LOGICAL_H * RENDER_SCALE;
 
 /// Shared RGBA8888 framebuffer owned by Rust and read by C# FNA `Texture2D.SetData`.
 pub(crate) struct FramebufferState {
@@ -560,6 +563,7 @@ pub(crate) struct PocketEngine {
     fb: Rc<RefCell<FramebufferState>>,
     input: Rc<RefCell<PendingInput>>,
     bridge: Rc<RefCell<HostBridge>>,
+    backdrop_4k: Option<BookBackdrop4k>,
 }
 
 impl PocketEngine {
@@ -570,12 +574,13 @@ impl PocketEngine {
         let mut profile = pocket_profile::profile()
             .ok_or_else(|| "missing exported pocket profile".to_owned())?;
         profile.viewport = [FRAME_W, FRAME_H];
-        profile.logical_viewports = pocket_runtime::Cow::Owned(vec![[FRAME_W, FRAME_H]]);
+        profile.logical_viewports = pocket_runtime::Cow::Owned(vec![[LOGICAL_W, LOGICAL_H]]);
+        profile.density = RENDER_SCALE;
 
         let config = RuntimeConfig {
             profile_hash: pocket_profile::PROFILE_HASH,
             host_abi: pocket_profile::HOST_ABI,
-            heap_limit: 64 * 1024 * 1024,
+            heap_limit: 96 * 1024 * 1024,
             frame_buffer_budget: (FRAME_W * FRAME_H * 4 * 2) as usize,
             profile,
         };
@@ -586,13 +591,16 @@ impl PocketEngine {
         let fb = Rc::new(RefCell::new(FramebufferState::new()));
         let input = Rc::new(RefCell::new(PendingInput::default()));
         let t0 = std::time::Instant::now();
-        let (catalog, fonts) = thread::scope(|s| {
+        let (catalog, fonts, backdrop_4k) = thread::scope(|s| {
             let font_handle = s.spawn(RuntimeFontProvider::load_system);
+            let backdrop_handle =
+                s.spawn(|| BookBackdrop4k::load_embedded(FRAME_W, FRAME_H, 16 * RENDER_SCALE));
             let catalog = Catalog::load_from_web_root(&web_root);
             let fonts = font_handle
                 .join()
                 .expect("font loader thread panicked during startup");
-            (catalog, fonts)
+            let backdrop_4k = backdrop_handle.join().ok().flatten();
+            (catalog, fonts, backdrop_4k)
         });
         let t_load = t0.elapsed();
         let bridge = Rc::new(RefCell::new(HostBridge {
@@ -605,8 +613,8 @@ impl PocketEngine {
             ops: None,
         }));
 
-        let renderer =
-            RasterRenderer::new(1).map_err(|e| format!("RasterRenderer::new failed: {e:?}"))?;
+        let renderer = RasterRenderer::new(RENDER_SCALE)
+            .map_err(|e| format!("RasterRenderer::new failed: {e:?}"))?;
         runtime
             .set_software_renderer(renderer, RasterRenderer::new)
             .map_err(|e| format!("set_software_renderer failed: {e:?}"))?;
@@ -647,6 +655,7 @@ impl PocketEngine {
             fb,
             input,
             bridge,
+            backdrop_4k,
         })
     }
 
@@ -662,25 +671,67 @@ impl PocketEngine {
         let fb = self.fb.borrow();
         let n = dst.len().min(fb.pixels.len()) & !3;
         dst[..n].copy_from_slice(&fb.pixels[..n]);
-        let native_backdrop = self.bridge.borrow().sprites.has_native_backdrop();
-        if native_backdrop {
-            // Key out `#fe01fe` everywhere so FNA's native 4K book cover & parchment shine through.
+
+        let Some(ref bg) = self.backdrop_4k else {
             key_chroma_slice(&mut dst[..n]);
             return n;
-        }
-        // Key out `#fe01fe` canvas chroma around the outer book silhouette and top bookmark strip
-        // (skipping the guaranteed-opaque book interior `y in 64..730, x in 40..1040` for 5x speed).
+        };
+
         let stride = (FRAME_W * 4) as usize;
         let rows = n / stride;
-        for y in 0..rows {
-            let row = &mut dst[y * stride..(y + 1) * stride];
-            if (64..730).contains(&y) {
-                key_chroma_slice(&mut row[..40 * 4]);
-                key_chroma_slice(&mut row[1040 * 4..]);
-            } else {
-                key_chroma_slice(row);
+        let tab_split_y = (56 * RENDER_SCALE) as usize;
+
+        // Pass 1 (y < 112): Leather cover behind bookmark tabs, 4K parchment top lip overlapping tab bottoms.
+        for y in 0..rows.min(tab_split_y) {
+            let off = y * stride;
+            let dst_px = dst[off..off + stride].as_chunks_mut::<4>().0;
+            let cov_px = bg.cover[off..off + stride].as_chunks::<4>().0;
+            let pap_px = bg.paper[off..off + stride].as_chunks::<4>().0;
+            for ((d, &c), &p) in dst_px.iter_mut().zip(cov_px).zip(pap_px) {
+                if is_chroma_px(*d) {
+                    *d = c;
+                }
+                alpha_over_premul(d, p);
             }
         }
+
+        // Pass 2 (y >= 112): Restore authentic 4K book borders + parchment grain where canvas or matte sits.
+        // Only check exact `#edd9b4` inside the opaque safe area so pink/magenta item sprites are never touched.
+        let safe_x0 = (77 * RENDER_SCALE) as usize;
+        let safe_x1 = ((LOGICAL_W - 76) * RENDER_SCALE) as usize;
+        let safe_y1 = ((LOGICAL_H - 74) * RENDER_SCALE) as usize;
+        for y in tab_split_y..rows {
+            let off = y * stride;
+            let dst_px = dst[off..off + stride].as_chunks_mut::<4>().0;
+            let comb_px = bg.combined[off..off + stride].as_chunks::<4>().0;
+            if y < safe_y1 {
+                for (d, &b) in dst_px[..safe_x0].iter_mut().zip(&comb_px[..safe_x0]) {
+                    if is_chroma_px(*d) {
+                        *d = b;
+                    }
+                }
+                for (d, &b) in dst_px[safe_x0..safe_x1]
+                    .iter_mut()
+                    .zip(&comb_px[safe_x0..safe_x1])
+                {
+                    if *d == [237, 217, 180, 255] {
+                        *d = b;
+                    }
+                }
+                for (d, &b) in dst_px[safe_x1..].iter_mut().zip(&comb_px[safe_x1..]) {
+                    if is_chroma_px(*d) {
+                        *d = b;
+                    }
+                }
+            } else {
+                for (d, &b) in dst_px.iter_mut().zip(comb_px) {
+                    if is_chroma_px(*d) {
+                        *d = b;
+                    }
+                }
+            }
+        }
+
         n
     }
 
@@ -799,16 +850,17 @@ static SPRITE_REVISION: AtomicU32 = AtomicU32::new(0);
 static PENDING_SPRITE_REQUESTS: AtomicUsize = AtomicUsize::new(0);
 
 #[inline]
+fn is_chroma_px(px: [u8; 4]) -> bool {
+    let min_rb = px[0].min(px[2]);
+    (px[0] == 254 && px[1] == 1 && px[2] == 254)
+        || (min_rb > 75 && min_rb.saturating_sub(px[1]) > 55 && px[0].abs_diff(px[2]) < 30)
+}
+
+#[inline]
 fn key_chroma_slice(bytes: &mut [u8]) {
     for px in bytes.as_chunks_mut::<4>().0 {
-        let min_rb = px[0].min(px[2]);
-        let is_chroma = (px[0] == 254 && px[1] == 1 && px[2] == 254)
-            || (min_rb > 75 && min_rb.saturating_sub(px[1]) > 55 && px[0].abs_diff(px[2]) < 30);
-        if is_chroma {
-            px[0] = 0;
-            px[1] = 0;
-            px[2] = 0;
-            px[3] = 0;
+        if is_chroma_px(*px) {
+            *px = [0, 0, 0, 0];
         }
     }
 }
