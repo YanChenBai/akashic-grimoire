@@ -150,7 +150,8 @@ impl SpriteCache {
             self.item_handles.insert(item_type, None);
             return;
         }
-        let (pow2, pw, ph) = self.item_icon(item_type, rgba, w, h);
+        // C# 已经按 GetFrame 截取了单帧，只有磁盘 PNG 需要拆分帧表。
+        let (pow2, pw, ph) = pad_item_pow2(&rgba[..(w * h * 4) as usize], w, h);
         let handle = ui.upload_texture(&pow2, pw, ph, tex_format::RGBA8);
         let loaded = (handle >= 0).then_some(LoadedTexture {
             handle,
