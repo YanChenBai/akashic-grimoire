@@ -24,10 +24,11 @@ public class AkashicAutoExportSystem : ModSystem
             {
                 AkashicDataExporter.ExportFullCatalog();
             }
+            AkashicDataExporter.ExportItemFrames();
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore auto-export failure on startup; user can still run /akashicexport manually
+            Mod.Logger.Warn("魔典物品数据导出失败", ex);
         }
     }
 }
@@ -206,6 +207,21 @@ public static class AkashicDataExporter
         }
 
         return (items.Count, recipesByResult.Count, primaryPath);
+    }
+
+    // 由当前模组组合决定物品编号，每次加载都要刷新，不能沿用上次的帧数。
+    public static void ExportItemFrames()
+    {
+        var frames = new Dictionary<int, int>();
+        for (int type = 1; type < Main.itemAnimations.Length; type++)
+        {
+            if (Main.itemAnimations[type] is { FrameCount: > 1 } animation)
+                frames[type] = animation.FrameCount;
+        }
+
+        var directory = Path.Combine(AkashicBridge.GetWebRootDir(), "data");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "item_frames.json"), JsonSerializer.Serialize(frames));
     }
 
     public static int ExportAllItemIcons()

@@ -37,6 +37,7 @@ pub(crate) enum SpriteLookup {
 pub(crate) struct SpriteCache {
     web_root: PathBuf,
     live_game_mode: bool,
+    item_frames: HashMap<i32, u32>,
     item_handles: HashMap<i32, Option<LoadedTexture>>,
     item_gray_handles: HashMap<i32, Option<LoadedTexture>>,
     boss_handles: HashMap<(String, bool), Option<LoadedTexture>>,
@@ -47,8 +48,14 @@ pub(crate) struct SpriteCache {
 
 impl SpriteCache {
     pub(crate) fn new(web_root: PathBuf) -> Self {
+        let item_frames = std::fs::read(web_root.join("data/item_frames.json"))
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok())
+            .unwrap_or_default();
+
         Self {
             web_root,
+            item_frames,
             live_game_mode: false,
             item_handles: HashMap::with_capacity(512),
             item_gray_handles: HashMap::with_capacity(32),
@@ -57,6 +64,12 @@ impl SpriteCache {
             pending_requests: VecDeque::with_capacity(64),
             requested_set: HashSet::with_capacity(512),
         }
+    }
+
+    fn item_icon(&self, item_type: i32, rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
+        let frames = self.item_frames.get(&item_type).copied().unwrap_or(1);
+        let height = frame_height(h, frames);
+        pad_item_pow2(&rgba[..(w * height * 4) as usize], w, height)
     }
 
     pub(crate) fn set_live_game_mode(&mut self, enabled: bool) {
@@ -86,7 +99,7 @@ impl SpriteCache {
             .join(format!("{item_type}.png"));
 
         if let Some((rgba, w, h)) = decode_png_file_rgba8(&path) {
-            let (pow2, pw, ph) = pad_item_pow2(&rgba, w, h);
+            let (pow2, pw, ph) = self.item_icon(item_type, &rgba, w, h);
             let handle = ui.upload_texture(&pow2, pw, ph, tex_format::RGBA8);
             let loaded = (handle >= 0).then_some(LoadedTexture {
                 handle,
@@ -137,8 +150,7 @@ impl SpriteCache {
             self.item_handles.insert(item_type, None);
             return;
         }
-        let expected = (w * h * 4) as usize;
-        let (pow2, pw, ph) = pad_item_pow2(&rgba[..expected], w, h);
+        let (pow2, pw, ph) = self.item_icon(item_type, rgba, w, h);
         let handle = ui.upload_texture(&pow2, pw, ph, tex_format::RGBA8);
         let loaded = (handle >= 0).then_some(LoadedTexture {
             handle,
@@ -167,7 +179,7 @@ impl SpriteCache {
             .join(format!("{item_type}.png"));
         let loaded = decode_png_file_rgba8(&path).and_then(|(mut rgba, w, h)| {
             desaturate_rgba(&mut rgba);
-            let (pow2, pw, ph) = pad_item_pow2(&rgba, w, h);
+            let (pow2, pw, ph) = self.item_icon(item_type, &rgba, w, h);
             let handle = ui.upload_texture(&pow2, pw, ph, tex_format::RGBA8);
             (handle >= 0).then_some(LoadedTexture {
                 handle,
@@ -254,6 +266,15 @@ impl SpriteCache {
         });
         self.asset_handles.insert(name.to_owned(), loaded);
         loaded
+    }
+}
+
+// tModLoader 的竖向动画共用一张纹理。只取第一帧，旧缓存尺寸不匹配时保留原图。
+fn frame_height(height: u32, frames: u32) -> u32 {
+    if frames > 1 && height.is_multiple_of(frames) {
+        height / frames
+    } else {
+        height
     }
 }
 
@@ -376,4 +397,27 @@ fn decode_png_reader_rgba8<R: std::io::Read>(reader: R) -> Option<(Vec<u8>, u32,
     };
 
     Some((rgba, info.width, info.height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn animated_item_uses_one_frame_before_padding() {
+        let mut cache = SpriteCache::new(PathBuf::new());
+        cache.item_frames.insert(520, 4);
+        let mut pixels = vec![0; 22 * 112 * 4];
+        pixels[..22 * 28 * 4].fill(255);
+        let (icon, width, height) = cache.item_icon(520, &pixels, 22, 112);
+        assert_eq!((width, height), (32, 32));
+        assert_eq!(icon.iter().filter(|&&v| v != 0).count(), 22 * 28 * 4);
+    }
+
+    #[test]
+    fn static_or_mismatched_texture_keeps_its_height() {
+        for frames in [0, 1, 4, 35] {
+            assert_eq!(frame_height(34, frames), 34);
+        }
+    }
 }
