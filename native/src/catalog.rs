@@ -2,10 +2,11 @@
 //! search, recursive crafting trees, and total base materials aggregation.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
-    fs,
+    fs::{self, File},
+    io::{Read, Seek, SeekFrom},
     path::Path,
-    time::UNIX_EPOCH,
 };
 
 use pinyin::ToPinyin;
@@ -168,6 +169,10 @@ type CharIndex = HashMap<char, Vec<u32>>;
 type BigramIndex = HashMap<[u8; 2], Vec<u32>>;
 /// Pre-indexed item positions by `[mod_slot 0..5][cat_slot 0..5]` (`cat_slot 0` = all categories).
 type ModCatBuckets = [[Vec<u32>; 5]; 5];
+/// Pre-indexed item positions by class (`0..7`: melee..healer) for instant class filter clicks.
+type ClassBuckets = [Vec<u32>; 7];
+/// Pre-indexed item positions by single ASCII alphanumeric (`0-9`, `a-z`) for instant 1-letter search.
+type AsciiCharIndex = [Vec<u32>; 36];
 
 pub(crate) struct Catalog {
     items: Vec<CatalogItem>,
@@ -176,24 +181,28 @@ pub(crate) struct Catalog {
     used_in: HashMap<String, Vec<usize>>,
     /// Inverted index: CJK/Unicode character -> sorted item indices containing that character.
     char_index: CharIndex,
-    /// Inverted index: ASCII 2-byte gram -> sorted item indices matching name/en/pinyin/initials.
+    /// Inverted index: ASCII 2-byte gram -> sorted item indices matching name/en/pinyin/initials/summary.
     bigram_index: BigramIndex,
+    /// Inverted index: single ASCII alphanumeric (`0-9`, `a-z`) -> sorted item indices.
+    ascii_char_index: AsciiCharIndex,
     /// Pre-grouped indices for O(limit) empty-query mod/category toggles.
     mod_cat_buckets: ModCatBuckets,
+    /// Pre-grouped indices for instant empty-query class filtering.
+    class_buckets: ClassBuckets,
 }
 
 const CACHE_MAGIC: &[u8; 8] = b"AKCAT001";
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 4;
 
 impl Catalog {
     pub(crate) fn load_from_web_root(web_root: &Path) -> Self {
         let data_dir = web_root.join("data");
         let path = data_dir.join("catalog.json");
         let cache_path = data_dir.join("catalog.cache.bin");
-        let source_sig = file_signature(&path);
+        let source_sig = file_fingerprint(&path);
 
-        if let Some((src_len, src_mtime)) = source_sig
-            && let Some(cached) = Self::load_binary_cache(&cache_path, src_len, src_mtime)
+        if let Some((src_len, src_hash)) = source_sig
+            && let Some(cached) = Self::load_binary_cache(&cache_path, src_len, src_hash)
         {
             return cached;
         }
@@ -268,8 +277,9 @@ impl Catalog {
             }
         }
 
-        let (char_index, bigram_index) = build_inverted_index(&items);
+        let (char_index, bigram_index, ascii_char_index) = build_inverted_index(&items);
         let mod_cat_buckets = build_mod_cat_buckets(&items);
+        let class_buckets = build_class_buckets(&items);
 
         let catalog = Self {
             items,
@@ -278,11 +288,13 @@ impl Catalog {
             used_in,
             char_index,
             bigram_index,
+            ascii_char_index,
             mod_cat_buckets,
+            class_buckets,
         };
 
-        if let Some((src_len, src_mtime)) = source_sig {
-            let _ = catalog.save_binary_cache(&cache_path, src_len, src_mtime);
+        if let Some((src_len, src_hash)) = source_sig {
+            let _ = catalog.save_binary_cache(&cache_path, src_len, src_hash);
         }
 
         catalog
@@ -292,13 +304,13 @@ impl Catalog {
         &self,
         cache_path: &Path,
         source_len: u64,
-        source_mtime_secs: u64,
+        source_hash: u64,
     ) -> std::io::Result<()> {
-        let mut buf = Vec::with_capacity(4 * 1024 * 1024);
+        let mut buf = Vec::with_capacity(6 * 1024 * 1024);
         buf.extend_from_slice(CACHE_MAGIC);
         write_u32(&mut buf, CACHE_VERSION);
         write_u64(&mut buf, source_len);
-        write_u64(&mut buf, source_mtime_secs);
+        write_u64(&mut buf, source_hash);
 
         write_u32(&mut buf, self.items.len() as u32);
         for it in &self.items {
@@ -312,6 +324,7 @@ impl Catalog {
             buf.push(u8::from(it.has_recipe));
             write_str(&mut buf, &it.rarity);
             write_str(&mut buf, &it.summary);
+            write_str(&mut buf, &it.summary_lower);
             write_u32(&mut buf, it.stats.len() as u32);
             for s in &it.stats {
                 write_str(&mut buf, s);
@@ -366,10 +379,18 @@ impl Catalog {
             write_u32_slice(&mut buf, indices);
         }
 
+        for bucket in &self.ascii_char_index {
+            write_u32_slice(&mut buf, bucket);
+        }
+
         for mod_row in &self.mod_cat_buckets {
             for bucket in mod_row {
                 write_u32_slice(&mut buf, bucket);
             }
+        }
+
+        for bucket in &self.class_buckets {
+            write_u32_slice(&mut buf, bucket);
         }
 
         let tmp = cache_path.with_extension("bin.tmp");
@@ -381,11 +402,7 @@ impl Catalog {
         Ok(())
     }
 
-    fn load_binary_cache(
-        cache_path: &Path,
-        expected_len: u64,
-        expected_mtime_secs: u64,
-    ) -> Option<Self> {
+    fn load_binary_cache(cache_path: &Path, expected_len: u64, expected_hash: u64) -> Option<Self> {
         let bytes = fs::read(cache_path).ok()?;
         let mut rd = BinReader::new(&bytes);
         if rd.read_bytes(8)? != CACHE_MAGIC {
@@ -394,7 +411,7 @@ impl Catalog {
         if rd.read_u32()? != CACHE_VERSION {
             return None;
         }
-        if rd.read_u64()? != expected_len || rd.read_u64()? != expected_mtime_secs {
+        if rd.read_u64()? != expected_len || rd.read_u64()? != expected_hash {
             return None;
         }
 
@@ -413,7 +430,7 @@ impl Catalog {
             let has_recipe = rd.read_u8()? != 0;
             let rarity = rd.read_string()?;
             let summary = rd.read_string()?;
-            let summary_lower = summary.to_lowercase();
+            let summary_lower = rd.read_string()?;
             let stat_count = rd.read_u32()? as usize;
             let mut stats = Vec::with_capacity(stat_count);
             for _ in 0..stat_count {
@@ -513,11 +530,21 @@ impl Catalog {
             bigram_index.insert([b[0], b[1]], indices);
         }
 
+        let mut ascii_char_index: AsciiCharIndex = std::array::from_fn(|_| Vec::new());
+        for bucket in &mut ascii_char_index {
+            *bucket = rd.read_u32_vec()?;
+        }
+
         let mut mod_cat_buckets: ModCatBuckets = Default::default();
         for mod_row in &mut mod_cat_buckets {
             for bucket in mod_row {
                 *bucket = rd.read_u32_vec()?;
             }
+        }
+
+        let mut class_buckets: ClassBuckets = Default::default();
+        for bucket in &mut class_buckets {
+            *bucket = rd.read_u32_vec()?;
         }
 
         Some(Self {
@@ -527,7 +554,9 @@ impl Catalog {
             used_in,
             char_index,
             bigram_index,
+            ascii_char_index,
             mod_cat_buckets,
+            class_buckets,
         })
     }
 
@@ -539,7 +568,9 @@ impl Catalog {
             used_in: HashMap::new(),
             char_index: HashMap::new(),
             bigram_index: HashMap::new(),
+            ascii_char_index: std::array::from_fn(|_| Vec::new()),
             mod_cat_buckets: Default::default(),
+            class_buckets: Default::default(),
         }
     }
 
@@ -583,10 +614,19 @@ impl Catalog {
             }
         };
 
-        if !q_nospace.is_empty()
-            && let Some(candidates) = self.candidate_indices(&q_nospace)
-        {
-            for &idx in candidates {
+        let class_slice = if has_class {
+            let slot = class_slot(class_filter);
+            if slot > 0 {
+                Some(self.class_buckets[(slot - 1) as usize].as_slice())
+            } else {
+                Some(&[][..])
+            }
+        } else {
+            None
+        };
+
+        if let Some(candidates) = self.candidate_indices(&q, &q_nospace, class_slice) {
+            for &idx in candidates.as_ref() {
                 visit(idx as usize, &mut primary, &mut secondary);
             }
         } else {
@@ -681,37 +721,84 @@ impl Catalog {
         SearchResponse { total, items: hits }
     }
 
-    /// Returns the smallest inverted-index posting list covering `q_nospace`, or `None` if empty/1-ASCII.
-    fn candidate_indices(&self, q_nospace: &str) -> Option<&[u32]> {
-        if q_nospace.is_empty() {
-            return None;
+    /// Intersects the rarest pre-sorted posting lists covering `(q, q_nospace, class_slice)` so
+    /// multi-character queries narrow 11k+ items down to a handful of candidates in microseconds.
+    fn candidate_indices<'a>(
+        &'a self,
+        q: &str,
+        q_nospace: &str,
+        class_slice: Option<&'a [u32]>,
+    ) -> Option<Cow<'a, [u32]>> {
+        let mut lists: Vec<&'a [u32]> = Vec::with_capacity(8);
+
+        if let Some(cs) = class_slice {
+            if cs.is_empty() {
+                return Some(Cow::Borrowed(&[]));
+            }
+            lists.push(cs);
         }
-        let mut best: Option<&[u32]> = None;
 
         for ch in q_nospace.chars() {
             if !ch.is_ascii() {
                 let list = self.char_index.get(&ch).map(Vec::as_slice).unwrap_or(&[]);
-                if best.is_none_or(|b| list.len() < b.len()) {
-                    best = Some(list);
+                if list.is_empty() {
+                    return Some(Cow::Borrowed(&[]));
+                }
+                lists.push(list);
+            }
+        }
+
+        for tok in q.split_whitespace() {
+            let bytes = tok.as_bytes();
+            let mut had_bigram = false;
+            for win in bytes.windows(2) {
+                if win[0].is_ascii_alphanumeric() && win[1].is_ascii_alphanumeric() {
+                    had_bigram = true;
+                    let list = self
+                        .bigram_index
+                        .get(&[win[0], win[1]])
+                        .map(Vec::as_slice)
+                        .unwrap_or(&[]);
+                    if list.is_empty() {
+                        return Some(Cow::Borrowed(&[]));
+                    }
+                    lists.push(list);
+                }
+            }
+            if !had_bigram {
+                for &b in bytes {
+                    if let Some(slot) = ascii_alnum_slot(b) {
+                        let list = self.ascii_char_index[slot].as_slice();
+                        if list.is_empty() {
+                            return Some(Cow::Borrowed(&[]));
+                        }
+                        lists.push(list);
+                    }
                 }
             }
         }
 
-        let bytes = q_nospace.as_bytes();
-        for win in bytes.windows(2) {
-            if win[0].is_ascii_alphanumeric() && win[1].is_ascii_alphanumeric() {
-                let list = self
-                    .bigram_index
-                    .get(&[win[0], win[1]])
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                if best.is_none_or(|b| list.len() < b.len()) {
-                    best = Some(list);
-                }
-            }
+        if lists.is_empty() {
+            return None;
+        }
+        if lists.len() == 1 {
+            return Some(Cow::Borrowed(lists[0]));
         }
 
-        best
+        lists.sort_unstable_by_key(|l| l.len());
+        // If the rarest list is already tiny, no intersection allocation is needed
+        if lists[0].len() <= 24 {
+            return Some(Cow::Borrowed(lists[0]));
+        }
+
+        let mut acc = intersect_sorted(lists[0], lists[1]);
+        for &next in lists.iter().skip(2).take(3) {
+            if acc.len() <= 16 {
+                break;
+            }
+            acc = intersect_sorted(&acc, next);
+        }
+        Some(Cow::Owned(acc))
     }
 
     pub(crate) fn detail(&self, id: &str) -> Option<ItemDetail> {
@@ -1086,8 +1173,46 @@ fn push_unique_sorted(list: &mut Vec<u32>, idx: u32) {
     }
 }
 
-fn index_ascii_bigrams(s: &str, idx: u32, bigrams: &mut HashMap<[u8; 2], Vec<u32>>) {
+fn ascii_alnum_slot(b: u8) -> Option<usize> {
+    match b {
+        b'0'..=b'9' => Some((b - b'0') as usize),
+        b'a'..=b'z' => Some(10 + (b - b'a') as usize),
+        b'A'..=b'Z' => Some(10 + (b - b'A') as usize),
+        _ => None,
+    }
+}
+
+fn intersect_sorted(a: &[u32], b: &[u32]) -> Vec<u32> {
+    let mut out = Vec::with_capacity(a.len().min(b.len()));
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        let va = a[i];
+        let vb = b[j];
+        match va.cmp(&vb) {
+            std::cmp::Ordering::Less => i += 1,
+            std::cmp::Ordering::Greater => j += 1,
+            std::cmp::Ordering::Equal => {
+                out.push(va);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    out
+}
+
+fn index_ascii_chars_and_bigrams(
+    s: &str,
+    idx: u32,
+    bigrams: &mut HashMap<[u8; 2], Vec<u32>>,
+    ascii_chars: &mut AsciiCharIndex,
+) {
     let bytes = s.as_bytes();
+    for &b in bytes {
+        if let Some(slot) = ascii_alnum_slot(b) {
+            push_unique_sorted(&mut ascii_chars[slot], idx);
+        }
+    }
     for win in bytes.windows(2) {
         if win[0].is_ascii_alphanumeric() && win[1].is_ascii_alphanumeric() {
             let list = bigrams.entry([win[0], win[1]]).or_default();
@@ -1232,15 +1357,31 @@ fn normalize_or_infer_class(raw: &str, name: &str, summary: &str) -> &'static st
     ""
 }
 
-fn file_signature(path: &Path) -> Option<(u64, u64)> {
-    let meta = fs::metadata(path).ok()?;
-    let mtime = meta
-        .modified()
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_secs();
-    Some((meta.len(), mtime))
+/// Fast content-based fingerprint `(file_len, sampled_fnv1a64)` so precompiled `catalog.cache.bin`
+/// remains valid after zip extraction or file copy across different machines (independent of `mtime`).
+fn file_fingerprint(path: &Path) -> Option<(u64, u64)> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let feed = |h: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *h ^= u64::from(b);
+            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    feed(&mut hash, &len.to_le_bytes());
+
+    let mut chunk = [0u8; 8192];
+    let offsets = [0u64, len / 2, len.saturating_sub(chunk.len() as u64)];
+    for &off in &offsets {
+        if file.seek(SeekFrom::Start(off)).is_ok()
+            && let Ok(n) = file.read(&mut chunk)
+            && n > 0
+        {
+            feed(&mut hash, &chunk[..n]);
+        }
+    }
+    Some((len, hash))
 }
 
 fn write_u32(out: &mut Vec<u8>, v: u32) {
@@ -1337,9 +1478,21 @@ fn build_mod_cat_buckets(items: &[CatalogItem]) -> ModCatBuckets {
     buckets
 }
 
-fn build_inverted_index(items: &[CatalogItem]) -> (CharIndex, BigramIndex) {
+fn build_class_buckets(items: &[CatalogItem]) -> ClassBuckets {
+    let mut buckets: ClassBuckets = Default::default();
+    for (i, it) in items.iter().enumerate() {
+        let slot = class_slot(it.class_key);
+        if slot > 0 {
+            buckets[(slot - 1) as usize].push(i as u32);
+        }
+    }
+    buckets
+}
+
+fn build_inverted_index(items: &[CatalogItem]) -> (CharIndex, BigramIndex, AsciiCharIndex) {
     let mut char_index: HashMap<char, Vec<u32>> = HashMap::with_capacity(4096);
     let mut bigram_index: HashMap<[u8; 2], Vec<u32>> = HashMap::with_capacity(2048);
+    let mut ascii_char_index: AsciiCharIndex = std::array::from_fn(|_| Vec::new());
 
     for (i, it) in items.iter().enumerate() {
         let idx = i as u32;
@@ -1349,14 +1502,29 @@ fn build_inverted_index(items: &[CatalogItem]) -> (CharIndex, BigramIndex) {
                 push_unique_sorted(list, idx);
             }
         }
-        index_ascii_bigrams(&it.name_lower, idx, &mut bigram_index);
-        index_ascii_bigrams(&it.en_lower, idx, &mut bigram_index);
-        index_ascii_bigrams(&it.py_full, idx, &mut bigram_index);
-        index_ascii_bigrams(&it.py_initials, idx, &mut bigram_index);
-        index_ascii_bigrams(&it.summary_lower, idx, &mut bigram_index);
+        index_ascii_chars_and_bigrams(
+            &it.name_lower,
+            idx,
+            &mut bigram_index,
+            &mut ascii_char_index,
+        );
+        index_ascii_chars_and_bigrams(&it.en_lower, idx, &mut bigram_index, &mut ascii_char_index);
+        index_ascii_chars_and_bigrams(&it.py_full, idx, &mut bigram_index, &mut ascii_char_index);
+        index_ascii_chars_and_bigrams(
+            &it.py_initials,
+            idx,
+            &mut bigram_index,
+            &mut ascii_char_index,
+        );
+        index_ascii_chars_and_bigrams(
+            &it.summary_lower,
+            idx,
+            &mut bigram_index,
+            &mut ascii_char_index,
+        );
     }
 
-    (char_index, bigram_index)
+    (char_index, bigram_index, ascii_char_index)
 }
 
 fn extract_tooltip_source(summary: &str) -> Option<String> {
@@ -1432,8 +1600,9 @@ mod tests {
                 ingredients: Vec::new(),
             },
         );
-        let (char_index, bigram_index) = build_inverted_index(&items);
+        let (char_index, bigram_index, ascii_char_index) = build_inverted_index(&items);
         let mod_cat_buckets = build_mod_cat_buckets(&items);
+        let class_buckets = build_class_buckets(&items);
         let cat = Catalog {
             items,
             by_id,
@@ -1441,10 +1610,21 @@ mod tests {
             used_in: HashMap::new(),
             char_index,
             bigram_index,
+            ascii_char_index,
             mod_cat_buckets,
+            class_buckets,
         };
 
-        for q in ["天顶", "zen", "tianding", "tdj", "吸血"] {
+        for q in [
+            "z",
+            "天",
+            "天顶",
+            "天顶剑",
+            "zen",
+            "tianding",
+            "tdj",
+            "吸血",
+        ] {
             let res = cat.search(q, 0b11111, "all", "all", 0, 10);
             assert_eq!(res.total, 1, "query {q} should match Zenith");
         }
