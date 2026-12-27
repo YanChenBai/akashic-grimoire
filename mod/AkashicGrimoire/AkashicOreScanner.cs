@@ -109,6 +109,7 @@ public static class AkashicOreScanner
         float spawnX = Math.Clamp((float)Main.spawnTileX / maxX, 0f, 1f);
         float spawnY = Math.Clamp((float)Main.spawnTileY / maxY, 0f, 1f);
         var tileTable = BuildOreLookupTable();
+        var exposedGemSpecs = BuildExposedGemLookup(tileTable);
         var (structTileTable, shimmerSpec, allStructSpecs) = BuildStructureLookupTable();
 
         Task.Run(() =>
@@ -141,6 +142,17 @@ public static class AkashicOreScanner
                                 stSpec.Grid[gy * GridW + gx] += 4;
                                 stSpec.TotalTiles += 4;
                             }
+                        }
+
+                        if (t == TileID.ExposedGems)
+                        {
+                            int gemIdx = tile.TileFrameX / 18;
+                            if ((uint)gemIdx < (uint)exposedGemSpecs.Length && exposedGemSpecs[gemIdx] is { } gemSpec)
+                            {
+                                gemSpec.Grid[gy * GridW + gx] += 4;
+                                gemSpec.TotalTiles += 4;
+                            }
+                            continue;
                         }
 
                         if (t >= tileTable.Length)
@@ -256,6 +268,7 @@ public static class AkashicOreScanner
         float playerX = player != null ? Math.Clamp(player.Center.X / (maxX * 16f), 0f, 1f) : spawnX;
         float playerY = player != null ? Math.Clamp(player.Center.Y / (maxY * 16f), 0f, 1f) : spawnY;
         var tileTable = BuildOreLookupTable();
+        var exposedGemSpecs = BuildExposedGemLookup(tileTable);
         var (structTileTable, shimmerSpec, allStructSpecs) = BuildStructureLookupTable();
         byte[] tileBiomeClass = BuildBiomeClassTable();
         long requestTicks = DateTime.UtcNow.Ticks;
@@ -350,6 +363,17 @@ public static class AkashicOreScanner
                                 stSpec.Grid[gy * GridW + gx] += 4;
                                 stSpec.TotalTiles += 4;
                             }
+                        }
+
+                        if (t == TileID.ExposedGems)
+                        {
+                            int gemIdx = tile.TileFrameX / 18;
+                            if ((uint)gemIdx < (uint)exposedGemSpecs.Length && exposedGemSpecs[gemIdx] is { } gemSpec)
+                            {
+                                gemSpec.Grid[gy * GridW + gx] += 4;
+                                gemSpec.TotalTiles += 4;
+                            }
+                            continue;
                         }
 
                         if (t >= tileTable.Length)
@@ -574,6 +598,26 @@ public static class AkashicOreScanner
         }
     }
 
+    /// <summary>
+    /// Maps <see cref="TileID.ExposedGems"/> frame indices (0=Amethyst, 1=Topaz, 2=Sapphire,
+    /// 3=Emerald, 4=Ruby, 5=Diamond, 6=Amber) to the registered gem <see cref="OreSpec"/>s so
+    /// surface-exposed cave gems are counted alongside stone-embedded gems.
+    /// </summary>
+    private static OreSpec?[] BuildExposedGemLookup(OreSpec?[] tileTable)
+    {
+        OreSpec? Pick(int tileId) => tileId >= 0 && tileId < tileTable.Length ? tileTable[tileId] : null;
+        return new[]
+        {
+            Pick(TileID.Amethyst),
+            Pick(TileID.Topaz),
+            Pick(TileID.Sapphire),
+            Pick(TileID.Emerald),
+            Pick(TileID.Ruby),
+            Pick(TileID.Diamond),
+            Pick(TileID.AmberStoneBlock)
+        };
+    }
+
     private static OreSpec?[] BuildOreLookupTable()
     {
         int count = Math.Max(TileLoader.TileCount, (int)TileID.Count);
@@ -631,9 +675,23 @@ public static class AkashicOreScanner
             }
         }
 
-        // --- Vanilla Life (exact point markers!), Diamond (MagicStorage!), & Pre-Hardmode Ores ---
-        Register(TileID.Heart, "life_crystal", "生命水晶", "生命水晶", "vanilla", "#ff477e", 5, isPointTreasure: true);
-        Register(TileID.Diamond, "diamond", "钻石", "钻石", "vanilla", "#e0f2fe", 8);
+        string VanillaItemName(int itemId, string fallback)
+        {
+            string n = Lang.GetItemNameValue(itemId);
+            return string.IsNullOrWhiteSpace(n) ? fallback : n;
+        }
+
+        // --- Vanilla Life (exact point markers!), All 7 Gems, & Pre-Hardmode Ores ---
+        Register(TileID.Heart, "life_crystal", "生命水晶", VanillaItemName(ItemID.LifeCrystal, "生命水晶"), "vanilla", "#ff477e", 5, isPointTreasure: true);
+        Register(TileID.LifeFruit, "life_fruit", "生命果", VanillaItemName(ItemID.LifeFruit, "生命果"), "vanilla", "#a3e635", 6, isPointTreasure: true);
+        Register(TileID.PlanteraBulb, "plantera_bulb", "世纪之花球茎", "世纪之花", "vanilla", "#f472b6", 7, isPointTreasure: true);
+        Register(TileID.Diamond, "diamond", "钻石", VanillaItemName(ItemID.Diamond, "钻石"), "vanilla", "#e0f2fe", 8);
+        Register(TileID.Ruby, "ruby", "红玉（鲁比）", VanillaItemName(ItemID.Ruby, "鲁比"), "vanilla", "#ef4444", 9);
+        Register(TileID.Emerald, "emerald", "翡翠", VanillaItemName(ItemID.Emerald, "翡翠"), "vanilla", "#10b981", 9);
+        Register(TileID.Sapphire, "sapphire", "蓝玉（萨菲）", VanillaItemName(ItemID.Sapphire, "萨菲"), "vanilla", "#3b82f6", 9);
+        Register(TileID.Topaz, "topaz", "黄玉", VanillaItemName(ItemID.Topaz, "黄玉"), "vanilla", "#f59e0b", 9);
+        Register(TileID.Amethyst, "amethyst", "紫晶", VanillaItemName(ItemID.Amethyst, "紫晶"), "vanilla", "#a855f7", 9);
+        Register(TileID.AmberStoneBlock, "amber", "琥珀", VanillaItemName(ItemID.Amber, "琥珀"), "vanilla", "#d97706", 9);
         Register(TileID.Copper, "copper", "铜矿", "铜矿", "vanilla", "#d97b43", 10);
         Register(TileID.Tin, "tin", "锡矿", "锡矿", "vanilla", "#a9b388", 11);
         Register(TileID.Iron, "iron", "铁矿", "铁矿", "vanilla", "#b89f8d", 12);
@@ -655,7 +713,6 @@ public static class AkashicOreScanner
         Register(TileID.Adamantite, "adamantite", "精金矿", "精金矿", "vanilla", "#dc2626", 34);
         Register(TileID.Titanium, "titanium", "钛金矿", "钛金矿", "vanilla", "#e2e8f0", 35);
         Register(TileID.Chlorophyte, "chlorophyte", "叶绿矿", "叶绿矿", "vanilla", "#65d639", 38);
-        Register(TileID.LifeFruit, "life_fruit", "生命果", "生命果", "vanilla", "#a3e635", 39, isPointTreasure: true);
 
         // --- Calamity Mod Ores (curated Chinese names + exact item links + progression tiers) ---
         RegisterMod(new[] { "CalamityMod/SeaPrism" }, "sea_prism", "海棱晶", "海棱晶", "calamity", "#22d3ee", 21);

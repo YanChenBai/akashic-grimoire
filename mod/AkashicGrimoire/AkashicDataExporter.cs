@@ -78,7 +78,7 @@ public class AkashicExportIconsCommand : ModCommand
 
 public static class AkashicDataExporter
 {
-    private const int SourcesSchemaVersion = 3;
+    private const int SourcesSchemaVersion = 4;
 
     private sealed class SourceRecord
     {
@@ -151,7 +151,11 @@ public static class AkashicDataExporter
             if (item.healLife > 0) stats.Add($"回复生命 +{item.healLife}");
             if (item.healMana > 0) stats.Add($"回复魔力 +{item.healMana}");
 
-            sourcesByType.TryGetValue(type, out var itemSources);
+            if (!sourcesByType.TryGetValue(type, out var itemSources))
+            {
+                itemSources = new List<SourceRecord>();
+                sourcesByType[type] = itemSources;
+            }
             string summaryText = tooltipLines.Count > 0 ? string.Join("；", tooltipLines) : $"{modRaw} 物品（ID: {type}）";
             string damageClass = ClassifyDamageClass(item, summaryText);
 
@@ -168,20 +172,19 @@ public static class AkashicDataExporter
                 rarity = $"稀有度 {item.rare}",
                 summary = summaryText,
                 stats = stats.ToArray(),
-                sources = itemSources ?? new List<SourceRecord>()
+                sources = itemSources
             });
         }
 
-        // Export all active recipes (including balance-mod modified recipes!)
+        // Export all active recipes (including balance-mod modified recipes and alternative recipes such as Gold/Platinum Crown!)
         var recipesByResult = new Dictionary<string, object>();
+        var altCraftTextsByType = new Dictionary<int, List<string>>();
         for (int i = 0; i < Recipe.numRecipes; i++)
         {
             Recipe r = Main.recipe[i];
             if (r == null || r.createItem == null || r.createItem.IsAir)
                 continue;
             if (!idByType.TryGetValue(r.createItem.type, out string? resId))
-                continue;
-            if (recipesByResult.ContainsKey(resId))
                 continue;
 
             var stations = new List<string>();
@@ -191,25 +194,73 @@ public static class AkashicDataExporter
                 stations.Add(GetFriendlyTileName(tileId));
             }
             if (stations.Count == 0) stations.Add("徒手合成");
+            string stationLabel = string.Join(" / ", stations.Distinct());
 
             var ingredients = new List<object>();
+            var ingSummary = new List<string>();
             foreach (Item ing in r.requiredItem)
             {
                 if (ing == null || ing.IsAir) continue;
                 idByType.TryGetValue(ing.type, out string? ingId);
+                string displayIng = ing.Name;
+                foreach (int gid in r.acceptedGroups)
+                {
+                    if (RecipeGroup.recipeGroups.TryGetValue(gid, out RecipeGroup? grp)
+                        && grp.ValidItems.Contains(ing.type))
+                    {
+                        string gName = grp.GetText();
+                        if (!string.IsNullOrWhiteSpace(gName))
+                        {
+                            displayIng = $"{ing.Name}（{gName}）";
+                        }
+                        break;
+                    }
+                }
                 ingredients.Add(new
                 {
                     itemId = ingId,
                     name = ing.Name,
                     count = ing.stack
                 });
+                ingSummary.Add(ing.stack > 1 ? $"{displayIng} ×{ing.stack}" : displayIng);
             }
 
-            recipesByResult[resId] = new
+            if (!recipesByResult.ContainsKey(resId))
             {
-                station = string.Join(" / ", stations.Distinct()),
-                ingredients
-            };
+                recipesByResult[resId] = new
+                {
+                    station = stationLabel,
+                    ingredients
+                };
+            }
+            else if (ingSummary.Count > 0)
+            {
+                // Preserve alternative recipes (e.g. Platinum Crown for Slime Crown!) in item sources
+                if (!altCraftTextsByType.TryGetValue(r.createItem.type, out var altList))
+                {
+                    altList = new List<string>();
+                    altCraftTextsByType[r.createItem.type] = altList;
+                }
+                string altText = $"备选配方：{string.Join(" + ", ingSummary)}（{stationLabel}）";
+                if (altList.Count < 3 && !altList.Contains(altText))
+                {
+                    altList.Add(altText);
+                }
+            }
+        }
+
+        // Attach recorded alternative recipes directly onto item sources so multi-recipe items show every path!
+        foreach (var kv in altCraftTextsByType)
+        {
+            if (!sourcesByType.TryGetValue(kv.Key, out var list))
+            {
+                list = new List<SourceRecord>();
+                sourcesByType[kv.Key] = list;
+            }
+            foreach (string altText in kv.Value)
+            {
+                list.Insert(0, new SourceRecord { kind = "craft", text = altText });
+            }
         }
 
         var payload = new
