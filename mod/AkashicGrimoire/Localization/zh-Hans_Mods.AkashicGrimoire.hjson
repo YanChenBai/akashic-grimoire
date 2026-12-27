@@ -27,6 +27,11 @@ Configs: {
 	AkashicConfig: {
 		// DisplayName: Akashic Config
 
+		BookScale: {
+			Label: "魔典缩放（%）"
+			Tooltip: "100% 按游戏分辨率自动适配，4K 下显示为两倍大小。鼠标放在书页上按 Ctrl + 滚轮可临时调整。"
+		}
+
 		PreferChinese: {
 			// Label: Prefer Chinese
 			// Tooltip: ""

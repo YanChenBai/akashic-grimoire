@@ -29,6 +29,8 @@ public class AkashicOverlaySystem : ModSystem
     private int _texH;
     private KeyboardState _prevKeyState;
     private int _prevScrollWheel;
+    private int _zoomOffset;
+    private int _configuredZoom;
     private bool _liveSpritesEnabled;
     private Color[] _spriteColorScratch = Array.Empty<Color>();
     private byte[] _spriteByteScratch = Array.Empty<byte>();
@@ -117,14 +119,6 @@ public class AkashicOverlaySystem : ModSystem
             needsInitialUpload = true;
         }
 
-        // Fit centered inside the Terraria viewport
-        float scale = Math.Min(1f, Math.Min((Main.screenWidth - 40f) / w, (Main.screenHeight - 40f) / h));
-        int drawW = (int)Math.Round(w * scale);
-        int drawH = (int)Math.Round(h * scale);
-        int drawX = (Main.screenWidth - drawW) / 2;
-        int drawY = (Main.screenHeight - drawH) / 2;
-        var destRect = new Rectangle(drawX, drawY, drawW, drawH);
-
         // Read raw mouse & scroll delta directly so LockVanillaMouseScroll doesn't zero our scroll
         var mouseState = Mouse.GetState();
         int scrollDelta = mouseState.ScrollWheelValue - _prevScrollWheel;
@@ -132,13 +126,34 @@ public class AkashicOverlaySystem : ModSystem
 
         int mx = mouseState.X;
         int my = mouseState.Y;
-        bool inside = destRect.Contains(mx, my);
+        int configuredZoom = ModContent.GetInstance<AkashicConfig>().BookScale;
+        if (_configuredZoom != configuredZoom)
+        {
+            _configuredZoom = configuredZoom;
+            _zoomOffset = 0;
+        }
 
-        if (inside)
+        var keyboard = Keyboard.GetState();
+        bool ctrl = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl);
+        var viewport = new BookViewport(Main.screenWidth, Main.screenHeight, w, h);
+        int zoom = configuredZoom + _zoomOffset;
+        var destRect = viewport.Bounds(zoom);
+
+        // 缩小时鼠标可能离开书页，按缩放前的范围拦截滚轮，再用新范围计算命中。
+        if (ctrl && scrollDelta != 0 && destRect.Contains(mx, my))
+        {
+            int steps = Math.Sign(scrollDelta) * Math.Max(1, Math.Abs(scrollDelta) / 120);
+            int next = viewport.AdjustZoom(zoom, steps);
+            _zoomOffset = next - configuredZoom;
+            destRect = viewport.Bounds(next);
+            scrollDelta = 0;
+        }
+
+        if (destRect.Contains(mx, my))
         {
             Main.LocalPlayer.mouseInterface = true;
-            float localX = (mx - drawX) / scale;
-            float localY = (my - drawY) / scale;
+            float localX = (mx - destRect.X) * (float)w / destRect.Width;
+            float localY = (my - destRect.Y) * (float)h / destRect.Height;
             AkashicNative.wiki_pocket_mouse(localX, localY, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
 
             if (scrollDelta != 0)
@@ -151,7 +166,7 @@ public class AkashicOverlaySystem : ModSystem
             AkashicNative.wiki_pocket_mouse(-1f, -1f, 0);
         }
 
-        ForwardKeyboard();
+        ForwardKeyboard(keyboard);
 
         // Advance PocketJS 60Hz tick & upload Texture2D ONLY when dirty (or on initial F6 reveal)
         int dirty = AkashicNative.wiki_pocket_tick();
@@ -263,9 +278,8 @@ public class AkashicOverlaySystem : ModSystem
         }
     }
 
-    private void ForwardKeyboard()
+    private void ForwardKeyboard(KeyboardState ks)
     {
-        var ks = Keyboard.GetState();
         bool escPressed = ks.IsKeyDown(Keys.Escape) && !_prevKeyState.IsKeyDown(Keys.Escape);
         bool f6Pressed = ks.IsKeyDown(Keys.F6) && !_prevKeyState.IsKeyDown(Keys.F6);
         if (escPressed || f6Pressed)
