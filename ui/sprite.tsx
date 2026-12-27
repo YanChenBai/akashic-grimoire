@@ -4,7 +4,7 @@
 // 3. Per-frame upload budgeting + JS cache so search/filtering stays 60 FPS smooth.
 import { createRenderEffect, onCleanup } from "solid-js";
 import { getOps } from "@pocketjs/framework";
-import { VStack, type Instance } from "@pocketjs/framework/ui";
+import { HStack, Text, VStack, ZStack, type Instance } from "@pocketjs/framework/ui";
 import {
   getSpriteRevision,
   loadAssetInfo,
@@ -58,6 +58,53 @@ function attachNativeImage(parentId: number): number {
   ops.setProp(imgId, P_DISPLAY, 1);
   ops.insertBefore(parentId, imgId, 0);
   return imgId;
+}
+
+// 地图同色的像素圆章。单独绘制外圈，避免带圈数字被字体行框截断。
+const pinTextures = new Map<boolean, number>();
+
+function pinTexture(first: boolean): number {
+  const cached = pinTextures.get(first);
+  if (cached !== undefined) return cached;
+
+  const pixels = new Uint8Array(32 * 32 * 4);
+  const fill = first ? [178, 36, 32, 255] : [92, 58, 30, 255];
+  const rim = first ? [255, 228, 138, 255] : [235, 214, 168, 255];
+  const outline = [38, 18, 10, 255];
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) {
+      const radius = Math.hypot(x - 15.5, y - 15.5);
+      if (radius > 13) continue;
+      pixels.set(radius < 10 ? fill : radius < 12 ? rim : outline, (y * 32 + x) * 4);
+    }
+  }
+
+  const handle = getOps().uploadTexture(pixels, 32, 32, 0);
+  pinTextures.set(first, handle);
+  return handle;
+}
+
+export function OrePin(props: { rank: number }) {
+  let image = 0;
+  onCleanup(() => {
+    if (image) getOps().destroyNode(image);
+  });
+
+  return (
+    <ZStack width={32} height={32}>
+      <VStack width={32} height={32} ref={(host: Instance) => {
+        const ops = getOps();
+        image = attachNativeImage(host.node.id);
+        ops.setProp(image, P_WIDTH, 32);
+        ops.setProp(image, P_HEIGHT, 32);
+        ops.setProp(image, P_DISPLAY, 0);
+        ops.setImage(image, pinTexture(props.rank === 1));
+      }} />
+      <HStack width={32} height={32} align="center" justify="center">
+        <Text role="strong" color="#fffaec">{props.rank}</Text>
+      </HStack>
+    </ZStack>
+  );
 }
 
 /** Positioned transparent PNG layer (e.g. `book-cover.png` or `book-paper.png`). */

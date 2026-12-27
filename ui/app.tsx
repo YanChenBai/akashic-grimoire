@@ -37,7 +37,7 @@ import {
   type TreeNode,
 } from "./bridge.ts";
 import { BezierConnector } from "./bezier.tsx";
-import { AssetBackdrop, BossSlot, OreHeatmapCanvas, pumpSpriteLoads, SpriteSlot } from "./sprite.tsx";
+import { AssetBackdrop, BossSlot, OreHeatmapCanvas, OrePin, pumpSpriteLoads, SpriteSlot } from "./sprite.tsx";
 
 type TabId = "items" | "bosses" | "guides" | "ores" | "events";
 type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
@@ -2315,17 +2315,7 @@ export default function App() {
                                 spacing={10}
                                 padding={[0, 10, 0, 7]}
                               >
-                                <HStack
-                                  part="button"
-                                  variant="filled"
-                                  width={28}
-                                  height={26}
-                                  justify="center"
-                                  align="center"
-                                  background={idx() === 0 ? "#ac2520" : "#704628"}
-                                >
-                                  <Text role="title" color="#fff4c6">{["①", "②", "③"][idx()]}</Text>
-                                </HStack>
+                                <OrePin rank={idx() + 1} />
                                 <HStack width={90} spacing={7} align="center">
                                   <Text role="title" color="#9e2a2b">{ORE_DIRECTIONS[z.dirLabel] ?? "◆"}</Text>
                                   <Text role="strong" color={idx() === 0 ? "#9e2a2b" : "#362010"}>
