@@ -1814,13 +1814,13 @@ export default function App() {
           <Show when={tab() === "guides"}>
             <HStack grow={1} spacing={14} align="stretch">
               {/* Left Column: 4 Mod Guide Cards */}
-              <VStack width={268} spacing={8}>
+              <VStack width={238} spacing={12}>
                 <For each={MOD_GUIDES}>
                   {(g) => (
                     <VStack
                       part="card"
                       selected={guideId() === g.id}
-                      padding={[9, 11, 9, 11]}
+                      padding={[14, 12, 14, 12]}
                       spacing={4}
                       pressedBackground="#ebd6ae"
                       onPress={() => {
@@ -1830,7 +1830,7 @@ export default function App() {
                       }}
                     >
                       <HStack spacing={10} align="center">
-                        <SpriteSlot itemType={findItemTypeByName(g.icon)} size={32} />
+                        <SpriteSlot itemType={findItemTypeByName(g.icon)} size={52} />
                         <VStack spacing={4}>
                           <Text role="strong" color="#362010">{g.title}</Text>
                           <Text role="caption" color="#7d5b3b">{`${g.tag} · ${g.steps.length} 步`}</Text>
@@ -1843,7 +1843,7 @@ export default function App() {
 
               {/* Right Column: Guide Details + STEP Cards with Real Item Sprite Chips */}
               <Scroll grow={1} height="fill">
-                <VStack spacing={8} padding={[0, 6, 12, 0]}>
+                <VStack spacing={12} padding={[0, 6, 12, 0]}>
                   <HStack spacing={8} align="center" justify="between">
                     <VStack spacing={3} grow={1}>
                       <Text role="title" color="#362010">
@@ -1874,15 +1874,12 @@ export default function App() {
                   </HStack>
 
                   <Text color="#4a3019">{activeGuide().summary}</Text>
-                  <HStack align="center" spacing={8}>
-                    <VStack grow={1} height={1} background="#b59061" />
-                    <Text role="caption" color="#714119">点标题查看说明 · 点物品查看合成树</Text>
-                  </HStack>
+                  <Text role="caption" color="#714119">点标题查看说明 · 点物品查看合成树</Text>
                   <For each={activeGuide().steps}>
                     {(step, index) => {
                       const expanded = () => guideStep() === index();
                       return (
-                        <VStack part="card" spacing={9} padding={[10, 12, 10, 12]}>
+                        <VStack part="card" spacing={12} padding={[14, 14, 14, 14]}>
                           <HStack
                             align="center"
                             spacing={9}
@@ -1911,13 +1908,13 @@ export default function App() {
                               {(name) => (
                                 <HStack
                                   part="button"
-                                  padding={[3, 8, 3, 4]}
+                                  padding={[5, 7, 5, 5]}
                                   spacing={5}
                                   align="center"
                                   pressedBackground="#e6cf9f"
                                   onPress={() => navigateByName(name)}
                                 >
-                                  <SpriteSlot itemType={findItemTypeByName(name)} size={20} />
+                                  <SpriteSlot itemType={findItemTypeByName(name)} size={36} />
                                   <Text role="caption" color="#362010" lines={1}>{name}</Text>
                                 </HStack>
                               )}
