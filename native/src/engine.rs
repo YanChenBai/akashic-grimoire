@@ -9,7 +9,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -45,14 +45,16 @@ pub(crate) const FRAME_H: u32 = LOGICAL_H * RENDER_SCALE;
 /// Shared RGBA8888 framebuffer owned by Rust and read by C# FNA `Texture2D.SetData`.
 pub(crate) struct FramebufferState {
     pub pixels: Vec<u8>,
-    pub dirty: bool,
+    pub dirty_y0: u32,
+    pub dirty_y1: u32,
 }
 
 impl FramebufferState {
     fn new() -> Self {
         Self {
             pixels: vec![0u8; (FRAME_W * FRAME_H * 4) as usize],
-            dirty: true,
+            dirty_y0: 0,
+            dirty_y1: FRAME_H,
         }
     }
 }
@@ -154,7 +156,19 @@ impl DisplayOutput for RgbaDisplay {
 
     fn flush(&mut self, regions: &[Rect]) -> Result<Self::Token, DisplayError> {
         if !regions.is_empty() {
-            self.fb.borrow_mut().dirty = true;
+            let mut fb = self.fb.borrow_mut();
+            for r in regions {
+                if r.width > 0 && r.height > 0 {
+                    let y0 = r.y.min(FRAME_H);
+                    let y1 = r.y.saturating_add(r.height).min(FRAME_H);
+                    if y0 < fb.dirty_y0 {
+                        fb.dirty_y0 = y0;
+                    }
+                    if y1 > fb.dirty_y1 {
+                        fb.dirty_y1 = y1;
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -222,6 +236,31 @@ impl AkashicGuest {
             bridge,
         }
     }
+}
+
+fn make_raster_atlas_fn<'js>(
+    ctx: rquickjs::Ctx<'js>,
+    bridge: Rc<RefCell<HostBridge>>,
+) -> rquickjs::Result<Function<'js>> {
+    Function::new(
+        ctx,
+        move |ctx: rquickjs::Ctx<'js>,
+              chars: String,
+              size_px: u32,
+              bold: bool,
+              density: u32,
+              slot: u32|
+              -> rquickjs::Result<rquickjs::TypedArray<'js, u8>> {
+            let bytes = bridge.borrow_mut().fonts.encode_atlas_v3(
+                &chars,
+                size_px.min(255) as u8,
+                bold,
+                density.min(2) as u8,
+                slot.min(255) as u8,
+            );
+            rquickjs::TypedArray::new(ctx, bytes)
+        },
+    )
 }
 
 impl Guest for AkashicGuest {
@@ -297,6 +336,24 @@ impl Guest for AkashicGuest {
                         .unwrap_or_default()
                 })?;
                 api.set("findByName", f)?;
+            }
+
+            // findItemTypeByName(name) -> itemType (0 if not found, skips full detail/tree build!)
+            {
+                let b = Rc::clone(&bridge);
+                let f = Function::new(ctx.clone(), move |name: String| -> i32 {
+                    b.borrow().catalog.find_item_type_by_name(&name)
+                })?;
+                api.set("findItemTypeByName", f)?;
+            }
+
+            // topGlyphChars(limit) -> most frequent CJK chars across catalog for one-shot glyph warming
+            {
+                let b = Rc::clone(&bridge);
+                let f = Function::new(ctx.clone(), move |limit: u32| -> String {
+                    b.borrow().catalog.top_cjk_chars(limit.min(1500) as usize)
+                })?;
+                api.set("topGlyphChars", f)?;
             }
 
             // loadSprite(itemType) -> i32 texture handle
@@ -412,28 +469,11 @@ impl Guest for AkashicGuest {
                 api.set("loadAssetInfo", f)?;
             }
 
-            // rasterAtlas(chars, sizePx, bold, density, slot) -> Uint8Array (FONT ATLAS v3)
-            {
-                let b = Rc::clone(&bridge);
-                let f = Function::new(
-                    ctx.clone(),
-                    move |chars: String,
-                          size_px: u32,
-                          bold: bool,
-                          density: u32,
-                          slot: u32|
-                          -> Vec<u8> {
-                        b.borrow_mut().fonts.encode_atlas_v3(
-                            &chars,
-                            size_px.min(255) as u8,
-                            bold,
-                            density.min(2) as u8,
-                            slot.min(255) as u8,
-                        )
-                    },
-                )?;
-                api.set("rasterAtlas", f)?;
-            }
+            // rasterAtlas(chars, sizePx, bold, density, slot) -> zero-copy Uint8Array (FONT ATLAS v3)
+            api.set(
+                "rasterAtlas",
+                make_raster_atlas_fn(ctx.clone(), Rc::clone(&bridge))?,
+            )?;
 
             // pollEvent() -> JSON string or ""
             {
@@ -635,10 +675,13 @@ impl Guest for AkashicGuest {
     }
 }
 
-/// Top-level single-threaded PocketJS engine instance (owned by tModLoader's main thread).
+/// Top-level single-threaded PocketJS engine instance (owned by dedicated worker thread).
 pub(crate) struct PocketEngine {
     runtime: Runtime,
     fb: Rc<RefCell<FramebufferState>>,
+    prev_raw: Vec<u8>,
+    composited: Vec<u8>,
+    has_composited: bool,
     input: Rc<RefCell<PendingInput>>,
     bridge: Rc<RefCell<HostBridge>>,
     backdrop_4k: Option<BookBackdrop4k>,
@@ -729,41 +772,91 @@ impl PocketEngine {
             );
         }
 
+        let buf_len = (FRAME_W * FRAME_H * 4) as usize;
         Ok(Self {
             runtime,
             fb,
+            prev_raw: vec![0u8; buf_len],
+            composited: vec![0u8; buf_len],
+            has_composited: false,
             input,
             bridge,
             backdrop_4k,
         })
     }
 
-    pub(crate) fn tick(&mut self) -> bool {
+    /// Advances one PocketJS frame and 4K-composites ONLY rows whose pixels actually changed.
+    /// Returns `Some((y0, y1))` when visual output changed, or `None` on identical/idle frames.
+    pub(crate) fn tick_and_composite(&mut self) -> Option<(u32, u32)> {
         let _ = self.runtime.tick();
-        let mut fb = self.fb.borrow_mut();
-        let dirty = fb.dirty;
-        fb.dirty = false;
-        dirty
-    }
+        let (flushed_y0, flushed_y1) = {
+            let mut fb = self.fb.borrow_mut();
+            let pair = (fb.dirty_y0, fb.dirty_y1);
+            fb.dirty_y0 = FRAME_H;
+            fb.dirty_y1 = 0;
+            pair
+        };
 
-    pub(crate) fn copy_pixels_into(&self, dst: &mut [u8]) -> usize {
-        let fb = self.fb.borrow();
-        let n = dst.len().min(fb.pixels.len()) & !3;
-        dst[..n].copy_from_slice(&fb.pixels[..n]);
-
-        let Some(ref bg) = self.backdrop_4k else {
-            key_chroma_slice(&mut dst[..n]);
-            return n;
+        let (scan_y0, scan_y1) = if !self.has_composited {
+            (0u32, FRAME_H)
+        } else if flushed_y0 < flushed_y1 {
+            (flushed_y0.min(FRAME_H), flushed_y1.min(FRAME_H))
+        } else {
+            return None;
         };
 
         let stride = (FRAME_W * 4) as usize;
-        let rows = n / stride;
+        let fb = self.fb.borrow();
+        let (chg_y0, chg_y1) = if !self.has_composited {
+            self.prev_raw.copy_from_slice(&fb.pixels);
+            self.has_composited = true;
+            (0usize, FRAME_H as usize)
+        } else {
+            let mut min_y = usize::MAX;
+            let mut max_y = 0usize;
+            for y in (scan_y0 as usize)..(scan_y1 as usize) {
+                let off = y * stride;
+                let src_row = &fb.pixels[off..off + stride];
+                let prev_row = &mut self.prev_raw[off..off + stride];
+                if src_row != prev_row {
+                    prev_row.copy_from_slice(src_row);
+                    if y < min_y {
+                        min_y = y;
+                    }
+                    max_y = y + 1;
+                }
+            }
+            if min_y >= max_y {
+                return None;
+            }
+            (min_y, max_y)
+        };
+
+        let start_byte = chg_y0 * stride;
+        let end_byte = chg_y1 * stride;
+        self.composited[start_byte..end_byte].copy_from_slice(&fb.pixels[start_byte..end_byte]);
+        drop(fb);
+
+        self.composite_rows(chg_y0, chg_y1);
+        Some((chg_y0 as u32, chg_y1 as u32))
+    }
+
+    fn composite_rows(&mut self, y0: usize, y1: usize) {
+        let stride = (FRAME_W * 4) as usize;
+        let Some(ref bg) = self.backdrop_4k else {
+            key_chroma_slice(&mut self.composited[y0 * stride..y1 * stride]);
+            return;
+        };
+
         let tab_split_y = (56 * RENDER_SCALE) as usize;
+        let safe_x0 = (77 * RENDER_SCALE) as usize;
+        let safe_x1 = ((LOGICAL_W - 76) * RENDER_SCALE) as usize;
+        let safe_y1 = ((LOGICAL_H - 74) * RENDER_SCALE) as usize;
 
         // Pass 1 (y < 112): Leather cover behind bookmark tabs, 4K parchment top lip overlapping tab bottoms.
-        for y in 0..rows.min(tab_split_y) {
+        for y in y0..y1.min(tab_split_y) {
             let off = y * stride;
-            let dst_px = dst[off..off + stride].as_chunks_mut::<4>().0;
+            let dst_px = self.composited[off..off + stride].as_chunks_mut::<4>().0;
             let cov_px = bg.cover[off..off + stride].as_chunks::<4>().0;
             let pap_px = bg.paper[off..off + stride].as_chunks::<4>().0;
             for ((d, &c), &p) in dst_px.iter_mut().zip(cov_px).zip(pap_px) {
@@ -775,13 +868,9 @@ impl PocketEngine {
         }
 
         // Pass 2 (y >= 112): Restore authentic 4K book borders + parchment grain where canvas or matte sits.
-        // Only check exact `#edd9b4` inside the opaque safe area so pink/magenta item sprites are never touched.
-        let safe_x0 = (77 * RENDER_SCALE) as usize;
-        let safe_x1 = ((LOGICAL_W - 76) * RENDER_SCALE) as usize;
-        let safe_y1 = ((LOGICAL_H - 74) * RENDER_SCALE) as usize;
-        for y in tab_split_y..rows {
+        for y in y0.max(tab_split_y)..y1 {
             let off = y * stride;
-            let dst_px = dst[off..off + stride].as_chunks_mut::<4>().0;
+            let dst_px = self.composited[off..off + stride].as_chunks_mut::<4>().0;
             let comb_px = bg.combined[off..off + stride].as_chunks::<4>().0;
             if y < safe_y1 {
                 for (d, &b) in dst_px[..safe_x0].iter_mut().zip(&comb_px[..safe_x0]) {
@@ -810,8 +899,17 @@ impl PocketEngine {
                 }
             }
         }
+    }
 
-        n
+    pub(crate) fn copy_composited_rows(&self, dst: &mut [u8], y0: u32, y1: u32) {
+        let stride = (FRAME_W * 4) as usize;
+        let start = (y0 as usize * stride).min(self.composited.len());
+        let end = (y1 as usize * stride)
+            .min(self.composited.len())
+            .min(dst.len());
+        if start < end {
+            dst[start..end].copy_from_slice(&self.composited[start..end]);
+        }
     }
 
     pub(crate) fn set_mouse(&mut self, x: f32, y: f32, pressed: bool) {
@@ -892,6 +990,7 @@ enum EngineCmd {
     Tick {
         reply: mpsc::Sender<bool>,
     },
+    TickAsync,
     Mouse {
         x: f32,
         y: f32,
@@ -914,9 +1013,15 @@ enum EngineCmd {
     Shutdown,
 }
 
+struct SharedFrame {
+    rgba: Vec<u8>,
+    dirty_y0: u32,
+    dirty_y1: u32,
+}
+
 struct WorkerRuntime {
     tx: mpsc::Sender<EngineCmd>,
-    shared_rgba: Arc<Mutex<Vec<u8>>>,
+    shared_frame: Arc<Mutex<SharedFrame>>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -927,6 +1032,9 @@ static PENDING_SFX: AtomicU32 = AtomicU32::new(0);
 static ORE_SCAN_REQUESTED: AtomicBool = AtomicBool::new(false);
 static SPRITE_REVISION: AtomicU32 = AtomicU32::new(0);
 static PENDING_SPRITE_REQUESTS: AtomicUsize = AtomicUsize::new(0);
+static TICK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static COMPLETED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
+static CONSUMED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
 fn is_chroma_px(px: [u8; 4]) -> bool {
@@ -1026,8 +1134,12 @@ pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Re
 
     let (cmd_tx, cmd_rx) = mpsc::channel::<EngineCmd>();
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
-    let shared_rgba = Arc::new(Mutex::new(vec![0u8; (FRAME_W * FRAME_H * 4) as usize]));
-    let rgba_for_worker = Arc::clone(&shared_rgba);
+    let shared_frame = Arc::new(Mutex::new(SharedFrame {
+        rgba: vec![0u8; (FRAME_W * FRAME_H * 4) as usize],
+        dirty_y0: 0,
+        dirty_y1: FRAME_H,
+    }));
+    let frame_for_worker = Arc::clone(&shared_frame);
 
     let join = thread::Builder::new()
         .name("wiki-pocket-runtime".to_owned())
@@ -1038,10 +1150,13 @@ pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Re
                     // Warm up book textures, initial CJK font atlases, and initial sprites
                     // off the game thread so the very first F6 open renders instantaneously.
                     for _ in 0..8 {
-                        let _ = e.tick();
+                        let _ = e.tick_and_composite();
                     }
-                    if let Ok(mut dst) = rgba_for_worker.lock() {
-                        e.copy_pixels_into(&mut dst);
+                    if let Ok(mut sf) = frame_for_worker.lock() {
+                        e.copy_composited_rows(&mut sf.rgba, 0, FRAME_H);
+                        sf.dirty_y0 = 0;
+                        sf.dirty_y1 = FRAME_H;
+                        COMPLETED_FRAME_GEN.fetch_add(1, Ordering::Release);
                     }
                     let _ = ready_tx.send(Ok(()));
                     e
@@ -1052,14 +1167,31 @@ pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Re
                 }
             };
 
+            let publish_dirty = |eng: &PocketEngine, y0: u32, y1: u32| {
+                if let Ok(mut sf) = frame_for_worker.lock() {
+                    eng.copy_composited_rows(&mut sf.rgba, y0, y1);
+                    sf.dirty_y0 = sf.dirty_y0.min(y0);
+                    sf.dirty_y1 = sf.dirty_y1.max(y1);
+                    COMPLETED_FRAME_GEN.fetch_add(1, Ordering::Release);
+                }
+            };
+
             while let Ok(cmd) = cmd_rx.recv() {
                 match cmd {
                     EngineCmd::Tick { reply } => {
-                        let dirty = eng.tick();
-                        if dirty && let Ok(mut dst) = rgba_for_worker.lock() {
-                            eng.copy_pixels_into(&mut dst);
+                        let changed = if let Some((y0, y1)) = eng.tick_and_composite() {
+                            publish_dirty(&eng, y0, y1);
+                            true
+                        } else {
+                            false
+                        };
+                        let _ = reply.send(changed);
+                    }
+                    EngineCmd::TickAsync => {
+                        if let Some((y0, y1)) = eng.tick_and_composite() {
+                            publish_dirty(&eng, y0, y1);
                         }
-                        let _ = reply.send(dirty);
+                        TICK_IN_FLIGHT.store(false, Ordering::Release);
                     }
                     EngineCmd::Mouse { x, y, pressed } => eng.set_mouse(x, y, pressed),
                     EngineCmd::Wheel(dy) => eng.add_wheel(dy),
@@ -1086,7 +1218,7 @@ pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Re
         Ok(Ok(())) => {
             *guard = Some(WorkerRuntime {
                 tx: cmd_tx,
-                shared_rgba,
+                shared_frame,
                 join: Some(join),
             });
             INITIALIZED.store(true, Ordering::Release);
@@ -1121,23 +1253,95 @@ pub(crate) fn tick_frame() -> bool {
     reply_rx.recv().unwrap_or(false)
 }
 
+/// Non-blocking async tick for Terraria's 60Hz render thread: queues a background PocketJS frame
+/// if none is in flight, and immediately reports whether a newer composited frame is ready.
+pub(crate) fn tick_frame_async() -> bool {
+    if !INITIALIZED.load(Ordering::Acquire) {
+        return false;
+    }
+    if TICK_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+    {
+        let sent = WORKER
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|w| w.tx.send(EngineCmd::TickAsync).is_ok()))
+            .unwrap_or(false);
+        if !sent {
+            TICK_IN_FLIGHT.store(false, Ordering::Release);
+        }
+    }
+    COMPLETED_FRAME_GEN.load(Ordering::Acquire) > CONSUMED_FRAME_GEN.load(Ordering::Acquire)
+}
+
 pub(crate) fn copy_latest_rgba(dst: &mut [u8]) -> usize {
     if !INITIALIZED.load(Ordering::Acquire) {
         return 0;
     }
-    let rgba = {
+    let sf = {
         let guard = WORKER.lock().expect("worker mutex poisoned");
-        guard.as_ref().map(|w| Arc::clone(&w.shared_rgba))
+        guard.as_ref().map(|w| Arc::clone(&w.shared_frame))
     };
-    let Some(rgba) = rgba else {
+    let Some(sf) = sf else {
         return 0;
     };
-    let Ok(src) = rgba.lock() else {
+    let Ok(mut guard) = sf.lock() else {
         return 0;
     };
-    let n = dst.len().min(src.len());
-    dst[..n].copy_from_slice(&src[..n]);
+    let n = dst.len().min(guard.rgba.len());
+    dst[..n].copy_from_slice(&guard.rgba[..n]);
+    guard.dirty_y0 = FRAME_H;
+    guard.dirty_y1 = 0;
+    CONSUMED_FRAME_GEN.store(
+        COMPLETED_FRAME_GEN.load(Ordering::Acquire),
+        Ordering::Release,
+    );
     n
+}
+
+/// Copies ONLY the changed horizontal row band `[y0, y1)` into `dst` (at matching byte offsets)
+/// so C# can call `Texture2D.SetData` on the minimal dirty rectangle instead of uploading 13.1 MB.
+pub(crate) fn copy_dirty_rgba(dst: &mut [u8], force_full: bool) -> (u32, u32) {
+    if !INITIALIZED.load(Ordering::Acquire) {
+        return (0, 0);
+    }
+    let sf = {
+        let guard = WORKER.lock().expect("worker mutex poisoned");
+        guard.as_ref().map(|w| Arc::clone(&w.shared_frame))
+    };
+    let Some(sf) = sf else {
+        return (0, 0);
+    };
+    let Ok(mut guard) = sf.lock() else {
+        return (0, 0);
+    };
+
+    let (y0, y1) = if force_full {
+        (0, FRAME_H)
+    } else if guard.dirty_y0 < guard.dirty_y1 {
+        (guard.dirty_y0, guard.dirty_y1)
+    } else {
+        CONSUMED_FRAME_GEN.store(
+            COMPLETED_FRAME_GEN.load(Ordering::Acquire),
+            Ordering::Release,
+        );
+        return (0, 0);
+    };
+
+    let stride = (FRAME_W * 4) as usize;
+    let start = (y0 as usize * stride).min(guard.rgba.len());
+    let end = (y1 as usize * stride).min(guard.rgba.len()).min(dst.len());
+    if start < end {
+        dst[start..end].copy_from_slice(&guard.rgba[start..end]);
+    }
+    guard.dirty_y0 = FRAME_H;
+    guard.dirty_y1 = 0;
+    CONSUMED_FRAME_GEN.store(
+        COMPLETED_FRAME_GEN.load(Ordering::Acquire),
+        Ordering::Release,
+    );
+    (y0, y1)
 }
 
 pub(crate) fn send_mouse(x: f32, y: f32, pressed: bool) {

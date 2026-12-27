@@ -238,6 +238,21 @@ impl SpriteCache {
             height: ph,
         });
         self.item_handles.insert(item_type, loaded);
+
+        // Cache newly read-back mod sprite to disk so future sessions never stall on GPU GetData again.
+        let cache_dir = self.web_root.join("sprites").join("items");
+        let cache_path = cache_dir.join(format!("{item_type}.png"));
+        if !cache_path.exists()
+            && std::fs::create_dir_all(&cache_dir).is_ok()
+            && let Ok(file) = File::create(&cache_path)
+        {
+            let mut enc = png::Encoder::new(file, w, h);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            if let Ok(mut writer) = enc.write_header() {
+                let _ = writer.write_image_data(&rgba[..(w * h * 4) as usize]);
+            }
+        }
     }
 
     /// Loads a desaturated grayscale item texture (used for defeated Boss fallback masks).

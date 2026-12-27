@@ -593,10 +593,13 @@ impl Catalog {
         }
 
         let q_nospace: String = q.chars().filter(|c| !c.is_whitespace()).collect();
-        let mut primary: Vec<usize> = Vec::new();
-        let mut secondary: Vec<usize> = Vec::new();
+        let total_cap = offset.saturating_add(limit);
+        let mut primary: Vec<usize> = Vec::with_capacity(total_cap.min(64));
+        let mut primary_total = 0usize;
+        let mut secondary: Vec<usize> = Vec::with_capacity(total_cap.min(64));
+        let mut secondary_total = 0usize;
 
-        let visit = |idx: usize, primary: &mut Vec<usize>, secondary: &mut Vec<usize>| {
+        let mut visit = |idx: usize| {
             let it = &self.items[idx];
             if (mods_mask & mod_bit(it.mod_key)) == 0 {
                 return;
@@ -608,9 +611,15 @@ impl Catalog {
                 return;
             }
             if q.is_empty() || matches_item(it, &q, &q_nospace) {
-                primary.push(idx);
+                primary_total += 1;
+                if primary.len() < total_cap {
+                    primary.push(idx);
+                }
             } else if it.summary_lower.contains(&q) || it.summary_lower.contains(&q_nospace) {
-                secondary.push(idx);
+                secondary_total += 1;
+                if primary.len() + secondary.len() < total_cap {
+                    secondary.push(idx);
+                }
             }
         };
 
@@ -627,15 +636,15 @@ impl Catalog {
 
         if let Some(candidates) = self.candidate_indices(&q, &q_nospace, class_slice) {
             for &idx in candidates.as_ref() {
-                visit(idx as usize, &mut primary, &mut secondary);
+                visit(idx as usize);
             }
         } else {
             for idx in 0..self.items.len() {
-                visit(idx, &mut primary, &mut secondary);
+                visit(idx);
             }
         }
 
-        let total = primary.len() + secondary.len();
+        let total = primary_total + secondary_total;
         let items = primary
             .into_iter()
             .chain(secondary)
@@ -952,6 +961,40 @@ impl Catalog {
             .iter()
             .find(|it| matches_item(it, &q, &q_ns))
             .map(|it| it.id.clone())
+    }
+
+    pub(crate) fn find_item_type_by_name(&self, query: &str) -> i32 {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return 0;
+        }
+        if let Some(it) = self
+            .items
+            .iter()
+            .find(|it| it.name_lower == q || it.en_lower == q)
+        {
+            return it.item_type;
+        }
+        let q_ns: String = q.chars().filter(|c| !c.is_whitespace()).collect();
+        self.items
+            .iter()
+            .find(|it| matches_item(it, &q, &q_ns))
+            .map_or(0, |it| it.item_type)
+    }
+
+    /// Returns up to `limit` most frequent non-ASCII characters across the catalog so runtime
+    /// font atlases can pre-warm ~90% of item-name glyphs once and avoid mid-typing rebuilds.
+    pub(crate) fn top_cjk_chars(&self, limit: usize) -> String {
+        if limit == 0 || self.char_index.is_empty() {
+            return String::new();
+        }
+        let mut ranked: Vec<(char, usize)> = self
+            .char_index
+            .iter()
+            .map(|(&ch, list)| (ch, list.len()))
+            .collect();
+        ranked.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        ranked.into_iter().take(limit).map(|(ch, _)| ch).collect()
     }
 
     fn build_tree_node(

@@ -49,10 +49,17 @@ pub extern "C" fn wiki_pocket_height() -> u32 {
     FRAME_H
 }
 
-/// Advances one 60Hz PocketJS frame. Returns `1` if the RGBA8888 framebuffer changed, `0` otherwise.
+/// Advances one 60Hz PocketJS frame synchronously. Returns `1` if the framebuffer changed, `0` otherwise.
 #[unsafe(no_mangle)]
 pub extern "C" fn wiki_pocket_tick() -> i32 {
     panic::catch_unwind(|| i32::from(engine::tick_frame())).unwrap_or(0)
+}
+
+/// Non-blocking async tick for Terraria's 60Hz render thread: queues a background PocketJS frame
+/// without blocking the game loop, returning `1` when a newly changed composited frame is ready.
+#[unsafe(no_mangle)]
+pub extern "C" fn wiki_pocket_tick_async() -> i32 {
+    panic::catch_unwind(|| i32::from(engine::tick_frame_async())).unwrap_or(0)
 }
 
 /// Copies the current RGBA8888 framebuffer into `dst_rgba` (size `width * height * 4`).
@@ -68,6 +75,36 @@ pub unsafe extern "C" fn wiki_pocket_copy_rgba(dst_rgba: *mut u8, dst_len: usize
         // SAFETY: Caller guarantees `dst_rgba` is writable for `dst_len` bytes.
         let out = unsafe { slice::from_raw_parts_mut(dst_rgba, dst_len) };
         engine::copy_latest_rgba(out)
+    })
+    .unwrap_or(0)
+}
+
+/// Copies ONLY the changed row band `[out_y0, out_y1)` into `dst_rgba` (at matching byte offsets)
+/// for minimal `Texture2D.SetData` partial-rect GPU uploads. Returns `1` if any rows were copied.
+///
+/// # Safety
+/// `dst_rgba` must be valid for `dst_len` bytes; `out_y0` and `out_y1` must be valid non-null pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wiki_pocket_copy_dirty_rgba(
+    dst_rgba: *mut u8,
+    dst_len: usize,
+    force_full: i32,
+    out_y0: *mut u32,
+    out_y1: *mut u32,
+) -> i32 {
+    panic::catch_unwind(|| {
+        if dst_rgba.is_null() || dst_len == 0 || out_y0.is_null() || out_y1.is_null() {
+            return 0;
+        }
+        // SAFETY: Caller guarantees `dst_rgba`, `out_y0`, and `out_y1` are valid writable pointers.
+        let out = unsafe { slice::from_raw_parts_mut(dst_rgba, dst_len) };
+        let (y0, y1) = engine::copy_dirty_rgba(out, force_full != 0);
+        // SAFETY: Checked non-null above.
+        unsafe {
+            *out_y0 = y0;
+            *out_y1 = y1;
+        }
+        i32::from(y0 < y1)
     })
     .unwrap_or(0)
 }
