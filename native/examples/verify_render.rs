@@ -1,16 +1,24 @@
-use std::{fs::File, io::BufWriter};
+use std::{
+    env,
+    fs::{self, File},
+    io::BufWriter,
+    path::{Path, PathBuf},
+};
 
-use wiki_pocket_native::ffi;
+use akashic_grimoire_native::ffi;
 
 fn main() {
     run_verify();
 }
 
-fn save_frame(w: u32, h: u32, path: &str) {
+fn save_frame(w: u32, h: u32, path: &Path) {
     let mut rgba = vec![0u8; (w * h * 4) as usize];
     let copied = unsafe { ffi::wiki_pocket_copy_rgba(rgba.as_mut_ptr(), rgba.len()) };
     let non_zero = rgba.iter().filter(|&&b| b != 0).count();
-    println!("FRAME {path}: {w}x{h}, copied={copied}, non_zero={non_zero}");
+    println!(
+        "FRAME {}: {w}x{h}, copied={copied}, non_zero={non_zero}",
+        path.display()
+    );
 
     let file = File::create(path).expect("create verify png");
     let mut encoder = png::Encoder::new(BufWriter::new(file), w, h);
@@ -63,10 +71,20 @@ fn click_and_settle(x: f32, y: f32) {
 }
 
 fn run_verify() {
-    let web_root = r"C:\Users\bycrx\Documents\My Games\Terraria\tModLoader\AkashicGrimoireHost\web";
-    let pkb_path = r"c:\Users\bycrx\MyCode\terraria-wiki-pocket\ui\dist\ui.pkb";
-    let scratch =
-        r"C:\Users\bycrx\.gemini\antigravity\brain\cf280da4-7079-41bc-9e8d-712c108791ed\scratch";
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let web_root = env::var_os("AKASHIC_WEB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(
+                env::var_os("USERPROFILE").expect("set AKASHIC_WEB to the installed web directory"),
+            )
+            .join("Documents/My Games/Terraria/tModLoader/AkashicGrimoireHost/web")
+        });
+    let web_root = web_root.to_string_lossy();
+    let pkb_path = project.join("ui/dist/ui.pkb");
+    let pkb_path = pkb_path.to_string_lossy();
+    let scratch = project.join("dist/verify");
+    fs::create_dir_all(&scratch).expect("create verification directory");
 
     let t_init = std::time::Instant::now();
     let rc = unsafe {
@@ -102,7 +120,7 @@ fn run_verify() {
         "BENCH first_20_ticks={:.1}ms, max_tick={first_max:.1}ms",
         t_first.elapsed().as_secs_f64() * 1000.0
     );
-    save_frame(w, h, &format!(r"{scratch}\pocket_verify.png"));
+    save_frame(w, h, &scratch.join("AkashicGrimoire.png"));
 
     // Benchmark toggling all 5 mod filter buttons: 原版(560), 灾厄(607), 瑟银(654), 魔储(701), 辅助(748)
     click_and_bench("toggle_vanilla_off", 560.0, 70.0);
@@ -123,30 +141,30 @@ fn run_verify() {
     for _ in 0..15 {
         ffi::wiki_pocket_tick();
     }
-    save_frame(w, h, &format!(r"{scratch}\pocket_verify_tree.png"));
+    save_frame(w, h, &scratch.join("AkashicGrimoire_tree.png"));
 
     // Click Boss Flowchart bookmark tab
     click_and_settle(240.0, 32.0);
-    save_frame(w, h, &format!(r"{scratch}\pocket_verify_bosses.png"));
+    save_frame(w, h, &scratch.join("AkashicGrimoire_bosses.png"));
 
     // Click King Slime card (center top) -> save open Boss drawer -> click "盖章击败" -> close drawer
     click_and_settle(540.0, 145.0);
-    save_frame(w, h, &format!(r"{scratch}\pocket_verify_boss_drawer.png"));
+    save_frame(w, h, &scratch.join("AkashicGrimoire_boss_drawer.png"));
     click_and_settle(745.0, 140.0);
     click_and_settle(975.0, 82.0);
-    save_frame(w, h, &format!(r"{scratch}\pocket_verify_boss_defeated.png"));
+    save_frame(w, h, &scratch.join("AkashicGrimoire_boss_defeated.png"));
 
     // Click Mod Guides bookmark tab
     click_and_settle(350.0, 32.0);
-    save_frame(w, h, &format!(r"{scratch}\pocket_verify_guides.png"));
+    save_frame(w, h, &scratch.join("AkashicGrimoire_guides.png"));
 
     // Click Ore Divination bookmark tab (5th tab, x~460)
     click_and_settle(460.0, 32.0);
-    save_frame(w, h, &format!(r"{scratch}\pocket_verify_ores.png"));
+    save_frame(w, h, &scratch.join("AkashicGrimoire_ores.png"));
 
     // Click Game Events bookmark tab (shifted right, x~555)
     click_and_settle(555.0, 32.0);
-    save_frame(w, h, &format!(r"{scratch}\pocket_verify_events.png"));
+    save_frame(w, h, &scratch.join("AkashicGrimoire_events.png"));
 
     ffi::wiki_pocket_shutdown();
 }

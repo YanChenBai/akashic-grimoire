@@ -53,7 +53,7 @@ public static class AkashicBridge
     public static bool DismissFilter()
     {
         if (!_initialized || Main.dedServ) return false;
-        try { return AkashicNative.wiki_pocket_dismiss_filter() != 0; }
+        try { return AkashicNative.DismissFilter() != 0; }
         catch (EntryPointNotFoundException) { return false; }
     }
 
@@ -153,7 +153,7 @@ public static class AkashicBridge
             {
                 byte[] webBytes = Encoding.UTF8.GetBytes(GetWebRootDir());
                 byte[] pkbBytes = Encoding.UTF8.GetBytes(pkbPath);
-                int rc = AkashicNative.wiki_pocket_init(
+                int rc = AkashicNative.Init(
                     webBytes, (nuint)webBytes.Length,
                     pkbBytes, (nuint)pkbBytes.Length);
                 if (rc == 0)
@@ -166,7 +166,7 @@ public static class AkashicBridge
                 if (!silent)
                 {
                     byte[] errBuf = new byte[512];
-                    nuint errLen = AkashicNative.wiki_pocket_last_error(errBuf, (nuint)errBuf.Length);
+                    nuint errLen = AkashicNative.LastError(errBuf, (nuint)errBuf.Length);
                     string errMsg = errLen > 0 ? Encoding.UTF8.GetString(errBuf, 0, (int)errLen) : $"code={rc}";
                     Main.NewText($"[阿卡西魔典] PocketJS 初始化失败: {errMsg}", 255, 110, 110);
                 }
@@ -243,7 +243,7 @@ public static class AkashicBridge
         try
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(json);
-            AkashicNative.wiki_pocket_push_event(utf8, (nuint)utf8.Length);
+            AkashicNative.PushEvent(utf8, (nuint)utf8.Length);
         }
         catch
         {
@@ -261,7 +261,7 @@ public static class AkashicBridge
             {
                 try
                 {
-                    AkashicNative.wiki_pocket_shutdown();
+                    AkashicNative.Shutdown();
                 }
                 catch
                 {

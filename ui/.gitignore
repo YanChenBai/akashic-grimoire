@@ -1,3 +1,5 @@
 node_modules/
 dist/
 .pocket-build/
+.pocket/
+.pocketjs-app-check-*/

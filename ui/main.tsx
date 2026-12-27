@@ -1,4 +1,4 @@
-// @title 阿卡西魔典 · Akashic Grimoire
+// @title 阿卡西魔典 · AkashicGrimoire
 import { installRuntimeText, mountPocketUI } from "@pocketjs/framework/ui";
 import App from "./app.tsx";
 import { rasterAtlasBytes } from "./bridge.ts";

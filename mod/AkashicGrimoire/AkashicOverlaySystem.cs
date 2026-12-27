@@ -197,15 +197,15 @@ public partial class AkashicOverlaySystem : ModSystem
 
         if (!_liveSpritesEnabled)
         {
-            AkashicNative.wiki_pocket_set_live_sprites(1);
+            AkashicNative.SetLiveSprites(1);
             _liveSpritesEnabled = true;
         }
 
         _stock.Update(Main.LocalPlayer);
         DrainLiveSpriteRequests();
 
-        int w = (int)AkashicNative.wiki_pocket_width();
-        int h = (int)AkashicNative.wiki_pocket_height();
+        int w = (int)AkashicNative.Width();
+        int h = (int)AkashicNative.Height();
         if (w <= 0 || h <= 0)
             return;
 
@@ -271,22 +271,22 @@ public partial class AkashicOverlaySystem : ModSystem
         // Preserve capture outside the book, including the actual release coordinate.
         float localX = (mx - destRect.X) * (float)LogicalW / destRect.Width;
         float localY = (my - destRect.Y) * (float)LogicalH / destRect.Height;
-        AkashicNative.wiki_pocket_mouse(localX, localY, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
+        AkashicNative.Mouse(localX, localY, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
         if (destRect.Contains(mx, my))
         {
             Main.LocalPlayer.mouseInterface = true;
             if (scrollDelta != 0)
-                AkashicNative.wiki_pocket_wheel(-scrollDelta * 0.45f);
+                AkashicNative.Wheel(-scrollDelta * 0.45f);
         }
 
         ForwardKeyboard(keyboard);
 
         // Non-blocking async 60Hz tick & partial-rect GPU upload (0 bytes uploaded on idle frames,
         // minimal dirty row band when typing/scrolling, zero main-thread blocking on worker frames!)
-        int dirty = AkashicNative.wiki_pocket_tick_async();
+        int dirty = AkashicNative.TickAsync();
         if ((dirty != 0 || needsInitialUpload) && _rgbaBuffer != null)
         {
-            if (AkashicNative.wiki_pocket_copy_dirty_rgba(
+            if (AkashicNative.CopyDirtyRgba(
                     _rgbaBuffer,
                     (nuint)_rgbaBuffer.Length,
                     needsInitialUpload ? 1 : 0,
@@ -313,14 +313,14 @@ public partial class AkashicOverlaySystem : ModSystem
         }
 
         // Play authentic Terraria vanilla sound effects
-        uint sfxMask = AkashicNative.wiki_pocket_take_sfx();
+        uint sfxMask = AkashicNative.TakeSfx();
         if (sfxMask != 0)
         {
             PlayPendingSfx(sfxMask);
         }
 
         // Handle user-triggered full-world fuzzy ore scan request on a background thread
-        if (AkashicNative.wiki_pocket_take_scan_request() != 0)
+        if (AkashicNative.TakeScanRequest() != 0)
         {
             AkashicOreNetSync.RequestRescan();
         }
@@ -581,13 +581,13 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         for (int served = 0; served < 1; served++)
         {
-            int itemType = AkashicNative.wiki_pocket_poll_sprite_request();
+            int itemType = AkashicNative.PollSpriteRequest();
             if (itemType <= 0)
                 break;
 
             if (itemType >= TextureAssets.Item.Length)
             {
-                AkashicNative.wiki_pocket_upload_sprite_rgba(itemType, Array.Empty<byte>(), 0, 0, 0);
+                AkashicNative.UploadSpriteRgba(itemType, Array.Empty<byte>(), 0, 0, 0);
                 continue;
             }
 
@@ -598,7 +598,7 @@ public partial class AkashicOverlaySystem : ModSystem
                 var tex = asset?.Value;
                 if (tex == null || tex.IsDisposed || tex.Width <= 0 || tex.Height <= 0)
                 {
-                    AkashicNative.wiki_pocket_upload_sprite_rgba(itemType, Array.Empty<byte>(), 0, 0, 0);
+                    AkashicNative.UploadSpriteRgba(itemType, Array.Empty<byte>(), 0, 0, 0);
                     continue;
                 }
 
@@ -629,7 +629,7 @@ public partial class AkashicOverlaySystem : ModSystem
                     _spriteByteScratch[off + 3] = c.A;
                 }
 
-                AkashicNative.wiki_pocket_upload_sprite_rgba(
+                AkashicNative.UploadSpriteRgba(
                     itemType,
                     _spriteByteScratch,
                     (nuint)byteCount,
@@ -638,7 +638,7 @@ public partial class AkashicOverlaySystem : ModSystem
             }
             catch
             {
-                AkashicNative.wiki_pocket_upload_sprite_rgba(itemType, Array.Empty<byte>(), 0, 0, 0);
+                AkashicNative.UploadSpriteRgba(itemType, Array.Empty<byte>(), 0, 0, 0);
             }
         }
     }
@@ -667,15 +667,15 @@ public partial class AkashicOverlaySystem : ModSystem
         if (!string.IsNullOrEmpty(typed))
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(typed);
-            AkashicNative.wiki_pocket_text(utf8, (nuint)utf8.Length);
+            AkashicNative.Text(utf8, (nuint)utf8.Length);
         }
 
         if (ks.IsKeyDown(Keys.Back) && !_prevKeyState.IsKeyDown(Keys.Back))
-            AkashicNative.wiki_pocket_key_down(8);
+            AkashicNative.KeyDown(8);
         if (ks.IsKeyDown(Keys.Enter) && !_prevKeyState.IsKeyDown(Keys.Enter))
-            AkashicNative.wiki_pocket_key_down(13);
+            AkashicNative.KeyDown(13);
         if (ks.IsKeyDown(Keys.Delete) && !_prevKeyState.IsKeyDown(Keys.Delete))
-            AkashicNative.wiki_pocket_key_down(46);
+            AkashicNative.KeyDown(46);
 
         _prevKeyState = ks;
     }

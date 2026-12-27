@@ -1,4 +1,4 @@
-displayName = 阿卡西魔典 (Akashic Grimoire)
+displayName = 阿卡西魔典 (AkashicGrimoire)
 author = Antigravity
 version = 1.0.0
 side = Both

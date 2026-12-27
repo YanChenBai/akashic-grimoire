@@ -1166,7 +1166,7 @@ pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Re
     let frame_for_worker = Arc::clone(&shared_frame);
 
     let join = thread::Builder::new()
-        .name("wiki-pocket-runtime".to_owned())
+        .name("AkashicGrimoire-runtime".to_owned())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
             let mut eng = match PocketEngine::new(web_root, pkb_path) {
@@ -1236,7 +1236,7 @@ pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Re
                 }
             }
         })
-        .map_err(|e| format!("failed to spawn wiki-pocket-runtime thread: {e}"))?;
+        .map_err(|e| format!("failed to spawn AkashicGrimoire-runtime thread: {e}"))?;
 
     match ready_rx.recv() {
         Ok(Ok(())) => {
@@ -1254,7 +1254,7 @@ pub(crate) fn init_on_current_thread(web_root: PathBuf, pkb_path: PathBuf) -> Re
         }
         Err(_) => {
             let _ = join.join();
-            Err("wiki-pocket-runtime thread exited during boot".to_owned())
+            Err("AkashicGrimoire-runtime thread exited during boot".to_owned())
         }
     }
 }

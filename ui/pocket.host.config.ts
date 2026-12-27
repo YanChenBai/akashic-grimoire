@@ -4,7 +4,7 @@ export default defineHostConfig({
   host: "./pocket.host.json",
   app: {
     id: "dev.akashic.grimoire",
-    title: "阿卡西魔典",
+    title: "阿卡西魔典 (AkashicGrimoire)",
     version: "1.0.0",
     entry: "main.tsx",
     output: "akashic-grimoire",

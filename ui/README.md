@@ -1,4 +1,4 @@
-# Ui
+# AkashicGrimoire UI
 
 `pocket.host.config.ts` names the host the application builds for (`host`)
 and the application (`app`): its entry, framework, viewport and features.

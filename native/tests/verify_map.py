@@ -7,7 +7,7 @@ from PIL import Image, ImageChops
 
 out = Path("dist")
 out.mkdir(exist_ok=True)
-dll = c.CDLL(str(Path("native/target/release/wiki_pocket_native.dll").resolve()))
+dll = c.CDLL(str(Path("native/target/release/akashic_grimoire_native.dll").resolve()))
 web = Path.home() / "Documents/My Games/Terraria/tModLoader/AkashicGrimoireHost/web"
 root = os.environ.get("AKASHIC_WEB", str(web)).encode()
 pkb = str(Path("ui/dist/ui.pkb").resolve()).encode()

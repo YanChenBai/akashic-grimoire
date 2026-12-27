@@ -1,4 +1,4 @@
-// 阿卡西魔典 · Akashic Grimoire — 1:1 Web-Aligned Parchment Book UI.
+// 阿卡西魔典 · AkashicGrimoire — 1:1 Web-Aligned Parchment Book UI.
 import { batch, createMemo, createSignal, For, Show } from "solid-js";
 import {
   Feed,

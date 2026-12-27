@@ -1,13 +1,13 @@
 Mods: {
 	AkashicGrimoire: {
 		Keybinds: {
-			ToggleAkashicGrimoire.DisplayName: Toggle Akashic Grimoire
-			LookupHoveredItem.DisplayName: Lookup Hovered Item / NPC in Akashic Grimoire
+			ToggleAkashicGrimoire.DisplayName: Toggle AkashicGrimoire
+			LookupHoveredItem.DisplayName: Lookup Hovered Item / NPC in AkashicGrimoire
 		}
 
 		Configs: {
 			AkashicConfig: {
-				DisplayName: Akashic Grimoire Config
+				DisplayName: AkashicGrimoire Config
 
 				PreferChinese: {
 					Label: Prefer Chinese Entries
@@ -19,7 +19,7 @@ Mods: {
 }
 
 Keybinds: {
-	ToggleAkashicGrimoire.DisplayName: Toggle Akashic Grimoire
+	ToggleAkashicGrimoire.DisplayName: Toggle AkashicGrimoire
 	LookupHoveredItem.DisplayName: Lookup Hovered Item
 }
 

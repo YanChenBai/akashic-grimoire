@@ -3,6 +3,24 @@
 version = 4
 
 [[package]]
+name = "AkashicGrimoire"
+version = "0.1.0"
+dependencies = [
+ "fontdue",
+ "pinyin",
+ "png",
+ "pocket-drivers",
+ "pocket-guest-rquickjs",
+ "pocket-raster",
+ "pocket-runtime",
+ "pocket-spec",
+ "pocketjs-core",
+ "rquickjs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -433,24 +451,6 @@ dependencies = [
  "arrayvec",
  "serde",
  "slotmap",
-]
-
-[[package]]
-name = "terraria-wiki-pocket"
-version = "0.1.0"
-dependencies = [
- "fontdue",
- "pinyin",
- "png",
- "pocket-drivers",
- "pocket-guest-rquickjs",
- "pocket-raster",
- "pocket-runtime",
- "pocket-spec",
- "pocketjs-core",
- "rquickjs",
- "serde",
- "serde_json",
 ]
 
 [[package]]

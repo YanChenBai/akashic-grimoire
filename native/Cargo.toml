@@ -1,11 +1,11 @@
 [package]
-name = "terraria-wiki-pocket"
+name = "AkashicGrimoire"
 version = "0.1.0"
 edition = "2024"
-description = "PocketJS + Rust software-rasterized FNA Texture2D overlay DLL for Terraria tModLoader"
+description = "AkashicGrimoire PocketJS + Rust software-rasterized FNA Texture2D overlay DLL for Terraria tModLoader"
 
 [lib]
-name = "wiki_pocket_native"
+name = "akashic_grimoire_native"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

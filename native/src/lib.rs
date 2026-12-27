@@ -1,4 +1,4 @@
-//! PocketJS (`@pocketjs/framework/ui` + `pocket-runtime` + `pocket-raster`) native DLL
+//! AkashicGrimoire PocketJS (`@pocketjs/framework/ui` + `pocket-runtime` + `pocket-raster`) native DLL
 //! for Terraria tModLoader FNA `Texture2D` in-game rendering.
 
 mod catalog;
