@@ -390,35 +390,60 @@ function SubTabSwitch(props: {
   onSelect: (id: string) => void;
 }) {
   return (
-    <HStack spacing={4} align="end">
+    <HStack spacing={5} align="end">
       <For each={props.options}>
         {(opt) => {
           const active = () => props.activeId === opt.id;
+          const border = () => (active() ? "#4a2810" : "#7a5530");
           return (
-            <VStack
-              padding={[1, 1, 0, 1]}
-              background={active() ? "#8f673c" : "#b59666"}
-            >
-              <VStack
-                spacing={0}
-                background={active() ? "#fffdf7" : "#e5d3ae"}
-                pressedBackground="#ebd6ae"
-                onPress={() => props.onSelect(opt.id)}
-              >
-                <VStack height={active() ? 3 : 0} background="#9e2a2b" />
-                <HStack
-                  padding={active() ? [5, 14, 6, 14] : [4, 12, 4, 12]}
-                  align="center"
-                  justify="center"
-                >
-                  <Text
-                    role={active() ? "strong" : "caption"}
-                    color={active() ? "#8b2323" : "#6e4c2e"}
-                    lines={1}
-                  >
-                    {opt.label}
-                  </Text>
-                </HStack>
+            <VStack spacing={0}>
+              {/* 2-step pixel-art chamfered top corners matching Terraria grimoire bevels */}
+              <VStack padding={[0, 2, 0, 2]}>
+                <VStack height={1} background={border()} />
+              </VStack>
+              <VStack padding={[0, 1, 0, 1]}>
+                <VStack padding={[0, 1, 0, 1]} background={border()}>
+                  <VStack height={1} background={active() ? "#c94c4c" : "#f5e6c8"} />
+                </VStack>
+              </VStack>
+              {/* Main beveled tab body (0px bottom border so it sits cleanly on the 1px baseline) */}
+              <VStack padding={[0, 1, 0, 1]} background={border()}>
+                <VStack spacing={0}>
+                  <Show when={active()}>
+                    <VStack height={2} background="#9e2a2b" />
+                    <VStack height={1} background="#d4a03a" />
+                  </Show>
+                  {/* Left specular ivory highlight + right warm bevel shadow */}
+                  <VStack padding={[0, 0, 0, 1]} background={active() ? "#ffffff" : "#f2e1bf"}>
+                    <VStack padding={[0, 1, 0, 0]} background={active() ? "#dec599" : "#bda06e"}>
+                      <HStack
+                        spacing={5}
+                        padding={active() ? [4, 13, 5, 11] : [4, 12, 3, 12]}
+                        align="center"
+                        justify="center"
+                        background={active() ? "#fffaf0" : "#e4cfa6"}
+                        pressedBackground="#ebd6ae"
+                        onPress={() => props.onSelect(opt.id)}
+                      >
+                        <Show when={active()}>
+                          <Text role="caption" color="#b87b1e" lines={1}>
+                            ◆
+                          </Text>
+                        </Show>
+                        <Text
+                          role={active() ? "strong" : "caption"}
+                          color={active() ? "#781b1b" : "#6b4828"}
+                          lines={1}
+                        >
+                          {opt.label}
+                        </Text>
+                      </HStack>
+                    </VStack>
+                  </VStack>
+                  <Show when={!active()}>
+                    <VStack height={1} background="#c9ad7c" />
+                  </Show>
+                </VStack>
               </VStack>
             </VStack>
           );
@@ -3113,9 +3138,9 @@ export default function App() {
           {/* TAB 4: ORE DIVINATION (FUZZY WHOLE-WORLD MINERAL HEATMAP) */}
           <Show when={tab() === "ores"}>
             <VStack grow={1} spacing={8} padding={[0, 0, 14, 0]}>
-              {/* Editorial Unboxed Sub-Tab Bar + World Status + Trigger Scan */}
+              {/* Grimoire Chamfered Sub-Tab Bar + World Status + Trigger Scan */}
               <VStack spacing={0}>
-                <HStack spacing={10} align="end" justify="between" padding={[0, 0, 0, 2]}>
+                <HStack spacing={10} align="end" justify="between">
                   <HStack spacing={16} align="end">
                     <SubTabSwitch
                       options={[
@@ -3173,7 +3198,7 @@ export default function App() {
                     </HStack>
                   </HStack>
                 </HStack>
-                <VStack height={1} background="#8f673c" />
+                <VStack height={1} background="#6e4c2e" />
               </VStack>
 
               <Show
@@ -3427,7 +3452,7 @@ export default function App() {
           <Show when={tab() === "npcs"}>
             <VStack grow={1} spacing={8} padding={[0, 0, 12, 0]}>
               <VStack spacing={0}>
-                <HStack align="end" justify="between" spacing={8} padding={[0, 0, 0, 2]}>
+                <HStack align="end" justify="between" spacing={8}>
                   <SubTabSwitch
                     options={[
                       { id: "pylons", label: "8 大晶塔最佳室友" },
@@ -3460,7 +3485,7 @@ export default function App() {
                     </HStack>
                   </HStack>
                 </HStack>
-                <VStack height={1} background="#8f673c" />
+                <VStack height={1} background="#6e4c2e" />
               </VStack>
 
               {/* Mode A: 8 Biome Pylon Combos */}
