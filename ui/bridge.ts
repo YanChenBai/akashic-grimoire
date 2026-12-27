@@ -174,13 +174,15 @@ interface NativeAkashicApi {
   ): string;
   detail(id: string): string;
   findByName(name: string): string;
+  findItemTypeByName?(name: string): number;
   loadSprite(itemType: number): number;
   loadSpriteInfo(itemType: number): number[];
   loadSpriteGrayInfo(itemType: number): number[];
   loadBossInfo(bossId: string, gray: boolean): number[];
   spriteRevision(): number;
   loadAssetInfo(name: string): number[];
-  rasterAtlas(chars: string, sizePx: number, bold: boolean, density: number, slot: number): number[];
+  rasterAtlas(chars: string, sizePx: number, bold: boolean, density: number, slot: number): Uint8Array | number[];
+  topGlyphChars?(limit: number): string;
   pollEvent(): string;
   playSfx(mask: number): void;
   requestOreScan(): void;
@@ -233,9 +235,15 @@ const nameItemTypeCache = new Map<string, number>();
 export function findItemTypeByName(name: string): number {
   const cached = nameItemTypeCache.get(name);
   if (cached !== undefined) return cached;
-  const id = findItemIdByName(name);
-  const d = id ? getItemDetail(id) : null;
-  const itemType = d?.itemType ?? 0;
+  const host = api();
+  let itemType = 0;
+  if (host?.findItemTypeByName) {
+    itemType = host.findItemTypeByName(name);
+  } else {
+    const id = findItemIdByName(name);
+    const d = id ? getItemDetail(id) : null;
+    itemType = d?.itemType ?? 0;
+  }
   nameItemTypeCache.set(name, itemType);
   return itemType;
 }
@@ -277,6 +285,10 @@ export function loadAssetInfo(name: string): TextureInfo | null {
   const arr = api()?.loadAssetInfo(name);
   if (!arr || arr.length < 3 || arr[0]! < 0 || arr[1]! <= 0 || arr[2]! <= 0) return null;
   return { handle: arr[0]!, width: arr[1]!, height: arr[2]! };
+}
+
+export function topGlyphChars(limit = 650): string {
+  return api()?.topGlyphChars?.(limit) ?? "";
 }
 
 export function rasterAtlasBytes(

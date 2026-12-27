@@ -29,6 +29,7 @@ import {
   requestOreScan,
   saveTrackedGoals,
   searchItems,
+  topGlyphChars,
   updatePlayerPos,
   type BossEntry,
   type ItemDetail,
@@ -52,7 +53,7 @@ import {
   type WeaponBranch,
 } from "./classes.ts";
 import { PYLON_COMBOS, TOWN_NPCS, type PylonCombo, type TownNpcEntry } from "./npcs.ts";
-import { AssetBackdrop, BossSlot, OreHeatmapCanvas, OrePin, pumpSpriteLoads, SpriteSlot } from "./sprite.tsx";
+import { AssetBackdrop, BossSlot, clearPendingSprites, OreHeatmapCanvas, OrePin, pumpSpriteLoads, SpriteSlot } from "./sprite.tsx";
 
 type TabId = "items" | "bosses" | "classes" | "guides" | "ores" | "npcs" | "tracker" | "events";
 type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
@@ -77,6 +78,7 @@ const ORE_DIRECTIONS: Record<string, string> = {
 
 const INITIAL_BATCH = 28;
 const BATCH_STEP = 44;
+const MAX_LOADED_LIMIT = 400;
 
 interface ModTheme {
   solidBg: string;
@@ -507,6 +509,24 @@ export default function App() {
   let queryDirtyFrames = 0;
   let prefetchedMods = false;
   let scanTimeoutFrames = 0;
+  let wantLoadMore = false;
+  let loadMoreCooldown = 12;
+
+  const resetFeedFilter = () => {
+    clearPendingSprites();
+    wantLoadMore = false;
+    loadMoreCooldown = 12;
+    setLoadedLimit(INITIAL_BATCH);
+  };
+  const scrollFeedTop = () => {
+    if (itemFeed && itemPairs().length > 0) {
+      try {
+        itemFeed.toKey("0", "start");
+      } catch {
+        // Ignore when Feed has no mounted keys
+      }
+    }
+  };
 
   const sfxClick = () => playClick(soundOn());
   const sfxVictory = () => playVictory(soundOn());
@@ -654,11 +674,12 @@ export default function App() {
   };
 
   onFrame(() => {
-    // Drain frame-budgeted sprite uploads smoothly (max 8 PNGs / 16ms tick)
-    pumpSpriteLoads();
+    // Pause sprite decodes while user is actively typing so intermediate results never fetch images;
+    // drain up to 4 visible sprites/frame once typing settles.
+    pumpSpriteLoads(queryDirtyFrames > 0);
 
-    // Once after initial paint, prefetch CJK glyphs for top items across all 5 mods
-    // plus common search item names so filtering & typing searches don't stall on atlas rebuilds.
+    // Once after initial paint, prefetch top ~650 high-frequency CJK glyphs across the entire
+    // catalog (covers ~87% of all 11.6k item names) so typing searches rarely rebuild font atlases.
     if (!prefetchedMods) {
       prefetchedMods = true;
       const rt = (globalThis as { __pocketUIText?: { prefetch(texts: readonly string[], bold?: boolean): void } })
@@ -666,10 +687,13 @@ export default function App() {
       if (rt) {
         const names: string[] = [];
         for (const m of MOD_FILTERS) {
-          const res = searchItems("", m.bit, "all", 0, INITIAL_BATCH * 2);
+          const res = searchItems("", m.bit, "all", 0, INITIAL_BATCH);
           for (const it of res.items) names.push(it.name);
         }
+        const hotChars = topGlyphChars(650);
+        if (hotChars) names.push(hotChars);
         rt.prefetch(names, true);
+        if (hotChars) rt.prefetch([hotChars], false);
       }
     }
 
@@ -679,9 +703,21 @@ export default function App() {
       if (queryDirtyFrames === 0 && debouncedQuery() !== pendingQuery) {
         batch(() => {
           setDebouncedQuery(pendingQuery);
-          setLoadedLimit(INITIAL_BATCH);
+          resetFeedFilter();
         });
-        itemFeed?.toKey("0", "start");
+        scrollFeedTop();
+      }
+    }
+
+    // Safely drain deferred infinite-scroll batch outside Feed's synchronous afterScroll cycle
+    if (loadMoreCooldown > 0) {
+      loadMoreCooldown--;
+    } else if (wantLoadMore) {
+      wantLoadMore = false;
+      const cap = Math.min(searchResult().total, MAX_LOADED_LIMIT);
+      if (loadedLimit() < cap) {
+        loadMoreCooldown = 6;
+        setLoadedLimit((n) => Math.min(cap, n + BATCH_STEP));
       }
     }
 
@@ -733,9 +769,10 @@ export default function App() {
     chunkIndexedPairs(searchResult().items),
   );
   const loadMore = () => {
-    const total = searchResult().total;
-    if (loadedLimit() < total) {
-      setLoadedLimit((n) => Math.min(total, n + BATCH_STEP));
+    if (loadMoreCooldown > 0) return;
+    const cap = Math.min(searchResult().total, MAX_LOADED_LIMIT);
+    if (loadedLimit() < cap) {
+      wantLoadMore = true;
     }
   };
 
@@ -940,7 +977,7 @@ export default function App() {
   const toggleModBit = (bit: number) => {
     sfxClick();
     batch(() => {
-      setLoadedLimit(INITIAL_BATCH);
+      resetFeedFilter();
       setModsMask((m) => {
         const next = m ^ bit;
         return next === 0 ? bit : next;
@@ -957,6 +994,7 @@ export default function App() {
   const switchTab = (next: TabId) => {
     if (tab() === next) return;
     sfxClick();
+    clearPendingSprites();
     setTab(next);
     if (next === "ores" && !oreSummary().available && !scanningOre()) {
       setScanningOre(true);
@@ -1246,9 +1284,9 @@ export default function App() {
                     sfxClick();
                     batch(() => {
                       setCategory(c.id);
-                      setLoadedLimit(INITIAL_BATCH);
+                      resetFeedFilter();
                     });
-                    itemFeed?.toKey("0", "start");
+                    scrollFeedTop();
                   }}
                 >
                   <Text role="caption" color={category() === c.id ? "#fff8eb" : "#3a2312"} lines={1}>
@@ -1282,9 +1320,9 @@ export default function App() {
                         sfxClick();
                         batch(() => {
                           setClassFilter(cf.id);
-                          setLoadedLimit(INITIAL_BATCH);
+                          resetFeedFilter();
                         });
-                        itemFeed?.toKey("0", "start");
+                        scrollFeedTop();
                       }}
                     >
                       <Text role="caption" color={active() ? "#fffdf7" : "#3a2312"} lines={1}>

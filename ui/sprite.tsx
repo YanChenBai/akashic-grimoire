@@ -26,15 +26,20 @@ const P_INSET_L = 28;
 const P_DISPLAY = 29;
 const P_HIT_PASS = 32;
 
-const MAX_UPLOADS_PER_FRAME = 8;
+const MAX_UPLOADS_PER_FRAME = 4;
 const spriteCache = new Map<number, TextureInfo | null>();
 const pendingQueue: (() => void)[] = [];
 const waitingForGame = new Set<() => void>();
 let uploadsThisFrame = 0;
 let lastSpriteRev = 0;
 
+/** Drops any queued off-screen/replaced sprite loads (e.g. when typing or switching tabs/filters). */
+export function clearPendingSprites(): void {
+  pendingQueue.length = 0;
+}
+
 /** Call once per frame from App's `onFrame` to drain queued sprite requests & live game uploads. */
-export function pumpSpriteLoads(): void {
+export function pumpSpriteLoads(paused = false): void {
   uploadsThisFrame = 0;
 
   // Whenever C# uploads a batch of live FNA TextureAssets.Item sprites, wake waiting slots!
@@ -45,6 +50,8 @@ export function pumpSpriteLoads(): void {
     waitingForGame.clear();
     for (const job of jobs) job();
   }
+
+  if (paused) return;
 
   while (uploadsThisFrame < MAX_UPLOADS_PER_FRAME && pendingQueue.length > 0) {
     const job = pendingQueue.shift();
@@ -457,20 +464,14 @@ export function SpriteSlot(props: { itemType: number; size: number; unframed?: b
       return;
     }
 
-    // Fast path: already cached in JS (zero FFI call!)
+    // Fast path: already cached in JS (zero FFI call, instant display!)
     if (spriteCache.has(itemType)) {
       applyTexture(spriteCache.get(itemType) ?? null, size);
       return;
     }
 
-    // Within per-frame budget: resolve immediately
-    if (uploadsThisFrame < MAX_UPLOADS_PER_FRAME) {
-      uploadsThisFrame++;
-      resolveNow(itemType, size, myGen);
-      return;
-    }
-
-    // Over frame budget: queue cleanly for next 16ms tick
+    // Cache miss: always defer PNG decode to the frame-budgeted queue so search/filter/tab frames
+    // do ZERO synchronous image decoding and unshown/replaced items are cancelled before loading.
     applyTexture(null, size);
     pendingQueue.push(() => {
       if (!alive || myGen !== generation) return;
