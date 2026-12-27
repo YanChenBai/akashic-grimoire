@@ -79,7 +79,6 @@ export interface GuideStep {
 
 export interface ModGuide {
   id: string;
-  icon: string;
   tag: string;
   title: string;
   subtitle: string;
@@ -617,35 +616,34 @@ export const MOD_GUIDES: readonly ModGuide[] = [
   {
     id: "magic-storage",
     tag: "仓储与合成",
-    icon: "存储核心",
-    title: "魔法存储",
+    title: "魔法存储（全中文手册与合成直达）",
     subtitle: "Magic Storage",
     modBit: 1 << 3,
     summary:
-      "把材料集中存放，搜索、合成和远程取物都能在同一个存储网络里完成。",
+      "彻底告别翻几十个箱子！把所有物品集中存进电子网络，支持拼音搜索、直接调用仓库材料一键合成，以及全图远程存取。下方所有物品均可直接点击查看完整合成树。",
     steps: [
       {
         step: "STEP 01",
-        title: "搭建第一个仓库",
-        desc: "将 1 个存储核心和 2～4 个存储单元紧挨着摆放，就有了 80～160 格可搜索的仓库。",
+        title: "开荒最小可用套（肉山前第 1 天）",
+        desc: "做出 1 个「存储核心」+ 2~4 个「存储单元」紧挨着摆一起，立刻拥有 80~160 格可搜索大仓库。",
         items: ["存储组件", "存储核心", "存储单元"],
       },
       {
         step: "STEP 02",
-        title: "接入制作单元",
-        desc: "把制作单元接到仓库旁，再把工作台、熔炉和铁砧放入制作站槽位，就能直接使用库存材料。",
+        title: "接入制作单元（免拿材料一键合成）",
+        desc: "紧贴网络摆 1 个「制作单元」，把工作台/熔炉/铁砧塞进顶部的制作站槽位，之后直接消耗仓库材料一键合成。",
         items: ["制作单元", "存储连接器", "基础制作站"],
       },
       {
         step: "STEP 03",
-        title: "原地扩容",
-        desc: "手持升级珠右键点击存储单元，无需拆箱。容量依次为 40、80、120、160、240、320、640 格。",
+        title: "用升级珠原地扩容（无需拆箱）",
+        desc: "拿着对应阶段的「存储升级珠」直接右键拍在旧存储单元上即可原地升级容量（40 -> 80 -> 120 -> 160 -> 240 -> 320 -> 640 格）。",
         items: ["存储升级珠(魔金)", "存储升级珠(狱岩)", "存储升级珠(神圣)", "存储升级珠(泰拉)"],
       },
       {
         step: "STEP 04",
-        title: "远程存取",
-        desc: "放置远程存储装置，用定位器绑定存储核心，即可从远处访问仓库。",
+        title: "跨图远程存取（终极便利）",
+        desc: "放置「远程存储装置」并用「定位器」绑定「存储核心」，无论在地下探索还是在 Boss 场地都能随时开仓。",
         items: ["远程存储装置", "定位器", "终极便携远程存储装置"],
       },
     ],
@@ -653,8 +651,7 @@ export const MOD_GUIDES: readonly ModGuide[] = [
   {
     id: "improve-game",
     tag: "护肝与建造",
-    icon: "工作台",
-    title: "更好的体验",
+    title: "更好的体验（护肝神器与物品直达）",
     subtitle: "Quality of Terraria (ImproveGame)",
     modBit: 1 << 4,
     summary:
@@ -677,8 +674,7 @@ export const MOD_GUIDES: readonly ModGuide[] = [
   {
     id: "ragnarok-balance",
     tag: "职业与平衡",
-    icon: "永夜刃",
-    title: "灾厄 × 瑟银",
+    title: "灾厄 × 瑟银 平衡联动包（手动汉化说明）",
     subtitle: "Ragnarok + WHummus + Thrower Unification + Bard/Healer",
     modBit: 1 << 1,
     summary:
@@ -701,8 +697,7 @@ export const MOD_GUIDES: readonly ModGuide[] = [
   {
     id: "combat-qol",
     tag: "战斗与工具",
-    icon: "泰拉闪耀靴",
-    title: "战斗辅助",
+    title: "战斗与辅助小模组（汉化速查）",
     subtitle: "Equipment Reforge / Summoners / Wing Slot / Boss Checklist",
     modBit: 1 << 0,
     summary:
@@ -711,20 +706,8 @@ export const MOD_GUIDES: readonly ModGuide[] = [
       {
         step: "STEP 01",
         title: "快捷键与指针直查",
-        desc: "按 F6 开关魔典。鼠标悬停在背包或箱子里的物品上，按 K 查看合成树和所需材料。",
+        desc: "在游戏内按 F6 打开/关闭阿卡西魔典；鼠标悬停在背包或箱子任意物品上按 K 直接跳转到它的完整合成树与原材料总计。",
         items: ["天顶剑", "永夜刃", "泰拉闪耀靴"],
-      },
-      {
-        step: "STEP 02",
-        title: "布置战斗场地",
-        desc: "在平台附近放置篝火和红心灯笼。沿平台跑一圈，检查两种增益图标是否都在，再补齐覆盖不到的位置。",
-        items: ["篝火", "红心灯笼", "蜂蜜桶"],
-      },
-      {
-        step: "STEP 03",
-        title: "准备召唤物",
-        desc: "点下方物品核对已有材料和制作站。前往「Boss 流程」查看目标的召唤条件与出没地形。",
-        items: ["史莱姆王冠", "可疑眼球", "机械蠕虫"],
       },
     ],
   },

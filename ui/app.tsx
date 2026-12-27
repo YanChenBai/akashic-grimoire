@@ -261,7 +261,6 @@ export default function App() {
   const [expandedNodes, setExpandedNodes] = createSignal<Record<string, boolean>>({});
   const [defeated, setDefeated] = createSignal<Record<string, boolean>>({});
   const [openBossId, setOpenBossId] = createSignal<string | null>(null);
-  const [guideStep, setGuideStep] = createSignal(0);
   const [guideId, setGuideId] = createSignal<string>(MOD_GUIDES[0]!.id);
   const [eventLog, setEventLog] = createSignal<EventRecord[]>([]);
   const [oreRev, setOreRev] = createSignal(0);
@@ -1814,28 +1813,37 @@ export default function App() {
           <Show when={tab() === "guides"}>
             <HStack grow={1} spacing={14} align="stretch">
               {/* Left Column: 4 Mod Guide Cards */}
-              <VStack width={238} spacing={12}>
+              <VStack width={268} spacing={8}>
                 <For each={MOD_GUIDES}>
                   {(g) => (
                     <VStack
                       part="card"
                       selected={guideId() === g.id}
-                      padding={[14, 12, 14, 12]}
+                      padding={[9, 11, 9, 11]}
                       spacing={4}
                       pressedBackground="#ebd6ae"
                       onPress={() => {
                         sfxClick();
                         setGuideId(g.id);
-                        setGuideStep(0);
                       }}
                     >
-                      <HStack spacing={10} align="center">
-                        <SpriteSlot itemType={findItemTypeByName(g.icon)} size={52} />
-                        <VStack spacing={4}>
-                          <Text role="strong" color="#362010">{g.title}</Text>
-                          <Text role="caption" color="#7d5b3b">{`${g.tag} · ${g.steps.length} 步`}</Text>
-                        </VStack>
+                      <HStack
+                        alignSelf="start"
+                        padding={[1, 5, 1, 5]}
+                        background="#e6f4ea"
+                        borderColor="#2f6e49"
+                        borderWidth={1}
+                      >
+                        <Text role="caption" color="#1f5938" lines={1}>
+                          {g.tag}
+                        </Text>
                       </HStack>
+                      <Text role="strong" color="#362010" lines={1}>
+                        {g.title}
+                      </Text>
+                      <Text role="caption" color="#7d5b3b" lines={1}>
+                        {g.subtitle}
+                      </Text>
                     </VStack>
                   )}
                 </For>
@@ -1843,9 +1851,20 @@ export default function App() {
 
               {/* Right Column: Guide Details + STEP Cards with Real Item Sprite Chips */}
               <Scroll grow={1} height="fill">
-                <VStack spacing={12} padding={[0, 6, 12, 0]}>
+                <VStack spacing={8} padding={[0, 6, 12, 0]}>
                   <HStack spacing={8} align="center" justify="between">
                     <VStack spacing={3} grow={1}>
+                      <HStack
+                        alignSelf="start"
+                        padding={[1, 6, 1, 6]}
+                        background="#e6f4ea"
+                        borderColor="#2f6e49"
+                        borderWidth={1}
+                      >
+                        <Text role="caption" color="#1f5938" lines={1}>
+                          {activeGuide().tag}
+                        </Text>
+                      </HStack>
                       <Text role="title" color="#362010">
                         {activeGuide().title}
                       </Text>
@@ -1873,56 +1892,106 @@ export default function App() {
                     </HStack>
                   </HStack>
 
-                  <Text color="#4a3019">{activeGuide().summary}</Text>
-                  <Text role="caption" color="#714119">点标题查看说明 · 点物品查看合成树</Text>
+                  <VStack
+                    padding={[8, 10, 8, 10]}
+                    background="#fffaf0"
+                    borderColor="#8f673c"
+                    borderWidth={2}
+                  >
+                    <Text color="#4a3019">{activeGuide().summary}</Text>
+                  </VStack>
+
+                  <Text role="strong" color="#8c1d1f">
+                    ◆ 推荐游玩与搭建流程（点击物品直达合成树）
+                  </Text>
+
                   <For each={activeGuide().steps}>
-                    {(step, index) => {
-                      const expanded = () => guideStep() === index();
-                      return (
-                        <VStack part="card" spacing={12} padding={[14, 14, 14, 14]}>
+                    {(st) => (
+                      <VStack
+                        padding={[8, 10, 8, 10]}
+                        spacing={6}
+                        background="#fffaf0"
+                        borderColor="#8f673c"
+                        borderWidth={2}
+                      >
+                        <HStack spacing={6} align="center">
                           <HStack
-                            align="center"
-                            spacing={9}
-                            onPress={() => {
-                              sfxClick();
-                              setGuideStep(expanded() ? -1 : index());
-                            }}
+                            padding={[2, 6, 2, 6]}
+                            background="#9e2a2b"
+                            borderColor="#4e1112"
+                            borderWidth={1}
                           >
-                            <HStack
-                              part="button"
-                              variant="filled"
-                              padding={[2, 7, 2, 7]}
-                              background={expanded() ? "#9e2a2b" : "#785331"}
-                            >
-                              <Text role="caption" color="#fff8eb">{step.step}</Text>
-                            </HStack>
-                            <Text role="strong" color="#362010">{step.title}</Text>
-                            <VStack grow={1} />
-                            <Text role="caption" color="#754318">{expanded() ? "收起 −" : "展开 +"}</Text>
+                            <Text role="caption" color="#fff8eb" lines={1}>
+                              {st.step}
+                            </Text>
                           </HStack>
-                          <Show when={expanded()}>
-                            <Text color="#4a3019">{step.desc}</Text>
-                          </Show>
-                          <HStack spacing={6}>
-                            <For each={step.items ?? []}>
-                              {(name) => (
-                                <HStack
-                                  part="button"
-                                  padding={[5, 7, 5, 5]}
-                                  spacing={5}
-                                  align="center"
-                                  pressedBackground="#e6cf9f"
-                                  onPress={() => navigateByName(name)}
-                                >
-                                  <SpriteSlot itemType={findItemTypeByName(name)} size={36} />
-                                  <Text role="caption" color="#362010" lines={1}>{name}</Text>
+                          <Text role="strong" color="#362010">
+                            {st.title}
+                          </Text>
+                        </HStack>
+                        <Text color="#4a3019">{st.desc}</Text>
+                        <Show when={st.items && st.items.length > 0}>
+                          <VStack spacing={5}>
+                            <For each={chunkTriples(st.items ?? [])}>
+                              {([i1, i2, i3]) => (
+                                <HStack spacing={6}>
+                                  <HStack
+                                    part="button"
+                                    padding={[3, 8, 3, 4]}
+                                    spacing={5}
+                                    align="center"
+                                    background="#f5e6c8"
+                                    pressedBackground="#e6cf9f"
+                                    onPress={() => navigateByName(i1)}
+                                  >
+                                    <SpriteSlot itemType={findItemTypeByName(i1)} size={20} />
+                                    <Text role="caption" color="#362010" lines={1}>
+                                      {i1}
+                                    </Text>
+                                  </HStack>
+                                  <Show when={i2}>
+                                    {(name2) => (
+                                      <HStack
+                                        part="button"
+                                        padding={[3, 8, 3, 4]}
+                                        spacing={5}
+                                        align="center"
+                                        background="#f5e6c8"
+                                        pressedBackground="#e6cf9f"
+                                        onPress={() => navigateByName(name2())}
+                                      >
+                                        <SpriteSlot itemType={findItemTypeByName(name2())} size={20} />
+                                        <Text role="caption" color="#362010" lines={1}>
+                                          {name2()}
+                                        </Text>
+                                      </HStack>
+                                    )}
+                                  </Show>
+                                  <Show when={i3}>
+                                    {(name3) => (
+                                      <HStack
+                                        part="button"
+                                        padding={[3, 8, 3, 4]}
+                                        spacing={5}
+                                        align="center"
+                                        background="#f5e6c8"
+                                        pressedBackground="#e6cf9f"
+                                        onPress={() => navigateByName(name3())}
+                                      >
+                                        <SpriteSlot itemType={findItemTypeByName(name3())} size={20} />
+                                        <Text role="caption" color="#362010" lines={1}>
+                                          {name3()}
+                                        </Text>
+                                      </HStack>
+                                    )}
+                                  </Show>
                                 </HStack>
                               )}
                             </For>
-                          </HStack>
-                        </VStack>
-                      );
-                    }}
+                          </VStack>
+                        </Show>
+                      </VStack>
+                    )}
                   </For>
                 </VStack>
               </Scroll>
