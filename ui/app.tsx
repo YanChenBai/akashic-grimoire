@@ -610,6 +610,15 @@ export default function App() {
     if (id) navigateItem(id);
   };
 
+  const navigateBoss = (bossId: string) => {
+    if (!bossId) return;
+    sfxClick();
+    batch(() => {
+      setTab("bosses");
+      setOpenBossId(bossId);
+    });
+  };
+
   const goBack = () => {
     const idx = histIdx();
     if (idx <= 0) return;
@@ -649,7 +658,7 @@ export default function App() {
     pumpSpriteLoads();
 
     // Once after initial paint, prefetch CJK glyphs for top items across all 5 mods
-    // so clicking 原版/灾厄/瑟银/魔储/辅助 never stalls on a font atlas rebuild.
+    // plus common search item names so filtering & typing searches don't stall on atlas rebuilds.
     if (!prefetchedMods) {
       prefetchedMods = true;
       const rt = (globalThis as { __pocketUIText?: { prefetch(texts: readonly string[], bold?: boolean): void } })
@@ -657,14 +666,14 @@ export default function App() {
       if (rt) {
         const names: string[] = [];
         for (const m of MOD_FILTERS) {
-          const res = searchItems("", m.bit, "all", 0, INITIAL_BATCH);
+          const res = searchItems("", m.bit, "all", 0, INITIAL_BATCH * 2);
           for (const it of res.items) names.push(it.name);
         }
         rt.prefetch(names, true);
       }
     }
 
-    // 6-frame (~100ms) text search debounce so rapid typing never stalls
+    // 9-frame (~150ms) text search debounce so rapid typing never stalls the UI thread
     if (queryDirtyFrames > 0) {
       queryDirtyFrames--;
       if (queryDirtyFrames === 0 && debouncedQuery() !== pendingQuery) {
@@ -672,6 +681,7 @@ export default function App() {
           setDebouncedQuery(pendingQuery);
           setLoadedLimit(INITIAL_BATCH);
         });
+        itemFeed?.toKey("0", "start");
       }
     }
 
@@ -1192,7 +1202,7 @@ export default function App() {
                 placeholder="搜名称 / 拼音 / 词条 (如 吸血 / 潜伏 / 灵魂精华)..."
                 onChange={(snap) => {
                   pendingQuery = snap.text;
-                  queryDirtyFrames = 6;
+                  queryDirtyFrames = 9;
                 }}
               />
             </VStack>
@@ -3609,9 +3619,63 @@ export default function App() {
                                   </HStack>
                                   <Show when={npc()}>
                                     {(n) => (
-                                      <Text role="caption" color="#5a391c">
-                                        {n().condition}
-                                      </Text>
+                                      <VStack spacing={4}>
+                                        <Text role="caption" color="#4a3019">
+                                          {n().condition}
+                                        </Text>
+                                        <Text role="caption" color="#6e4c2e">
+                                          {n().unlockDetail}
+                                        </Text>
+                                        <Show when={(n().reqItems?.length ?? 0) > 0 || (n().reqBosses?.length ?? 0) > 0}>
+                                          <HStack spacing={4} align="center">
+                                            <For each={(n().reqItems ?? []).slice(0, 2)}>
+                                              {(ref) => (
+                                                <HStack
+                                                  part="button"
+                                                  padding={[1, 6, 1, 3]}
+                                                  spacing={3}
+                                                  align="center"
+                                                  background="#fbf0de"
+                                                  pressedBackground="#e6cf9f"
+                                                  onPress={() => navigateByName(ref.name)}
+                                                >
+                                                  <SpriteSlot itemType={findItemTypeByName(ref.name)} size={16} />
+                                                  <Text role="caption" color="#7c3f0c" lines={1}>
+                                                    {`${ref.name}→`}
+                                                  </Text>
+                                                </HStack>
+                                              )}
+                                            </For>
+                                            <For each={(n().reqBosses ?? []).slice(0, 1)}>
+                                              {(b) => (
+                                                <HStack
+                                                  part="button"
+                                                  padding={[1, 6, 1, 4]}
+                                                  spacing={3}
+                                                  align="center"
+                                                  background={defeated()[b.bossId] ? "#e6f4ea" : "#fbe8e8"}
+                                                  pressedBackground="#e6cf9f"
+                                                  onPress={() => navigateBoss(b.bossId)}
+                                                >
+                                                  <BossSlot
+                                                    bossId={b.bossId}
+                                                    fallbackItemType={0}
+                                                    size={15}
+                                                    grayed={Boolean(defeated()[b.bossId])}
+                                                  />
+                                                  <Text
+                                                    role="caption"
+                                                    color={defeated()[b.bossId] ? "#1f5938" : "#8c1d1f"}
+                                                    lines={1}
+                                                  >
+                                                    {`${b.label}→`}
+                                                  </Text>
+                                                </HStack>
+                                              )}
+                                            </For>
+                                          </HStack>
+                                        </Show>
+                                      </VStack>
                                     )}
                                   </Show>
                                 </VStack>
@@ -3718,12 +3782,76 @@ export default function App() {
                                     borderWidth={1}
                                   >
                                     <Text role="caption" color={arrived() ? "#1f5938" : "#6e4c2e"} lines={1}>
-                                      {arrived() ? "✓ 已入住" : "未入住"}
+                                      {arrived() ? "已入住" : "未入住"}
                                     </Text>
                                   </HStack>
                                 </HStack>
 
-                                <Text role="caption" color="#4a3019">{`入住条件：${npc.condition}`}</Text>
+                                <Text role="strong" color="#4a3019">{`入住条件：${npc.condition}`}</Text>
+                                <HStack spacing={0} align="stretch" background="#f5e7cb">
+                                  <VStack width={2} background="#a36617" />
+                                  <VStack grow={1} padding={[4, 8, 4, 8]}>
+                                    <Text role="caption" color="#5a391c">{`触发与获取说明：${npc.unlockDetail}`}</Text>
+                                  </VStack>
+                                </HStack>
+
+                                <Show when={(npc.reqItems?.length ?? 0) > 0}>
+                                  <HStack spacing={5} align="center">
+                                    <Text role="caption" color="#7c3f0c" lines={1}>前置物品（点查合成）：</Text>
+                                    <For each={npc.reqItems}>
+                                      {(ref) => (
+                                        <HStack
+                                          part="button"
+                                          padding={[2, 7, 2, 4]}
+                                          spacing={4}
+                                          align="center"
+                                          background="#fffaf0"
+                                          pressedBackground="#e6cf9f"
+                                          onPress={() => navigateByName(ref.name)}
+                                        >
+                                          <SpriteSlot itemType={findItemTypeByName(ref.name)} size={18} />
+                                          <Text role="caption" color="#362010" lines={1}>{ref.name}</Text>
+                                          <Show when={ref.tag}>
+                                            <Text role="caption" color="#8c4e0e" lines={1}>{`[${ref.tag}]`}</Text>
+                                          </Show>
+                                        </HStack>
+                                      )}
+                                    </For>
+                                  </HStack>
+                                </Show>
+
+                                <Show when={(npc.reqBosses?.length ?? 0) > 0}>
+                                  <HStack spacing={5} align="center">
+                                    <Text role="caption" color="#8c1d1f" lines={1}>前置 Boss（点查召唤）：</Text>
+                                    <For each={npc.reqBosses}>
+                                      {(b) => {
+                                        const done = () => Boolean(defeated()[b.bossId]);
+                                        return (
+                                          <HStack
+                                            part="button"
+                                            padding={[2, 7, 2, 4]}
+                                            spacing={4}
+                                            align="center"
+                                            background={done() ? "#e6f4ea" : "#fbe8e8"}
+                                            pressedBackground="#e6cf9f"
+                                            onPress={() => navigateBoss(b.bossId)}
+                                          >
+                                            <BossSlot
+                                              bossId={b.bossId}
+                                              fallbackItemType={0}
+                                              size={18}
+                                              grayed={done()}
+                                            />
+                                            <Text role="caption" color={done() ? "#1f5938" : "#8c1d1f"} lines={1}>
+                                              {done() ? `${b.label} (已击败)` : `${b.label} →`}
+                                            </Text>
+                                          </HStack>
+                                        );
+                                      }}
+                                    </For>
+                                  </HStack>
+                                </Show>
+
                                 <HStack spacing={14} align="center">
                                   <Text role="caption" color="#1f5938" lines={1}>{`喜爱邻居：${npc.loves}`}</Text>
                                   <Text role="caption" color="#8c1d1f" lines={1}>{`讨厌：${npc.dislikes}`}</Text>
@@ -3874,7 +4002,7 @@ export default function App() {
                                     lines={1}
                                   >
                                     {prog().missing.length === 0
-                                      ? `✓ 全部 ${prog().total} 项材料已备齐！`
+                                      ? `全部 ${prog().total} 项材料已备齐！`
                                       : `进度 ${prog().ready}/${prog().total} · 还差 ${prog().missing.length} 项`}
                                   </Text>
                                 </VStack>
