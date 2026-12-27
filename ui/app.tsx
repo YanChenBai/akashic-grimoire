@@ -898,10 +898,6 @@ export default function App() {
     if (prev.some((g) => g.id === d.id)) {
       next = prev.filter((g) => g.id !== d.id);
     } else {
-      if (prev.length >= 6) {
-        setTab("tracker");
-        return;
-      }
       setViewedGoalId(d.id);
       const rawMats = materials();
       const mats =
@@ -1580,7 +1576,7 @@ export default function App() {
                                 color={isInList() ? "#fff8eb" : "#7c3f0c"}
                                 lines={1}
                               >
-                                {isInList() ? "移出清单" : trackedGoals().length >= 6 ? "清单已满" : "加入清单"}
+                                {isInList() ? "移出清单" : "加入清单"}
                               </Text>
                             </HStack>
                             <Show when={matchedOreForDetail()}>
@@ -3998,68 +3994,72 @@ export default function App() {
             <HStack grow={1} spacing={16} align="stretch">
               <VStack width={307} spacing={8}>
                 <HStack align="center" justify="between" height={32}>
-                  <Text role="title" color="#362010">{`我的清单  ${trackedGoals().length}/6`}</Text>
+                  <Text role="title" color="#362010">{`我的清单  ${trackedGoals().length} 项`}</Text>
                   <BookButton label="添加物品" active={true} onPress={() => switchTab("items")} />
                 </HStack>
-                <For each={trackedGoals()}>
-                  {(goal) => {
-                    const selected = () => viewedGoal() === goal;
-                    const amount = goalQuantity(goal);
-                    let draft = "";
-                    const submit = () => {
-                      if (/^[1-9][0-9]{0,3}$/.test(draft)) changeQuantity(goal, Number(draft));
-                      setEditingQuantity("");
-                    };
-                    return (
-                      <HStack height={82} align="stretch" background={selected() ? "#fffaf0" : "#f8ebcf"}
-                        borderColor={selected() ? "#996232" : "#c7aa79"} borderWidth={1}>
-                        <VStack width={4} background={goal.active ? "#30684e" : selected() ? "#a36617" : "#e4cfaa"} />
-                        <VStack grow={1} padding={[7, 9, 7, 9]} spacing={6}>
-                          <HStack spacing={8} align="center" height={36} pressedBackground="#ebd6ae"
-                            onPress={() => { sfxClick(); setViewedGoalId(goal.id); }}>
-                            <SpriteSlot itemType={goal.itemType} size={32} />
-                            <VStack grow={1} spacing={2}>
-                              <Text role="strong" color="#362010" lines={1}>{goal.name}</Text>
-                              <Text role="caption" color="#79512c" lines={1}>{goalProgress(goal)}</Text>
-                            </VStack>
-                            <Show when={goal.active}>
-                              <Text role="strong" color="#235e45">追踪中</Text>
-                            </Show>
-                          </HStack>
-                          <HStack height={24} align="center" spacing={5}>
-                            <Show when={editingQuantity() === goal.id} fallback={
-                              <HStack align="center" spacing={2}>
-                                <HStack part="button" width={24} height={24} align="center" justify="center"
-                                  background="#f6e6c6" onPress={() => changeQuantity(goal, amount - 1)}>
-                                  <Text color="#623c1e">−</Text>
-                                </HStack>
-                                <HStack part="well" width={52} height={24} align="center" justify="center"
-                                  background="#fffaf0" onPress={() => { draft = ""; setEditingQuantity(goal.id); }}>
-                                  <Text role="strong" color="#412811">{String(amount)}</Text>
-                                </HStack>
-                                <HStack part="button" width={24} height={24} align="center" justify="center"
-                                  background="#f6e6c6" onPress={() => changeQuantity(goal, amount + 1)}>
-                                  <Text color="#623c1e">+</Text>
-                                </HStack>
+                <Scroll grow={1} height="fill">
+                  <VStack spacing={8} padding={[0, 6, 0, 0]}>
+                    <For each={trackedGoals()}>
+                      {(goal) => {
+                        const selected = () => viewedGoal() === goal;
+                        const amount = goalQuantity(goal);
+                        let draft = "";
+                        const submit = () => {
+                          if (/^[1-9][0-9]{0,3}$/.test(draft)) changeQuantity(goal, Number(draft));
+                          setEditingQuantity("");
+                        };
+                        return (
+                          <HStack height={82} align="stretch" background={selected() ? "#fffaf0" : "#f8ebcf"}
+                            borderColor={selected() ? "#996232" : "#c7aa79"} borderWidth={1}>
+                            <VStack width={4} background={goal.active ? "#30684e" : selected() ? "#a36617" : "#e4cfaa"} />
+                            <VStack grow={1} padding={[7, 9, 7, 9]} spacing={6}>
+                              <HStack spacing={8} align="center" height={36} pressedBackground="#ebd6ae"
+                                onPress={() => { sfxClick(); setViewedGoalId(goal.id); }}>
+                                <SpriteSlot itemType={goal.itemType} size={32} />
+                                <VStack grow={1} spacing={2}>
+                                  <Text role="strong" color="#362010" lines={1}>{goal.name}</Text>
+                                  <Text role="caption" color="#79512c" lines={1}>{goalProgress(goal)}</Text>
+                                </VStack>
+                                <Show when={goal.active}>
+                                  <Text role="strong" color="#235e45">追踪中</Text>
+                                </Show>
                               </HStack>
-                            }>
-                              <VStack width={72} height={24} justify="center" part="well" background="#fffaf0">
-                                <TextEditor ui={ui} singleLine maxLength={4} placeholder="输入数量"
-                                  handle={(editor) => editor.focus()} onChange={(snap) => { draft = snap.text; }}
-                                  onSubmit={submit} />
-                              </VStack>
-                              <BookButton label="确定" active={false} onPress={submit} />
-                            </Show>
-                            <VStack grow={1} />
-                            <BookButton label={goal.active ? "取消追踪" : "追踪"} active={false}
-                              onPress={() => toggleActiveGoal(goal)} />
-                            <BookButton label="移除" active onPress={() => removeTrackedGoal(goal.id)} />
+                              <HStack height={24} align="center" spacing={5}>
+                                <Show when={editingQuantity() === goal.id} fallback={
+                                  <HStack align="center" spacing={2}>
+                                    <HStack part="button" width={24} height={24} align="center" justify="center"
+                                      background="#f6e6c6" onPress={() => changeQuantity(goal, amount - 1)}>
+                                      <Text color="#623c1e">−</Text>
+                                    </HStack>
+                                    <HStack part="well" width={52} height={24} align="center" justify="center"
+                                      background="#fffaf0" onPress={() => { draft = ""; setEditingQuantity(goal.id); }}>
+                                      <Text role="strong" color="#412811">{String(amount)}</Text>
+                                    </HStack>
+                                    <HStack part="button" width={24} height={24} align="center" justify="center"
+                                      background="#f6e6c6" onPress={() => changeQuantity(goal, amount + 1)}>
+                                      <Text color="#623c1e">+</Text>
+                                    </HStack>
+                                  </HStack>
+                                }>
+                                  <VStack width={72} height={24} justify="center" part="well" background="#fffaf0">
+                                    <TextEditor ui={ui} singleLine maxLength={4} placeholder="输入数量"
+                                      handle={(editor) => editor.focus()} onChange={(snap) => { draft = snap.text; }}
+                                      onSubmit={submit} />
+                                  </VStack>
+                                  <BookButton label="确定" active={false} onPress={submit} />
+                                </Show>
+                                <VStack grow={1} />
+                                <BookButton label={goal.active ? "取消追踪" : "追踪"} active={false}
+                                  onPress={() => toggleActiveGoal(goal)} />
+                                <BookButton label="移除" active onPress={() => removeTrackedGoal(goal.id)} />
+                              </HStack>
+                            </VStack>
                           </HStack>
-                        </VStack>
-                      </HStack>
-                    );
-                  }}
-                </For>
+                        );
+                      }}
+                    </For>
+                  </VStack>
+                </Scroll>
                 <HStack align="center" justify="between">
                   <Text role="caption" color="#775333">点击数字可直接输入数量</Text>
                   <Show when={trackedGoals().length > 0}>
