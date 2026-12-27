@@ -227,7 +227,7 @@ impl Guest for AkashicGuest {
 
             let api = rquickjs::Object::new(ctx.clone())?;
 
-            // search(query, modsMask, category, offset, limit) -> JSON string
+            // search(query, modsMask, category, offset, limit, classFilter?) -> JSON string
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(
@@ -236,12 +236,15 @@ impl Guest for AkashicGuest {
                           mods_mask: u32,
                           category: String,
                           offset: u32,
-                          limit: u32|
+                          limit: u32,
+                          class_filter: rquickjs::function::Opt<String>|
                           -> String {
+                        let cls = class_filter.0.as_deref().unwrap_or("all");
                         let res = b.borrow().catalog.search(
                             &query,
                             mods_mask,
                             &category,
+                            cls,
                             offset as usize,
                             limit as usize,
                         );

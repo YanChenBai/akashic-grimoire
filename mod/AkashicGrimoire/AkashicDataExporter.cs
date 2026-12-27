@@ -78,7 +78,7 @@ public class AkashicExportIconsCommand : ModCommand
 
 public static class AkashicDataExporter
 {
-    private const int SourcesSchemaVersion = 2;
+    private const int SourcesSchemaVersion = 3;
 
     private sealed class SourceRecord
     {
@@ -152,6 +152,8 @@ public static class AkashicDataExporter
             if (item.healMana > 0) stats.Add($"回复魔力 +{item.healMana}");
 
             sourcesByType.TryGetValue(type, out var itemSources);
+            string summaryText = tooltipLines.Count > 0 ? string.Join("；", tooltipLines) : $"{modRaw} 物品（ID: {type}）";
+            string damageClass = ClassifyDamageClass(item, summaryText);
 
             items.Add(new
             {
@@ -162,8 +164,9 @@ public static class AkashicDataExporter
                 mod = modKey,
                 modName = modRaw,
                 category,
+                damageClass,
                 rarity = $"稀有度 {item.rare}",
-                summary = tooltipLines.Count > 0 ? string.Join("；", tooltipLines) : $"{modRaw} 物品（ID: {type}）",
+                summary = summaryText,
                 stats = stats.ToArray(),
                 sources = itemSources ?? new List<SourceRecord>()
             });
@@ -463,6 +466,49 @@ public static class AkashicDataExporter
         if (item.damage > 0 && item.pick == 0 && item.axe == 0 && item.hammer == 0 && item.ammo == 0) return "weapon";
         if (item.pick > 0 || item.axe > 0 || item.hammer > 0 || item.mountType != MountID.None) return "tool";
         return "material";
+    }
+
+    private static string ClassifyDamageClass(Item item, string summary)
+    {
+        if (item.damage > 0 && item.DamageType != null)
+        {
+            string dtName = item.DamageType.Name ?? "";
+            if (dtName.Contains("Bard", StringComparison.OrdinalIgnoreCase) ||
+                dtName.Contains("Symphonic", StringComparison.OrdinalIgnoreCase))
+                return "bard";
+            if (dtName.Contains("Healer", StringComparison.OrdinalIgnoreCase) ||
+                dtName.Contains("Radiant", StringComparison.OrdinalIgnoreCase))
+                return "healer";
+            if (dtName.Contains("Rogue", StringComparison.OrdinalIgnoreCase) ||
+                dtName.Contains("Throw", StringComparison.OrdinalIgnoreCase) ||
+                item.CountsAsClass(DamageClass.Throwing))
+                return "rogue";
+            if (item.CountsAsClass(DamageClass.Summon) || item.CountsAsClass(DamageClass.SummonMeleeSpeed))
+                return "summoner";
+            if (item.CountsAsClass(DamageClass.Magic))
+                return "mage";
+            if (item.CountsAsClass(DamageClass.Ranged))
+                return "ranged";
+            if (item.CountsAsClass(DamageClass.Melee) || item.CountsAsClass(DamageClass.MeleeNoSpeed))
+                return "melee";
+        }
+
+        // Armor, accessories & utility items: classify via Chinese tooltip class keywords
+        if (summary.Contains("音波") || summary.Contains("灵感值") || summary.Contains("咒音增幅"))
+            return "bard";
+        if (summary.Contains("光辉伤害") || summary.Contains("治疗法术") || summary.Contains("灵魂精华"))
+            return "healer";
+        if (summary.Contains("盗贼伤害") || summary.Contains("潜伏") || summary.Contains("投掷伤害") || summary.Contains("技巧值"))
+            return "rogue";
+        if (summary.Contains("召唤伤害") || summary.Contains("仆从") || summary.Contains("哨兵") || summary.Contains("召唤标记"))
+            return "summoner";
+        if (summary.Contains("魔法伤害") || summary.Contains("魔力消耗") || summary.Contains("最大魔力"))
+            return "mage";
+        if (summary.Contains("远程伤害") || summary.Contains("消耗弹药") || summary.Contains("箭矢"))
+            return "ranged";
+        if (summary.Contains("近战伤害") || summary.Contains("近战攻击速度") || summary.Contains("真近战"))
+            return "melee";
+        return "";
     }
 
     /// <summary>

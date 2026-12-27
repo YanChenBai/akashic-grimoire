@@ -42,6 +42,8 @@ struct RawItem {
     #[serde(default)]
     category: String,
     #[serde(default)]
+    damage_class: String,
+    #[serde(default)]
     rarity: String,
     #[serde(default)]
     summary: String,
@@ -76,8 +78,10 @@ pub(crate) struct CatalogItem {
     pub mod_key: &'static str,
     pub mod_label: &'static str,
     pub category: &'static str,
+    pub class_key: &'static str,
     pub rarity: String,
     pub summary: String,
+    summary_lower: String,
     pub stats: Vec<String>,
     pub sources: Vec<ItemSource>,
     pub has_recipe: bool,
@@ -128,6 +132,18 @@ pub(crate) struct MaterialTotal {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct UpgradeNode {
+    pub id: String,
+    pub item_type: i32,
+    pub name: String,
+    pub mod_key: &'static str,
+    pub mod_label: &'static str,
+    pub station: Option<String>,
+    pub children: Vec<UpgradeNode>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ItemDetail {
     pub id: String,
     pub item_type: i32,
@@ -136,6 +152,7 @@ pub(crate) struct ItemDetail {
     pub mod_key: &'static str,
     pub mod_label: &'static str,
     pub category: &'static str,
+    pub class_key: &'static str,
     pub rarity: String,
     pub summary: String,
     pub stats: Vec<String>,
@@ -144,6 +161,7 @@ pub(crate) struct ItemDetail {
     pub tree: Vec<TreeNode>,
     pub total_materials: Vec<MaterialTotal>,
     pub used_in: Vec<SearchHit>,
+    pub upgrade_tree: Vec<UpgradeNode>,
 }
 
 type CharIndex = HashMap<char, Vec<u32>>;
@@ -165,7 +183,7 @@ pub(crate) struct Catalog {
 }
 
 const CACHE_MAGIC: &[u8; 8] = b"AKCAT001";
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 
 impl Catalog {
     pub(crate) fn load_from_web_root(web_root: &Path) -> Self {
@@ -206,6 +224,8 @@ impl Catalog {
             let (mod_key, mod_label) = normalize_mod(&r.r#mod, &r.mod_name);
             let category = normalize_category(&r.category);
             let (name, summary) = apply_zh_override(&r.id, r.name, r.summary);
+            let class_key = normalize_or_infer_class(&r.damage_class, &name, &summary);
+            let summary_lower = summary.to_lowercase();
             let (py_full, py_initials) = compute_pinyin(&name);
             let has_recipe = raw.recipes.contains_key(&r.id);
 
@@ -221,8 +241,10 @@ impl Catalog {
                 mod_key,
                 mod_label,
                 category,
+                class_key,
                 rarity: r.rarity,
                 summary,
+                summary_lower,
                 stats: r.stats,
                 sources: r.sources,
                 has_recipe,
@@ -286,6 +308,7 @@ impl Catalog {
             write_str(&mut buf, &it.en_name);
             buf.push(mod_slot(it.mod_key) as u8);
             buf.push(category_slot(it.category) as u8);
+            buf.push(class_slot(it.class_key));
             buf.push(u8::from(it.has_recipe));
             write_str(&mut buf, &it.rarity);
             write_str(&mut buf, &it.summary);
@@ -386,9 +409,11 @@ impl Catalog {
             let en_name = rd.read_string()?;
             let (mod_key, mod_label) = mod_from_slot(rd.read_u8()?);
             let category = category_from_slot(rd.read_u8()?);
+            let class_key = class_from_slot(rd.read_u8()?);
             let has_recipe = rd.read_u8()? != 0;
             let rarity = rd.read_string()?;
             let summary = rd.read_string()?;
+            let summary_lower = summary.to_lowercase();
             let stat_count = rd.read_u32()? as usize;
             let mut stats = Vec::with_capacity(stat_count);
             for _ in 0..stat_count {
@@ -415,8 +440,10 @@ impl Catalog {
                 mod_key,
                 mod_label,
                 category,
+                class_key,
                 rarity,
                 summary,
+                summary_lower,
                 stats,
                 sources,
                 has_recipe,
@@ -516,64 +543,68 @@ impl Catalog {
         }
     }
 
-    /// Searches all items using Chinese, English, full Pinyin, and Pinyin initials
-    /// backed by a CJK-char + ASCII-bigram inverted index for sub-millisecond lookups.
-    /// `mods_mask`: bit0=vanilla, bit1=calamity, bit2=thorium, bit3=magicstorage, bit4=other.
+    /// Searches all items using Chinese, English, full Pinyin, Pinyin initials, and full-text
+    /// tooltip keywords (`summary_lower`), plus optional class filtering (`all` or class key).
+    /// Name/pinyin matches are always ranked ahead of tooltip-only matches.
     pub(crate) fn search(
         &self,
         query: &str,
         mods_mask: u32,
         category: &str,
+        class_filter: &str,
         offset: usize,
         limit: usize,
     ) -> SearchResponse {
         let q = query.trim().to_lowercase();
-        if q.is_empty() {
+        let has_class = !class_filter.is_empty() && class_filter != "all";
+        if q.is_empty() && !has_class {
             return self.search_by_buckets(mods_mask, category, offset, limit);
         }
 
         let q_nospace: String = q.chars().filter(|c| !c.is_whitespace()).collect();
-        let mut total = 0usize;
-        let mut hits = Vec::with_capacity(limit.min(64));
+        let mut primary: Vec<usize> = Vec::new();
+        let mut secondary: Vec<usize> = Vec::new();
 
-        // Fast path: narrow candidates via inverted index when query has indexable tokens
-        if let Some(candidates) = self.candidate_indices(&q_nospace) {
-            for &idx in candidates {
-                let it = &self.items[idx as usize];
-                if (mods_mask & mod_bit(it.mod_key)) == 0 {
-                    continue;
-                }
-                if category != "all" && it.category != category {
-                    continue;
-                }
-                if !matches_item(it, &q, &q_nospace) {
-                    continue;
-                }
-                if total >= offset && hits.len() < limit {
-                    hits.push(make_search_hit(it));
-                }
-                total += 1;
-            }
-            return SearchResponse { total, items: hits };
-        }
-
-        for it in &self.items {
+        let visit = |idx: usize, primary: &mut Vec<usize>, secondary: &mut Vec<usize>| {
+            let it = &self.items[idx];
             if (mods_mask & mod_bit(it.mod_key)) == 0 {
-                continue;
+                return;
             }
             if category != "all" && it.category != category {
-                continue;
+                return;
             }
-            if !matches_item(it, &q, &q_nospace) {
-                continue;
+            if has_class && it.class_key != class_filter {
+                return;
             }
-            if total >= offset && hits.len() < limit {
-                hits.push(make_search_hit(it));
+            if q.is_empty() || matches_item(it, &q, &q_nospace) {
+                primary.push(idx);
+            } else if it.summary_lower.contains(&q) || it.summary_lower.contains(&q_nospace) {
+                secondary.push(idx);
             }
-            total += 1;
+        };
+
+        if !q_nospace.is_empty()
+            && let Some(candidates) = self.candidate_indices(&q_nospace)
+        {
+            for &idx in candidates {
+                visit(idx as usize, &mut primary, &mut secondary);
+            }
+        } else {
+            for idx in 0..self.items.len() {
+                visit(idx, &mut primary, &mut secondary);
+            }
         }
 
-        SearchResponse { total, items: hits }
+        let total = primary.len() + secondary.len();
+        let items = primary
+            .into_iter()
+            .chain(secondary)
+            .skip(offset)
+            .take(limit)
+            .map(|idx| make_search_hit(&self.items[idx]))
+            .collect();
+
+        SearchResponse { total, items }
     }
 
     /// O(offset + limit) k-way merge across the enabled `(mod, category)` buckets.
@@ -752,6 +783,10 @@ impl Catalog {
             });
         }
 
+        let mut up_ancestors = HashSet::new();
+        up_ancestors.insert(it.id.clone());
+        let upgrade_tree = self.build_upgrade_tree(&it.id, 0, &up_ancestors);
+
         Some(ItemDetail {
             id: it.id.clone(),
             item_type: it.item_type,
@@ -760,6 +795,7 @@ impl Catalog {
             mod_key: it.mod_key,
             mod_label: it.mod_label,
             category: it.category,
+            class_key: it.class_key,
             rarity: it.rarity.clone(),
             summary: it.summary.clone(),
             stats: it.stats.clone(),
@@ -768,7 +804,48 @@ impl Catalog {
             tree,
             total_materials,
             used_in,
+            upgrade_tree,
         })
+    }
+
+    fn build_upgrade_tree(
+        &self,
+        item_id: &str,
+        depth: usize,
+        ancestors: &HashSet<String>,
+    ) -> Vec<UpgradeNode> {
+        if depth >= 4 {
+            return Vec::new();
+        }
+        let Some(indices) = self.used_in.get(item_id) else {
+            return Vec::new();
+        };
+        let mut nodes = Vec::new();
+        let max_branches = if depth == 0 { 10 } else { 5 };
+        for &idx in indices {
+            let target = &self.items[idx];
+            if ancestors.contains(&target.id) {
+                continue;
+            }
+            let mut next_ancestors = ancestors.clone();
+            next_ancestors.insert(target.id.clone());
+            let children = self.build_upgrade_tree(&target.id, depth + 1, &next_ancestors);
+            let station = self.recipes.get(&target.id).map(|r| r.station.clone());
+            nodes.push(UpgradeNode {
+                id: target.id.clone(),
+                item_type: target.item_type,
+                name: target.name.clone(),
+                mod_key: target.mod_key,
+                mod_label: target.mod_label,
+                station,
+                children,
+            });
+            if nodes.len() >= max_branches {
+                break;
+            }
+        }
+        nodes.sort_by_key(|a| std::cmp::Reverse(a.children.len()));
+        nodes
     }
 
     pub(crate) fn find_id_by_name(&self, query: &str) -> Option<String> {
@@ -1070,6 +1147,91 @@ fn category_from_slot(slot: u8) -> &'static str {
     }
 }
 
+fn class_slot(class_key: &str) -> u8 {
+    match class_key {
+        "melee" => 1,
+        "ranged" => 2,
+        "mage" => 3,
+        "summoner" => 4,
+        "rogue" => 5,
+        "bard" => 6,
+        "healer" => 7,
+        _ => 0,
+    }
+}
+
+fn class_from_slot(slot: u8) -> &'static str {
+    match slot {
+        1 => "melee",
+        2 => "ranged",
+        3 => "mage",
+        4 => "summoner",
+        5 => "rogue",
+        6 => "bard",
+        7 => "healer",
+        _ => "",
+    }
+}
+
+fn normalize_or_infer_class(raw: &str, name: &str, summary: &str) -> &'static str {
+    match raw {
+        "melee" => return "melee",
+        "ranged" => return "ranged",
+        "mage" => return "mage",
+        "summoner" => return "summoner",
+        "rogue" => return "rogue",
+        "bard" => return "bard",
+        "healer" => return "healer",
+        _ => {}
+    }
+    if summary.contains("音波")
+        || summary.contains("灵感值")
+        || summary.contains("咒音增幅")
+        || name.contains("吉他")
+        || name.contains("陶笛")
+        || name.contains("萨克斯")
+    {
+        return "bard";
+    }
+    if summary.contains("光辉伤害")
+        || summary.contains("治疗法术")
+        || summary.contains("灵魂精华")
+        || name.contains("镰刀")
+    {
+        return "healer";
+    }
+    if summary.contains("盗贼伤害")
+        || summary.contains("潜伏")
+        || summary.contains("投掷伤害")
+        || summary.contains("技巧值")
+    {
+        return "rogue";
+    }
+    if summary.contains("召唤伤害")
+        || summary.contains("仆从")
+        || summary.contains("哨兵")
+        || summary.contains("召唤标记")
+        || name.ends_with('鞭')
+    {
+        return "summoner";
+    }
+    if summary.contains("魔法伤害") || summary.contains("魔力消耗") || summary.contains("最大魔力")
+    {
+        return "mage";
+    }
+    if summary.contains("远程伤害") || summary.contains("消耗弹药") || summary.contains("箭矢")
+    {
+        return "ranged";
+    }
+    if summary.contains("近战伤害")
+        || summary.contains("近战攻击速度")
+        || summary.contains("真近战")
+    {
+        return "melee";
+    }
+    ""
+}
+
 fn file_signature(path: &Path) -> Option<(u64, u64)> {
     let meta = fs::metadata(path).ok()?;
     let mtime = meta
@@ -1181,7 +1343,7 @@ fn build_inverted_index(items: &[CatalogItem]) -> (CharIndex, BigramIndex) {
 
     for (i, it) in items.iter().enumerate() {
         let idx = i as u32;
-        for ch in it.name_lower.chars() {
+        for ch in it.name_lower.chars().chain(it.summary_lower.chars()) {
             if !ch.is_ascii() {
                 let list = char_index.entry(ch).or_default();
                 push_unique_sorted(list, idx);
@@ -1191,6 +1353,7 @@ fn build_inverted_index(items: &[CatalogItem]) -> (CharIndex, BigramIndex) {
         index_ascii_bigrams(&it.en_lower, idx, &mut bigram_index);
         index_ascii_bigrams(&it.py_full, idx, &mut bigram_index);
         index_ascii_bigrams(&it.py_initials, idx, &mut bigram_index);
+        index_ascii_bigrams(&it.summary_lower, idx, &mut bigram_index);
     }
 
     (char_index, bigram_index)
@@ -1246,8 +1409,10 @@ mod tests {
             mod_key: "vanilla",
             mod_label: "原版",
             category: "weapon",
+            class_key: "melee",
             rarity: "稀有度 15".to_owned(),
-            summary: String::new(),
+            summary: "终极近战吸血神剑".to_owned(),
+            summary_lower: "终极近战吸血神剑".to_owned(),
             stats: Vec::new(),
             sources: vec![ItemSource {
                 kind: "boss".to_owned(),
@@ -1279,21 +1444,34 @@ mod tests {
             mod_cat_buckets,
         };
 
-        for q in ["天顶", "zen", "tianding", "tdj"] {
-            let res = cat.search(q, 0b11111, "all", 0, 10);
+        for q in ["天顶", "zen", "tianding", "tdj", "吸血"] {
+            let res = cat.search(q, 0b11111, "all", "all", 0, 10);
             assert_eq!(res.total, 1, "query {q} should match Zenith");
         }
-        assert_eq!(cat.search("", 0b00001, "weapon", 0, 10).total, 1);
-        assert_eq!(cat.search("", 0b00010, "all", 0, 10).total, 0);
-        assert_eq!(cat.search("zzz", 0b11111, "all", 0, 10).total, 0);
+        assert_eq!(cat.search("", 0b00001, "weapon", "melee", 0, 10).total, 1);
+        assert_eq!(cat.search("", 0b00001, "weapon", "mage", 0, 10).total, 0);
+        assert_eq!(cat.search("", 0b00010, "all", "all", 0, 10).total, 0);
+        assert_eq!(cat.search("zzz", 0b11111, "all", "all", 0, 10).total, 0);
 
         let cache = std::env::temp_dir().join("akashic_catalog_test_cache.bin");
         cat.save_binary_cache(&cache, 1234, 5678)
             .expect("save binary cache");
         let reloaded =
             Catalog::load_binary_cache(&cache, 1234, 5678).expect("reload matching binary cache");
-        assert_eq!(reloaded.search("tdj", 0b11111, "all", 0, 10).total, 1);
-        assert_eq!(reloaded.search("", 0b00001, "weapon", 0, 10).total, 1);
+        assert_eq!(
+            reloaded.search("tdj", 0b11111, "all", "all", 0, 10).total,
+            1
+        );
+        assert_eq!(
+            reloaded
+                .search("吸血", 0b11111, "all", "melee", 0, 10)
+                .total,
+            1
+        );
+        assert_eq!(
+            reloaded.search("", 0b00001, "weapon", "all", 0, 10).total,
+            1
+        );
         let detail = reloaded.detail("Vanilla:Zenith").expect("detail zenith");
         assert_eq!(detail.sources.len(), 2);
         assert_eq!(detail.sources[0].kind, "craft");

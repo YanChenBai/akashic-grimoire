@@ -35,6 +35,7 @@ import {
   type OreSummaryItem,
   type SearchHit,
   type TreeNode,
+  type UpgradeNode,
 } from "./bridge.ts";
 import { planCraft, type CraftingRules, type Requirement } from "./crafting.ts";
 import { BezierConnector } from "./bezier.tsx";
@@ -51,6 +52,18 @@ import { AssetBackdrop, BossSlot, OreHeatmapCanvas, OrePin, pumpSpriteLoads, Spr
 
 type TabId = "items" | "bosses" | "classes" | "guides" | "ores" | "events";
 type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
+type ClassFilterId = "all" | "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
+
+const CLASS_FILTER_OPTIONS: readonly { id: ClassFilterId; label: string; color: string }[] = [
+  { id: "all", label: "全职业", color: "#5a391c" },
+  { id: "melee", label: "战士", color: "#9e2a2b" },
+  { id: "ranged", label: "射手", color: "#2f6e49" },
+  { id: "mage", label: "法师", color: "#24638c" },
+  { id: "summoner", label: "召唤", color: "#643ca3" },
+  { id: "rogue", label: "盗贼", color: "#8a4b14" },
+  { id: "bard", label: "诗人", color: "#216e75" },
+  { id: "healer", label: "牧师", color: "#9b2c6b" },
+];
 
 const ORE_DIRECTIONS: Record<string, string> = {
   左上方: "↖", 正上方: "↑", 右上方: "↗",
@@ -220,6 +233,65 @@ function flattenTree(
   return out;
 }
 
+interface FlatUpgradeBranch {
+  pathKey: string;
+  id: string;
+  itemType: number;
+  ancestorLines: boolean[];
+  isLast: boolean;
+  name: string;
+  modKey: string;
+  modLabel: string;
+  station?: string | null;
+  hasChildren: boolean;
+  isCollapsed: boolean;
+}
+
+function collectUpgradeKeys(nodes: UpgradeNode[], parentPath = "", out: string[] = []): string[] {
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i]!;
+    const pathKey = parentPath ? `${parentPath}.${i}` : `${i}`;
+    if (n.children.length > 0) {
+      out.push(pathKey);
+      collectUpgradeKeys(n.children, pathKey, out);
+    }
+  }
+  return out;
+}
+
+function flattenUpgradeTree(
+  nodes: UpgradeNode[],
+  expanded: Record<string, boolean>,
+  ancestorLines: boolean[] = [],
+  parentPath = "",
+): FlatUpgradeBranch[] {
+  const out: FlatUpgradeBranch[] = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i]!;
+    const isLast = i === nodes.length - 1;
+    const pathKey = parentPath ? `${parentPath}.${i}` : `${i}`;
+    const hasChildren = n.children.length > 0;
+    const isCollapsed = !expanded[pathKey];
+    out.push({
+      pathKey,
+      id: n.id,
+      itemType: n.itemType,
+      ancestorLines,
+      isLast,
+      name: n.name,
+      modKey: n.modKey,
+      modLabel: n.modLabel,
+      station: n.station,
+      hasChildren,
+      isCollapsed,
+    });
+    if (hasChildren && !isCollapsed) {
+      out.push(...flattenUpgradeTree(n.children, expanded, [...ancestorLines, !isLast], pathKey));
+    }
+  }
+  return out;
+}
+
 interface IndexedPair<T> {
   idx: number;
   left: T;
@@ -351,6 +423,7 @@ export default function App() {
   const [debouncedQuery, setDebouncedQuery] = createSignal("");
   const [modsMask, setModsMask] = createSignal(0b11111);
   const [category, setCategory] = createSignal<CatId>("all");
+  const [classFilter, setClassFilter] = createSignal<ClassFilterId>("all");
   const [loadedLimit, setLoadedLimit] = createSignal(INITIAL_BATCH);
   const [soundOn, setSoundOn] = createSignal(true);
 
@@ -371,6 +444,7 @@ export default function App() {
   const [stock, setStock] = createSignal<Record<number, number>>();
   const [showMaterials, setShowMaterials] = createSignal(true);
   const [expandedNodes, setExpandedNodes] = createSignal<Record<string, boolean>>({});
+  const [expandedUpgrades, setExpandedUpgrades] = createSignal<Record<string, boolean>>({});
   const [defeated, setDefeated] = createSignal<Record<string, boolean>>({});
   const [openBossId, setOpenBossId] = createSignal<string | null>(null);
   const [selectedClassId, setSelectedClassId] = createSignal<string>("overview");
@@ -419,6 +493,7 @@ export default function App() {
       setTab("items");
       setSelectedId(id);
       setExpandedNodes({});
+      setExpandedUpgrades({});
     });
     detailScroll?.scrollTo(0);
     const next = [...history().slice(0, histIdx() + 1), id].slice(-25);
@@ -527,7 +602,7 @@ export default function App() {
   });
 
   const searchResult = createMemo(() =>
-    searchItems(debouncedQuery(), modsMask(), category(), 0, loadedLimit()),
+    searchItems(debouncedQuery(), modsMask(), category(), 0, loadedLimit(), classFilter()),
   );
   const itemPairs = createMemo<IndexedPair<SearchHit>[]>(() =>
     chunkIndexedPairs(searchResult().items),
@@ -607,6 +682,14 @@ export default function App() {
     const d = detail();
     return d ? flattenTree(d.tree, expandedNodes()) : [];
   });
+  const flatUpgrades = createMemo(() => {
+    const d = detail();
+    return d?.upgradeTree ? flattenUpgradeTree(d.upgradeTree, expandedUpgrades()) : [];
+  });
+  const toggleUpgradeBranch = (key: string) => {
+    sfxClick();
+    setExpandedUpgrades((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const defeatedCount = createMemo(
     () => ALL_BOSSES.filter((b) => Boolean(defeated()[b.id])).length,
@@ -888,7 +971,7 @@ export default function App() {
               <TextEditor
                 ui={ui}
                 singleLine
-                placeholder="搜中文 / 英文 / 拼音简写 (如 tdj / ccxh)..."
+                placeholder="搜名称 / 拼音 / 词条 (如 吸血 / 潜伏 / 灵魂精华)..."
                 onChange={(snap) => {
                   pendingQuery = snap.text;
                   queryDirtyFrames = 6;
@@ -946,6 +1029,47 @@ export default function App() {
                 </HStack>
               )}
             </For>
+          </HStack>
+
+          {/* Compact Class Filter Strip + Result Counter */}
+          <HStack height={23} spacing={4} align="center" justify="between">
+            <HStack spacing={4} align="center">
+              <Text role="caption" color="#6e4c2e" lines={1}>
+                职业筛选：
+              </Text>
+              <For each={CLASS_FILTER_OPTIONS}>
+                {(cf) => {
+                  const active = () => classFilter() === cf.id;
+                  return (
+                    <HStack
+                      part="button"
+                      variant={active() ? "filled" : undefined}
+                      height={22}
+                      padding={[0, 8, 0, 8]}
+                      align="center"
+                      justify="center"
+                      background={active() ? cf.color : "#f5e6c8"}
+                      pressedBackground="#e6cf9f"
+                      onPress={() => {
+                        sfxClick();
+                        batch(() => {
+                          setClassFilter(cf.id);
+                          setLoadedLimit(INITIAL_BATCH);
+                        });
+                        itemFeed?.toKey("0", "start");
+                      }}
+                    >
+                      <Text role="caption" color={active() ? "#fffdf7" : "#3a2312"} lines={1}>
+                        {cf.label}
+                      </Text>
+                    </HStack>
+                  );
+                }}
+              </For>
+            </HStack>
+            <Text role="caption" color="#7d5b3b" lines={1}>
+              {`共 ${searchResult().total} 件`}
+            </Text>
           </HStack>
         </Show>
 
@@ -1468,98 +1592,146 @@ export default function App() {
                           </VStack>
                         </Show>
 
-                        {/* Reverse Used-In Upgrades (3-Column Pixel Chip Grid matching Web) */}
-                        <Show when={d().usedIn.length > 0}>
+                        {/* Recursive Upward Upgrade Tree (Multi-Mod WHummus Fusion Ladder!) */}
+                        <Show when={flatUpgrades().length > 0}>
                           <VStack
-                            padding={[8, 10, 8, 10]}
-                            spacing={6}
+                            part="card"
+                            padding={[9, 11, 11, 11]}
+                            spacing={7}
                             background="#fffaf0"
-                            borderColor="#8f673c"
-                            borderWidth={2}
                           >
-                            <Text role="strong" color="#16557a">
-                              ◆ 可继续合成为（后续升级路线）
-                            </Text>
-                            <VStack spacing={5}>
-                              <For each={usedInTriples()}>
-                                {([u1, u2, u3]) => (
-                                  <HStack spacing={5}>
-                                    <HStack
-                                      grow={1}
-                                      padding={[4, 6, 4, 5]}
-                                      spacing={5}
-                                      align="center"
-                                      justify="between"
-                                      background="#f7ebd2"
-                                      pressedBackground="#e6cf9f"
-                                      borderColor="#7c5630"
-                                      borderWidth={2}
-                                      onPress={() => navigateItem(u1.id)}
-                                    >
-                                      <HStack spacing={5} align="center" grow={1}>
-                                        <SpriteSlot itemType={u1.itemType} size={22} />
-                                        <Text role="caption" color="#362010" lines={1}>
-                                          {u1.name}
-                                        </Text>
+                            <HStack spacing={6} align="center" justify="between">
+                              <Text role="strong" color="#16557a" lines={1}>
+                                {`◆ 向上升级路线（可合成为 ${d().usedIn.length} 种高阶装备）`}
+                              </Text>
+                              <HStack spacing={5} align="center">
+                                <HStack
+                                  part="button"
+                                  padding={[2, 8, 2, 8]}
+                                  background="#f5e6c8"
+                                  pressedBackground="#e6cf9f"
+                                  onPress={() => {
+                                    sfxClick();
+                                    const all: Record<string, boolean> = {};
+                                    for (const k of collectUpgradeKeys(d().upgradeTree ?? [])) all[k] = true;
+                                    setExpandedUpgrades(all);
+                                  }}
+                                >
+                                  <Text role="caption" color="#362010" lines={1}>
+                                    展开升级链
+                                  </Text>
+                                </HStack>
+                                <HStack
+                                  part="button"
+                                  padding={[2, 8, 2, 8]}
+                                  background="#f5e6c8"
+                                  pressedBackground="#e6cf9f"
+                                  onPress={() => {
+                                    sfxClick();
+                                    setExpandedUpgrades({});
+                                  }}
+                                >
+                                  <Text role="caption" color="#362010" lines={1}>
+                                    收起
+                                  </Text>
+                                </HStack>
+                              </HStack>
+                            </HStack>
+
+                            <VStack height={1} background="#c7ae82" />
+
+                            <VStack spacing={0} align="start">
+                              <For each={flatUpgrades()}>
+                                {(node) => (
+                                  <HStack height={42} spacing={0} align="stretch">
+                                    <For each={node.ancestorLines}>
+                                      {(hasLine) => (
+                                        <VStack width={22} align="center">
+                                          <Show when={hasLine}>
+                                            <VStack width={1} grow={1} background="#6a8fa6" />
+                                          </Show>
+                                        </VStack>
+                                      )}
+                                    </For>
+
+                                    <ZStack width={22} height={42}>
+                                      <VStack
+                                        anchor="top"
+                                        width={1}
+                                        height={node.isLast ? 21 : 42}
+                                        background="#6a8fa6"
+                                      />
+                                      <VStack
+                                        anchor="trailing"
+                                        width={11}
+                                        height={1}
+                                        background="#6a8fa6"
+                                      />
+                                    </ZStack>
+
+                                    <Show when={node.hasChildren}>
+                                      <HStack align="center" spacing={0} height={42}>
+                                        <ZStack width={24} height={42}>
+                                          <VStack anchor="leading" width={4} height={1} background="#6a8fa6" />
+                                          <VStack anchor="trailing" width={4} height={1} background="#6a8fa6" />
+                                          <Show when={!node.isCollapsed}>
+                                            <VStack anchor="bottom" width={1} height={13} background="#6a8fa6" />
+                                          </Show>
+                                          <HStack
+                                            anchor="center"
+                                            part="button"
+                                            width={20}
+                                            height={20}
+                                            align="center"
+                                            justify="center"
+                                            background="#e5f1f8"
+                                            pressedBackground="#cce2f0"
+                                            onPress={() => toggleUpgradeBranch(node.pathKey)}
+                                          >
+                                            <Text role="caption" color="#16557a" lines={1}>
+                                              {node.isCollapsed ? "+" : "-"}
+                                            </Text>
+                                          </HStack>
+                                        </ZStack>
+                                        <VStack width={4} height={1} background="#6a8fa6" />
                                       </HStack>
-                                      <Text role="caption" color="#8c6438" lines={1}>
-                                        →
-                                      </Text>
+                                    </Show>
+
+                                    <HStack align="center" padding={[3, 0, 3, 0]}>
+                                      <HStack
+                                        part="card"
+                                        padding={[4, 10, 4, 6]}
+                                        spacing={6}
+                                        align="center"
+                                        background="#fffdf7"
+                                        pressedBackground="#ebd6ae"
+                                        onPress={() => navigateItem(node.id)}
+                                      >
+                                        <SpriteSlot itemType={node.itemType} size={24} />
+                                        <Text role="strong" color="#362010" lines={1}>
+                                          {node.name}
+                                        </Text>
+                                        <HStack
+                                          padding={[1, 5, 1, 5]}
+                                          background={(MOD_STYLE[node.modKey] ?? MOD_STYLE.other!).tintBg}
+                                          borderColor={(MOD_STYLE[node.modKey] ?? MOD_STYLE.other!).tintBorder}
+                                          borderWidth={1}
+                                        >
+                                          <Text
+                                            role="caption"
+                                            color={(MOD_STYLE[node.modKey] ?? MOD_STYLE.other!).tintInk}
+                                            lines={1}
+                                          >
+                                            {node.modLabel}
+                                          </Text>
+                                        </HStack>
+                                        <Show when={node.hasChildren && node.isCollapsed}>
+                                          <Text role="caption" color="#16557a" lines={1}>
+                                            可继续升级 →
+                                          </Text>
+                                        </Show>
+                                      </HStack>
                                     </HStack>
-
-                                    <Show when={u2} fallback={<VStack grow={1} />}>
-                                      {(next) => (
-                                        <HStack
-                                          grow={1}
-                                          padding={[4, 6, 4, 5]}
-                                          spacing={5}
-                                          align="center"
-                                          justify="between"
-                                          background="#f7ebd2"
-                                          pressedBackground="#e6cf9f"
-                                          borderColor="#7c5630"
-                                          borderWidth={2}
-                                          onPress={() => navigateItem(next().id)}
-                                        >
-                                          <HStack spacing={5} align="center" grow={1}>
-                                            <SpriteSlot itemType={next().itemType} size={22} />
-                                            <Text role="caption" color="#362010" lines={1}>
-                                              {next().name}
-                                            </Text>
-                                          </HStack>
-                                          <Text role="caption" color="#8c6438" lines={1}>
-                                            →
-                                          </Text>
-                                        </HStack>
-                                      )}
-                                    </Show>
-
-                                    <Show when={u3} fallback={<VStack grow={1} />}>
-                                      {(next) => (
-                                        <HStack
-                                          grow={1}
-                                          padding={[4, 6, 4, 5]}
-                                          spacing={5}
-                                          align="center"
-                                          justify="between"
-                                          background="#f7ebd2"
-                                          pressedBackground="#e6cf9f"
-                                          borderColor="#7c5630"
-                                          borderWidth={2}
-                                          onPress={() => navigateItem(next().id)}
-                                        >
-                                          <HStack spacing={5} align="center" grow={1}>
-                                            <SpriteSlot itemType={next().itemType} size={22} />
-                                            <Text role="caption" color="#362010" lines={1}>
-                                              {next().name}
-                                            </Text>
-                                          </HStack>
-                                          <Text role="caption" color="#8c6438" lines={1}>
-                                            →
-                                          </Text>
-                                        </HStack>
-                                      )}
-                                    </Show>
                                   </HStack>
                                 )}
                               </For>

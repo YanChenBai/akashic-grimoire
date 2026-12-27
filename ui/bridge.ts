@@ -37,6 +37,16 @@ export interface ItemSource {
   text: string;
 }
 
+export interface UpgradeNode {
+  id: string;
+  itemType: number;
+  name: string;
+  modKey: string;
+  modLabel: string;
+  station?: string | null;
+  children: UpgradeNode[];
+}
+
 export interface ItemDetail {
   id: string;
   itemType: number;
@@ -45,6 +55,7 @@ export interface ItemDetail {
   modKey: string;
   modLabel: string;
   category: string;
+  classKey?: string;
   rarity: string;
   summary: string;
   stats: string[];
@@ -53,6 +64,7 @@ export interface ItemDetail {
   tree: TreeNode[];
   totalMaterials: MaterialTotal[];
   usedIn: SearchHit[];
+  upgradeTree?: UpgradeNode[];
 }
 
 export interface BossEntry {
@@ -132,7 +144,14 @@ export interface OreScanSummary {
 }
 
 interface NativeAkashicApi {
-  search(query: string, modsMask: number, category: string, offset: number, limit: number): string;
+  search(
+    query: string,
+    modsMask: number,
+    category: string,
+    offset: number,
+    limit: number,
+    classFilter?: string,
+  ): string;
   detail(id: string): string;
   findByName(name: string): string;
   loadSprite(itemType: number): number;
@@ -161,11 +180,12 @@ export function searchItems(
   category: string,
   offset: number,
   limit: number,
+  classFilter = "all",
 ): SearchResponse {
   const host = api();
   if (!host) return { total: 0, items: [] };
   try {
-    return JSON.parse(host.search(query, modsMask, category, offset, limit)) as SearchResponse;
+    return JSON.parse(host.search(query, modsMask, category, offset, limit, classFilter)) as SearchResponse;
   } catch {
     return { total: 0, items: [] };
   }
