@@ -42,6 +42,12 @@ import { AssetBackdrop, BossSlot, OreHeatmapCanvas, pumpSpriteLoads, SpriteSlot 
 type TabId = "items" | "bosses" | "guides" | "ores" | "events";
 type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
 
+const ORE_DIRECTIONS: Record<string, string> = {
+  左上方: "↖", 正上方: "↑", 右上方: "↗",
+  正左方: "←", 就在附近: "◆", 正右方: "→",
+  左下方: "↙", 正下方: "↓", 右下方: "↘",
+};
+
 const INITIAL_BATCH = 28;
 const BATCH_STEP = 44;
 
@@ -2302,30 +2308,43 @@ export default function App() {
                           <For each={ore().topZones}>
                             {(z, idx) => (
                               <HStack
+                                part="card"
+                                selected={idx() === 0}
                                 height={38}
                                 align="center"
-                                spacing={12}
-                                padding={[0, 12, 0, 10]}
-                                background={idx() === 0 ? "#f9ebca" : "#f8efd9"}
-                                borderColor={idx() === 0 ? "#ab4532" : "#d4bc92"}
-                                borderWidth={1}
+                                spacing={10}
+                                padding={[0, 10, 0, 7]}
                               >
-                                <HStack width={22} height={22} align="center" justify="center" background={idx() === 0 ? "#b22420" : "#694623"}>
-                                  <Text role="strong" color="#fff8eb" lines={1}>{idx() + 1}</Text>
+                                <HStack
+                                  part="button"
+                                  variant="filled"
+                                  width={28}
+                                  height={26}
+                                  justify="center"
+                                  align="center"
+                                  background={idx() === 0 ? "#ac2520" : "#704628"}
+                                >
+                                  <Text role="title" color="#fff4c6">{["①", "②", "③"][idx()]}</Text>
                                 </HStack>
-                                <VStack width={90}>
-                                  <Text role="strong" color={idx() === 0 ? "#9e2a2b" : "#362010"} lines={1}>
-                                    {`往${z.dirLabel}`}
+                                <HStack width={90} spacing={7} align="center">
+                                  <Text role="title" color="#9e2a2b">{ORE_DIRECTIONS[z.dirLabel] ?? "◆"}</Text>
+                                  <Text role="strong" color={idx() === 0 ? "#9e2a2b" : "#362010"}>
+                                    {z.dirLabel}
                                   </Text>
-                                </VStack>
+                                </HStack>
                                 <VStack width={156}>
-                                  <Text role="body" color="#362010" lines={1}>{z.distLabel}</Text>
+                                  <Text color="#362010" lines={1}>{z.distLabel}</Text>
                                 </VStack>
-                                <VStack width={1} height={16} background="#d4bc92" />
+                                <HStack part="well" padding={[2, 7, 2, 7]} background="#f2dfb4">
+                                  <Text role="caption" color="#714119">{z.depthLabel}</Text>
+                                </HStack>
                                 <VStack grow={1}>
-                                  <Text role="body" color="#6e4c2e" lines={1}>{`${z.depthLabel} · ${z.biomeLabel}`}</Text>
+                                  <Text color="#60412a" lines={1}>{z.biomeLabel}</Text>
                                 </VStack>
-                                <Text role="strong" color="#a36617" lines={1}>{"★".repeat(z.stars)}</Text>
+                                <HStack spacing={0} align="center">
+                                  <Text role="strong" color="#b4670c">{"★".repeat(z.stars)}</Text>
+                                  <Text role="strong" color="#dcc49c">{"★".repeat(Math.max(0, 5 - z.stars))}</Text>
+                                </HStack>
                               </HStack>
                             )}
                           </For>
