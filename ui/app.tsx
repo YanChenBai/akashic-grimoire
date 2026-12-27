@@ -390,25 +390,36 @@ function SubTabSwitch(props: {
   onSelect: (id: string) => void;
 }) {
   return (
-    <HStack spacing={20} align="end">
+    <HStack spacing={4} align="end">
       <For each={props.options}>
         {(opt) => {
           const active = () => props.activeId === opt.id;
           return (
             <VStack
-              spacing={5}
-              padding={[2, 2, 0, 2]}
-              pressedBackground="#ead7b3"
-              onPress={() => props.onSelect(opt.id)}
+              padding={[1, 1, 0, 1]}
+              background={active() ? "#8f673c" : "#b59666"}
             >
-              <Text
-                role={active() ? "strong" : "caption"}
-                color={active() ? "#8b2323" : "#8a6b48"}
-                lines={1}
+              <VStack
+                spacing={0}
+                background={active() ? "#fffdf7" : "#e5d3ae"}
+                pressedBackground="#ebd6ae"
+                onPress={() => props.onSelect(opt.id)}
               >
-                {opt.label}
-              </Text>
-              <VStack height={2} background={active() ? "#9e2a2b" : "#f2e2be"} />
+                <VStack height={active() ? 3 : 0} background="#9e2a2b" />
+                <HStack
+                  padding={active() ? [5, 14, 6, 14] : [4, 12, 4, 12]}
+                  align="center"
+                  justify="center"
+                >
+                  <Text
+                    role={active() ? "strong" : "caption"}
+                    color={active() ? "#8b2323" : "#6e4c2e"}
+                    lines={1}
+                  >
+                    {opt.label}
+                  </Text>
+                </HStack>
+              </VStack>
             </VStack>
           );
         }}
@@ -3162,7 +3173,7 @@ export default function App() {
                     </HStack>
                   </HStack>
                 </HStack>
-                <VStack height={1} background="#c7ae82" />
+                <VStack height={1} background="#8f673c" />
               </VStack>
 
               <Show
@@ -3431,18 +3442,25 @@ export default function App() {
                   />
 
                   <HStack padding={[0, 0, 5, 0]}>
-                    <Text
-                      role="caption"
-                      color={presentNpcCount() > 0 ? "#1f5938" : "#7d5b3b"}
-                      lines={1}
+                    <HStack
+                      padding={[2, 8, 2, 8]}
+                      background={presentNpcCount() > 0 ? "#e6f4ea" : "#f5e7cb"}
+                      borderColor={presentNpcCount() > 0 ? "#2f6e49" : "#9c7446"}
+                      borderWidth={1}
                     >
-                      {presentNpcCount() > 0
-                        ? `✓ 当前世界已入住 ${presentNpcCount()} 位 NPC`
-                        : "进入世界后自动同步已入住状态"}
-                    </Text>
+                      <Text
+                        role="caption"
+                        color={presentNpcCount() > 0 ? "#1f5938" : "#5a391c"}
+                        lines={1}
+                      >
+                        {presentNpcCount() > 0
+                          ? `当前世界已入住 ${presentNpcCount()} 位 NPC`
+                          : "进入世界后自动同步已入住状态"}
+                      </Text>
+                    </HStack>
                   </HStack>
                 </HStack>
-                <VStack height={1} background="#c7ae82" />
+                <VStack height={1} background="#8f673c" />
               </VStack>
 
               {/* Mode A: 8 Biome Pylon Combos */}
