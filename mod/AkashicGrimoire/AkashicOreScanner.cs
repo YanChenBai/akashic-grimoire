@@ -18,7 +18,13 @@ namespace AkashicGrimoire;
 /// <summary>
 /// Scans the active Terraria world's tile map on a background thread and aggregates ALL Vanilla,
 /// Calamity, Thorium, and dynamically discovered modded ores into an intentionally coarse (72x28)
-/// fuzzy density grid. Supports re-divining anytime after Hardmode / boss-triggered ore generation.
+/// fuzzy density grid.
+///
+/// In SinglePlayer, scans <see cref="Main.tile"/> directly on the client.
+/// In Host &amp; Play Multiplayer (keeping <c>side = NoSync</c>), the local server
+/// (<see cref="Main.dedServ"/>) scans the full world's ores into <c>server_ores.json</c> (ores only,
+/// zero terrain), while the client merges those full-world ores with its own explored-only
+/// <see cref="Main.Map"/> fog-of-war so unexplored areas stay dark yet still show all ore veins!
 /// </summary>
 public static class AkashicOreScanner
 {
@@ -28,6 +34,7 @@ public static class AkashicOreScanner
     public const int BiomeH = 112;
 
     private static int _scanning;
+    private static int _serverScanning;
 
     private sealed class OreSpec
     {
@@ -41,6 +48,143 @@ public static class AkashicOreScanner
         public int TotalTiles;
     }
 
+    private sealed class ServerOreRecord
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string ItemName { get; set; } = "";
+        public string ModKey { get; set; } = "";
+        public string Color { get; set; } = "#f5c84b";
+        public int Tier { get; set; }
+        public int TotalTiles { get; set; }
+        public int[] Grid { get; set; } = Array.Empty<int>();
+    }
+
+    private sealed class ServerOrePayload
+    {
+        public int WorldId { get; set; }
+        public long UtcTicks { get; set; }
+        public string WorldName { get; set; } = "";
+        public int MaxTilesX { get; set; }
+        public int MaxTilesY { get; set; }
+        public int GridW { get; set; }
+        public int GridH { get; set; }
+        public float SurfaceY { get; set; }
+        public float RockY { get; set; }
+        public float HellY { get; set; }
+        public float SpawnX { get; set; }
+        public float SpawnY { get; set; }
+        public List<ServerOreRecord> Ores { get; set; } = new();
+    }
+
+    private static string GetDataDir() => Path.Combine(AkashicBridge.GetWebRootDir(), "data");
+    internal static string GetServerOrePath() => Path.Combine(GetDataDir(), "server_ores.json");
+    internal static string GetServerRequestFlagPath() => Path.Combine(GetDataDir(), "ore_scan_req.txt");
+
+    /// <summary>
+    /// Runs on the local Host &amp; Play dedicated server (<see cref="Main.dedServ"/>) where the
+    /// entire world's <see cref="Main.tile"/> is loaded in memory, exporting full-world ore grids
+    /// without revealing any unexplored terrain.
+    /// </summary>
+    public static void ScanServerWorldAsync()
+    {
+        if (!Main.dedServ || Main.maxTilesX <= 0 || Main.maxTilesY <= 0)
+            return;
+
+        if (Interlocked.CompareExchange(ref _serverScanning, 1, 0) != 0)
+            return;
+
+        int worldId = Main.worldID;
+        int maxX = Main.maxTilesX;
+        int maxY = Main.maxTilesY;
+        string worldName = string.IsNullOrWhiteSpace(Main.worldName) ? "当前世界" : Main.worldName;
+        float surfaceY = (float)(Main.worldSurface / maxY);
+        float rockY = (float)(Main.rockLayer / maxY);
+        float hellY = Math.Clamp((maxY - 200f) / maxY, rockY + 0.05f, 0.98f);
+        float spawnX = Math.Clamp((float)Main.spawnTileX / maxX, 0f, 1f);
+        float spawnY = Math.Clamp((float)Main.spawnTileY / maxY, 0f, 1f);
+        var tileTable = BuildOreLookupTable();
+
+        Task.Run(() =>
+        {
+            try
+            {
+                for (int x = 10; x < maxX - 10; x += 2)
+                {
+                    int gx = Math.Clamp(x * GridW / maxX, 0, GridW - 1);
+                    for (int y = 10; y < maxY - 10; y += 2)
+                    {
+                        Tile tile = Main.tile[x, y];
+                        if (!tile.HasTile)
+                            continue;
+
+                        ushort t = tile.TileType;
+                        if (t >= tileTable.Length)
+                            continue;
+                        OreSpec? spec = tileTable[t];
+                        if (spec == null)
+                            continue;
+
+                        int gy = Math.Clamp(y * GridH / maxY, 0, GridH - 1);
+                        spec.Grid[gy * GridW + gx] += 4;
+                        spec.TotalTiles += 4;
+                    }
+                }
+
+                var discovered = tileTable
+                    .Where(s => s != null && s.TotalTiles > 0)
+                    .Distinct()
+                    .OrderBy(s => s!.Tier)
+                    .ThenByDescending(s => s!.TotalTiles)
+                    .Select(s => new ServerOreRecord
+                    {
+                        Id = s!.Id,
+                        Name = s.Name,
+                        ItemName = s.ItemName,
+                        ModKey = s.ModKey,
+                        Color = s.ColorHex,
+                        Tier = s.Tier,
+                        TotalTiles = s.TotalTiles,
+                        Grid = s.Grid
+                    })
+                    .ToList();
+
+                var payload = new ServerOrePayload
+                {
+                    WorldId = worldId,
+                    UtcTicks = DateTime.UtcNow.Ticks,
+                    WorldName = worldName,
+                    MaxTilesX = maxX,
+                    MaxTilesY = maxY,
+                    GridW = GridW,
+                    GridH = GridH,
+                    SurfaceY = surfaceY,
+                    RockY = rockY,
+                    HellY = hellY,
+                    SpawnX = spawnX,
+                    SpawnY = spawnY,
+                    Ores = discovered
+                };
+
+                string outDir = GetDataDir();
+                Directory.CreateDirectory(outDir);
+                string outPath = GetServerOrePath();
+                string tmpPath = outPath + ".tmp";
+                var opts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+                File.WriteAllText(tmpPath, JsonSerializer.Serialize(payload, opts));
+                File.Move(tmpPath, outPath, overwrite: true);
+            }
+            catch
+            {
+                // Ignore transient server shutdown errors
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _serverScanning, 0);
+            }
+        });
+    }
+
     public static void ScanWorldAsync(bool silent = false)
     {
         if (Main.dedServ || Main.maxTilesX <= 0 || Main.maxTilesY <= 0)
@@ -50,6 +194,8 @@ public static class AkashicOreScanner
             return;
 
         // Snapshot world metadata, player position, and active ore tile table on the main thread
+        bool isMultiplayerClient = Main.netMode == NetmodeID.MultiplayerClient;
+        int worldId = Main.worldID;
         int maxX = Main.maxTilesX;
         int maxY = Main.maxTilesY;
         string worldName = string.IsNullOrWhiteSpace(Main.worldName) ? "当前世界" : Main.worldName;
@@ -63,6 +209,21 @@ public static class AkashicOreScanner
         float playerY = player != null ? Math.Clamp(player.Center.Y / (maxY * 16f), 0f, 1f) : spawnY;
         var tileTable = BuildOreLookupTable();
         byte[] tileBiomeClass = BuildBiomeClassTable();
+        long requestTicks = DateTime.UtcNow.Ticks;
+
+        if (isMultiplayerClient)
+        {
+            // Ask the local Host & Play server (if running on this PC) to refresh full-world ores
+            try
+            {
+                Directory.CreateDirectory(GetDataDir());
+                File.WriteAllText(GetServerRequestFlagPath(), $"{worldId}:{requestTicks}");
+            }
+            catch
+            {
+                // Non-fatal if remote server or directory busy
+            }
+        }
 
         Task.Run(() =>
         {
@@ -94,8 +255,14 @@ public static class AkashicOreScanner
                             int bBase = bIdx * 11;
                             if (!tile.HasTile)
                             {
+                                // In multiplayer, distant previously-explored chunks may be unloaded locally;
+                                // fall back to depth strata instead of misclassifying unloaded underground as sky.
+                                bool sectionLoaded = !isMultiplayerClient ||
+                                    (Main.sectionManager != null && Main.sectionManager.SectionLoaded(x / 200, y / 150));
                                 if (y >= hellTileY)
                                     biomeVotes[bBase + 10]++;
+                                else if (!sectionLoaded)
+                                    biomeVotes[bBase + (y < surfaceTileY ? 0 : y < surfaceTileY + 16 ? 1 : 9)]++;
                                 else if (tile.LiquidAmount > 100 && tile.LiquidType == LiquidID.Water && (isOceanEdge || y < surfaceTileY + 90))
                                     biomeVotes[bBase + 7]++;
                                 else if (y < surfaceTileY + 12 && tile.WallType == WallID.None)
@@ -158,23 +325,50 @@ public static class AkashicOreScanner
                 }
                 string biomeMap = new string(biomeChars);
 
-                var discovered = tileTable
-                    .Where(s => s != null && s.TotalTiles > 0)
-                    .Distinct()
-                    .OrderBy(s => s!.Tier)
-                    .ThenByDescending(s => s!.TotalTiles)
-                    .Select(s => new
+                // In MultiplayerClient mode, merge full-world ore grids produced by the local Host & Play server
+                // so unexplored regions STILL show all ore veins while keeping terrain hidden under black fog!
+                ServerOrePayload? serverOres = null;
+                if (isMultiplayerClient)
+                {
+                    serverOres = WaitForServerOres(worldId, requestTicks, maxWaitMs: 1400);
+                }
+
+                object oresOut;
+                if (serverOres != null && serverOres.Ores.Count > 0 &&
+                    serverOres.GridW == GridW && serverOres.GridH == GridH)
+                {
+                    oresOut = serverOres.Ores.Select(s => new
                     {
-                        id = s!.Id,
+                        id = s.Id,
                         name = s.Name,
                         itemName = s.ItemName,
                         modKey = s.ModKey,
-                        color = s.ColorHex,
+                        color = s.Color,
                         tier = s.Tier,
                         totalTiles = s.TotalTiles,
                         grid = s.Grid
-                    })
-                    .ToList();
+                    }).ToList();
+                }
+                else
+                {
+                    oresOut = tileTable
+                        .Where(s => s != null && s.TotalTiles > 0)
+                        .Distinct()
+                        .OrderBy(s => s!.Tier)
+                        .ThenByDescending(s => s!.TotalTiles)
+                        .Select(s => new
+                        {
+                            id = s!.Id,
+                            name = s.Name,
+                            itemName = s.ItemName,
+                            modKey = s.ModKey,
+                            color = s.ColorHex,
+                            tier = s.Tier,
+                            totalTiles = s.TotalTiles,
+                            grid = s.Grid
+                        })
+                        .ToList();
+                }
 
                 var payload = new
                 {
@@ -194,10 +388,10 @@ public static class AkashicOreScanner
                     playerX,
                     playerY,
                     scannedAt = DateTime.Now.ToString("HH:mm:ss"),
-                    ores = discovered
+                    ores = oresOut
                 };
 
-                string outDir = Path.Combine(AkashicBridge.GetWebRootDir(), "data");
+                string outDir = GetDataDir();
                 Directory.CreateDirectory(outDir);
                 string outPath = Path.Combine(outDir, "ore_scan.json");
                 string tmpPath = outPath + ".tmp";
@@ -221,6 +415,43 @@ public static class AkashicOreScanner
                 Interlocked.Exchange(ref _scanning, 0);
             }
         });
+    }
+
+    private static ServerOrePayload? WaitForServerOres(int worldId, long minTicks, int maxWaitMs)
+    {
+        string path = GetServerOrePath();
+        var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        ServerOrePayload? fallback = null;
+        int waited = 0;
+
+        while (waited <= maxWaitMs)
+        {
+            if (File.Exists(path))
+            {
+                try
+                {
+                    string text = File.ReadAllText(path);
+                    var parsed = JsonSerializer.Deserialize<ServerOrePayload>(text, opts);
+                    if (parsed != null && parsed.WorldId == worldId && parsed.Ores.Count > 0)
+                    {
+                        if (parsed.UtcTicks >= minTicks)
+                            return parsed;
+                        fallback = parsed;
+                    }
+                }
+                catch
+                {
+                    // Server may be mid-replace; retry next poll
+                }
+            }
+
+            if (waited >= maxWaitMs)
+                break;
+            Thread.Sleep(60);
+            waited += 60;
+        }
+
+        return fallback;
     }
 
     private static OreSpec?[] BuildOreLookupTable()
@@ -574,5 +805,48 @@ public static class AkashicOreScanner
             "thorium" => "#38bdf8",
             _ => "#eab308"
         };
+    }
+}
+
+/// <summary>
+/// Server-side companion for Host &amp; Play multiplayer (<c>side = NoSync</c>): scans full-world
+/// ores on world load and whenever the local client writes <c>ore_scan_req.txt</c>.
+/// </summary>
+public class AkashicServerOreSystem : ModSystem
+{
+    private int _pollCounter;
+
+    public override void OnWorldLoad()
+    {
+        if (Main.dedServ)
+        {
+            AkashicOreScanner.ScanServerWorldAsync();
+        }
+    }
+
+    public override void PostUpdateWorld()
+    {
+        if (!Main.dedServ)
+            return;
+
+        _pollCounter++;
+        if (_pollCounter < 15)
+            return;
+        _pollCounter = 0;
+
+        string flagPath = AkashicOreScanner.GetServerRequestFlagPath();
+        if (!File.Exists(flagPath))
+            return;
+
+        try
+        {
+            File.Delete(flagPath);
+        }
+        catch
+        {
+            // Another tick will clean up if momentarily locked
+        }
+
+        AkashicOreScanner.ScanServerWorldAsync();
     }
 }

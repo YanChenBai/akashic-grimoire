@@ -593,8 +593,10 @@ fn rasterize_fuzzy_map(
             let nx = (px as f32 + 0.5) / w as f32;
 
             // 1. Crisp Pixel-Art Explored Terrain Map (unexplored fog-of-war stays dark ink black!)
+            let mut is_unexplored = true;
             let [mut r, mut g, mut b] = if has_biome {
                 let code = sample_biome_code(scan, nx, ny);
+                is_unexplored = code == 11;
                 let mut c = biome_rgb(code, ny, scan.surface_y, scan.rock_y, scan.hell_y);
                 if code != 0 && code != 11 && ny > scan.rock_y && ny < scan.hell_y {
                     let shade =
@@ -648,15 +650,25 @@ fn rasterize_fuzzy_map(
 
             if raw_val > floor_cut {
                 let val = ((raw_val - floor_cut) / norm_span).clamp(0.0, 1.25);
-                let fill_alpha = if val > 0.55 {
+                let base_alpha = if val > 0.55 {
                     0.54 + (val - 0.55).min(0.5) * 0.34
                 } else {
                     0.22 + val * 0.50
                 };
+                // Boost glow slightly over dark unexplored fog-of-war so ores stay vivid without leaking terrain
+                let fill_alpha = if is_unexplored {
+                    (base_alpha + 0.16).min(0.92)
+                } else {
+                    base_alpha
+                };
                 let core = (val - 0.65).clamp(0.0, 0.55) * 0.58;
-                let cr = (ore_rgb[0] + (255.0 - ore_rgb[0]) * core).clamp(0.0, 255.0);
-                let cg = (ore_rgb[1] + (255.0 - ore_rgb[1]) * core).clamp(0.0, 255.0);
-                let cb = (ore_rgb[2] + (245.0 - ore_rgb[2]) * core).clamp(0.0, 255.0);
+                let fog_lift = if is_unexplored { 0.18 } else { 0.0 };
+                let cr = (ore_rgb[0] + (255.0 - ore_rgb[0]) * (core + fog_lift).min(0.85))
+                    .clamp(0.0, 255.0);
+                let cg = (ore_rgb[1] + (255.0 - ore_rgb[1]) * (core + fog_lift).min(0.85))
+                    .clamp(0.0, 255.0);
+                let cb = (ore_rgb[2] + (245.0 - ore_rgb[2]) * (core + fog_lift).min(0.85))
+                    .clamp(0.0, 255.0);
 
                 r = r * (1.0 - fill_alpha) + cr * fill_alpha;
                 g = g * (1.0 - fill_alpha) + cg * fill_alpha;
@@ -664,7 +676,7 @@ fn rasterize_fuzzy_map(
 
                 // Crisp outer & inner topographic contour lines
                 if val < 0.08 || (val - 0.58).abs() < 0.035 {
-                    let edge_a = 0.55;
+                    let edge_a = if is_unexplored { 0.68 } else { 0.55 };
                     r = r * (1.0 - edge_a) + (ore_rgb[0] * 0.6 + 100.0).min(255.0) * edge_a;
                     g = g * (1.0 - edge_a) + (ore_rgb[1] * 0.6 + 100.0).min(255.0) * edge_a;
                     b = b * (1.0 - edge_a) + (ore_rgb[2] * 0.6 + 95.0).min(255.0) * edge_a;
@@ -947,5 +959,75 @@ mod tests {
 
         let rgba = rasterize_fuzzy_map(&scan, &scan.ores[0], 0.5, 0.24);
         assert_eq!(rgba.len(), (MAP_W * MAP_H * 4) as usize);
+    }
+
+    #[test]
+    fn unexplored_fog_keeps_terrain_dark_while_highlighting_ores() {
+        let gw = 72;
+        let gh = 28;
+        let mut grid = vec![0u32; gw * gh];
+        for y in 14..18 {
+            for x in 50..56 {
+                grid[y * gw + x] = 100;
+            }
+        }
+        let bw = 128;
+        let bh = 48;
+        let biome_chars = vec![b'u'; bw * bh];
+        let scan = RawOreScan {
+            world_name: "联机迷雾测试".to_owned(),
+            max_tiles_x: 8400,
+            max_tiles_y: 2400,
+            grid_w: gw,
+            grid_h: gh,
+            biome_w: bw,
+            biome_h: bh,
+            biome_map: String::from_utf8(biome_chars).expect("ascii fog map"),
+            surface_y: 0.25,
+            rock_y: 0.42,
+            hell_y: 0.90,
+            spawn_x: 0.5,
+            spawn_y: 0.24,
+            player_x: 0.5,
+            player_y: 0.24,
+            scanned_at: "17:20:00".to_owned(),
+            ores: vec![RawOreEntry {
+                id: "platinum".to_owned(),
+                name: "铂金矿".to_owned(),
+                item_name: "铂金矿".to_owned(),
+                mod_key: "vanilla".to_owned(),
+                color: "#9fd3e8".to_owned(),
+                total_tiles: 2400,
+                grid,
+            }],
+        };
+
+        let store = OreMapStore {
+            web_root: PathBuf::new(),
+            scan: Some(scan.clone()),
+            player_x: 0.5,
+            player_y: 0.24,
+            scan_rev: 1,
+            tex_cache: HashMap::new(),
+        };
+        let summary = store.summary();
+        assert_eq!(summary.ores[0].top_zones[0].biome_label, "未探索暗域");
+        assert_eq!(summary.ores[0].top_zones[0].dir_label, "右下方");
+
+        let rgba = rasterize_fuzzy_map(&scan, &scan.ores[0], 0.5, 0.24);
+        // Empty unexplored corner stays dark charcoal fog (no terrain leak)
+        let dark_idx = (180 * MAP_W as usize + 40) * 4;
+        assert!(rgba[dark_idx] < 35 && rgba[dark_idx + 1] < 35 && rgba[dark_idx + 2] < 35);
+        // Ore hotspot inside unexplored fog glows visibly
+        let ore_px = ((53.0 / gw as f32) * MAP_W as f32) as usize;
+        let ore_py = ((16.0 / gh as f32) * MAP_H as f32) as usize;
+        let ore_idx = (ore_py * MAP_W as usize + ore_px) * 4;
+        assert!(
+            rgba[ore_idx + 2] > 110,
+            "expected bright ore glow over dark fog, got rgb=({}, {}, {})",
+            rgba[ore_idx],
+            rgba[ore_idx + 1],
+            rgba[ore_idx + 2]
+        );
     }
 }
