@@ -2246,7 +2246,7 @@ export default function App() {
                           oreId={ore().id}
                           rev={oreRev()}
                           width={655}
-                          height={274}
+                          height={328}
                         />
 
                         {/* Visual Color-Swatch Biome, Fog-of-War & Pin Legend */}
@@ -2279,7 +2279,7 @@ export default function App() {
                         </HStack>
                       </VStack>
 
-                      {/* Numbered #1/#2/#3 Directional Mining Cards matching pins on the map */}
+                      {/* 推荐行编号与地图标记对应 */}
                       <VStack
                         part="card"
                         grow={1}
@@ -2289,7 +2289,7 @@ export default function App() {
                       >
                         <HStack justify="between" align="center">
                           <Text role="strong" color="#7c3f0c" lines={1}>
-                            ◆ 推荐挖矿区指引（对照图中 ① ② ③ 标记）
+                            ◆ 推荐矿区
                           </Text>
                           <Text role="caption" color="#6e4c2e" lines={1}>
                             {`地表 ${ore().depthPcts[0]}% · 地下 ${ore().depthPcts[1]}% · 洞穴 ${ore().depthPcts[2]}% · 地狱 ${ore().depthPcts[3]}%`}
@@ -2298,48 +2298,38 @@ export default function App() {
 
                         <VStack height={1} background="#d4bc92" />
 
-                        <HStack spacing={8}>
+                        <VStack spacing={5}>
                           <For each={ore().topZones}>
                             {(z, idx) => (
-                              <VStack
-                                grow={1}
-                                padding={[7, 9, 7, 9]}
-                                spacing={4}
-                                background={idx() === 0 ? "#fdf3d1" : "#faf0d7"}
-                                borderColor={idx() === 0 ? "#b5201c" : "#c7ae82"}
-                                borderWidth={idx() === 0 ? 2 : 1}
+                              <HStack
+                                height={38}
+                                align="center"
+                                spacing={12}
+                                padding={[0, 12, 0, 10]}
+                                background={idx() === 0 ? "#f9ebca" : "#f8efd9"}
+                                borderColor={idx() === 0 ? "#ab4532" : "#d4bc92"}
+                                borderWidth={1}
                               >
-                                <HStack justify="between" align="center">
-                                  <HStack spacing={5} align="center">
-                                    <HStack
-                                      padding={[0, 5, 0, 5]}
-                                      background={idx() === 0 ? "#b22420" : "#5c3a1e"}
-                                      borderColor="#3a2312"
-                                      borderWidth={1}
-                                    >
-                                      <Text role="caption" color="#fff8eb" lines={1}>
-                                        {`${idx() + 1}`}
-                                      </Text>
-                                    </HStack>
-                                    <Text
-                                      role="strong"
-                                      color={idx() === 0 ? "#9e2a2b" : "#362010"}
-                                      lines={1}
-                                    >
-                                      {`往${z.dirLabel} · ${z.biomeLabel}`}
-                                    </Text>
-                                  </HStack>
-                                  <Text role="caption" color="#a36617" lines={1}>
-                                    {"★".repeat(z.stars)}
-                                  </Text>
+                                <HStack width={22} height={22} align="center" justify="center" background={idx() === 0 ? "#b22420" : "#694623"}>
+                                  <Text role="strong" color="#fff8eb" lines={1}>{idx() + 1}</Text>
                                 </HStack>
-                                <Text role="caption" color="#5a391c" lines={1}>
-                                  {`${z.depthLabel} · ${z.distLabel}`}
-                                </Text>
-                              </VStack>
+                                <VStack width={90}>
+                                  <Text role="strong" color={idx() === 0 ? "#9e2a2b" : "#362010"} lines={1}>
+                                    {`往${z.dirLabel}`}
+                                  </Text>
+                                </VStack>
+                                <VStack width={156}>
+                                  <Text role="body" color="#362010" lines={1}>{z.distLabel}</Text>
+                                </VStack>
+                                <VStack width={1} height={16} background="#d4bc92" />
+                                <VStack grow={1}>
+                                  <Text role="body" color="#6e4c2e" lines={1}>{`${z.depthLabel} · ${z.biomeLabel}`}</Text>
+                                </VStack>
+                                <Text role="strong" color="#a36617" lines={1}>{"★".repeat(z.stars)}</Text>
+                              </HStack>
                             )}
                           </For>
-                        </HStack>
+                        </VStack>
                       </VStack>
                     </VStack>
                   </HStack>
