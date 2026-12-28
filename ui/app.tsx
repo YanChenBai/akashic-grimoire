@@ -150,11 +150,12 @@ const MOD_FILTERS: readonly { bit: number; label: string }[] = [
   { bit: 1 << 4, label: "其他" },
 ];
 
-function BookButton(props: { label: string; active: boolean; toolbar?: boolean; onPress: () => void }) {
+function BookButton(props: { label: string; active: boolean; width?: number; toolbar?: boolean; onPress: () => void }) {
   return (
     <HStack
       part="button"
       variant={props.active ? "filled" : undefined}
+      width={props.width}
       height={props.toolbar ? 28 : 24}
       padding={[0, 8, 0, 8]}
       align="center"
@@ -911,12 +912,16 @@ export default function App() {
     const d = detail();
     return Boolean(d && trackedGoals().some((g) => g.id === d.id));
   });
-  const activeGoal = createMemo(() => trackedGoals().find((g) => g.active));
-  const [viewedGoalId, setViewedGoalId] = createSignal("");
   const [editingQuantity, setEditingQuantity] = createSignal("");
-  const viewedGoal = createMemo(() =>
-    trackedGoals().find((g) => g.id === viewedGoalId()) ?? activeGoal() ?? trackedGoals()[0],
-  );
+
+  const goalOres = (goal: TrackedGoal) => {
+    const ores = new Map<string, OreSummaryItem>();
+    for (const item of [goal, ...goal.materials]) {
+      const ore = findOreByItemName(item.name);
+      if (ore) ores.set(ore.id, ore);
+    }
+    return [...ores.values()];
+  };
 
   const toggleListItem = () => {
     const d = detail();
@@ -927,7 +932,6 @@ export default function App() {
     if (prev.some((g) => g.id === d.id)) {
       next = prev.filter((g) => g.id !== d.id);
     } else {
-      setViewedGoalId(d.id);
       const rawMats = materials();
       const mats =
         rawMats.length > 0
@@ -951,7 +955,6 @@ export default function App() {
   };
   const toggleActiveGoal = (goal: TrackedGoal) => {
     sfxClick();
-    setViewedGoalId(viewedGoal()?.id ?? "");
     const next = trackedGoals().map((item) => ({
       ...item,
       active: !goal.active && item.id === goal.id,
@@ -4012,17 +4015,33 @@ export default function App() {
 
           {/* TAB 7: DEDICATED CRAFTING & RESOURCE TRACKER */}
           <Show when={tab() === "tracker"}>
-            <HStack grow={1} spacing={16} align="stretch">
-              <VStack width={307} spacing={8}>
-                <HStack align="center" justify="between" height={32}>
-                  <Text role="title" color="#362010">{`我的清单  ${trackedGoals().length} 项`}</Text>
-                  <BookButton label="添加物品" active={true} onPress={() => switchTab("items")} />
+            <VStack grow={1} spacing={10}>
+              <HStack height={32} align="center" spacing={10}>
+                <Text role="title" color="#362010">{`我的清单  ${trackedGoals().length} 项`}</Text>
+                <VStack grow={1} />
+                <Show when={trackedGoals().length > 0}>
+                  <BookButton label="清空清单" active={false} onPress={clearTrackedGoals} />
+                </Show>
+                <BookButton label="添加物品" active onPress={() => switchTab("items")} />
+              </HStack>
+              <Show when={trackedGoals().length > 0} fallback={
+                <VStack part="card" grow={1} align="center" justify="center" spacing={12} background="#fffaf0">
+                  <Text role="title" color="#503119">清单还是空的</Text>
+                  <Text color="#78512e">在物品详情中点击「加入清单」，开始追踪采集或合成进度。</Text>
+                </VStack>
+              }>
+                <HStack height={28} padding={[0, 14, 0, 12]} spacing={16} align="center" background="#e6cfaa">
+                  <Text grow={1} role="strong" color="#654120">物品</Text>
+                  <HStack width={198}><Text role="strong" color="#654120">进度</Text></HStack>
+                  <HStack width={112} justify="center"><Text role="strong" color="#654120">目标数量</Text></HStack>
+                  <HStack width={200} justify="center"><Text role="strong" color="#654120">操作</Text></HStack>
                 </HStack>
                 <Scroll grow={1} height="fill">
-                  <VStack spacing={8}>
+                  <VStack spacing={6}>
                     <For each={trackedGoals()}>
                       {(goal) => {
-                        const selected = () => viewedGoal() === goal;
+                        const ores = createMemo(() => goalOres(goal));
+                        const [choosingOre, setChoosingOre] = createSignal(false);
                         const amount = goalQuantity(goal);
                         let draft = "";
                         const submit = () => {
@@ -4030,21 +4049,23 @@ export default function App() {
                           setEditingQuantity("");
                         };
                         return (
-                          <HStack height={82} align="stretch" background={selected() ? "#fffaf0" : "#f8ebcf"}
-                            borderColor={goal.active ? "#30684e" : selected() ? "#996232" : "#c7aa79"} borderWidth={1}>
-                            <VStack grow={1} padding={[7, 9, 7, 9]} spacing={6}>
-                              <HStack spacing={8} align="center" height={36} pressedBackground="#ebd6ae"
-                                onPress={() => { sfxClick(); setViewedGoalId(goal.id); }}>
-                                <SpriteSlot itemType={goal.itemType} size={32} />
-                                <VStack grow={1} spacing={2}>
-                                  <Text role="strong" color="#362010" lines={1}>{goal.name}</Text>
-                                  <Text role="caption" color="#79512c" lines={1}>{goalProgress(goal)}</Text>
-                                </VStack>
+                          <VStack background={goal.active ? "#eef3df" : "#fffaf0"}
+                            borderColor={goal.active ? "#30684e" : "#c7aa79"} borderWidth={1}>
+                            <HStack height={54} align="center" padding={[0, 14, 0, 12]} spacing={16}>
+                              <HStack grow={1} align="center" spacing={10} pressedBackground="#ebd6ae"
+                                onPress={() => navigateItem(goal.id)}>
+                                <SpriteSlot itemType={goal.itemType} size={34} />
                                 <Show when={goal.active}>
-                                  <Text role="strong" color="#235e45">追踪中</Text>
+                                  <HStack background="#30684e" padding={[3, 6, 3, 6]}>
+                                    <Text role="caption" color="#fffaf0">追踪中</Text>
+                                  </HStack>
                                 </Show>
+                                <Text grow={1} role="strong" color="#362010" lines={1}>{goal.name}</Text>
                               </HStack>
-                              <HStack height={24} align="center" spacing={5}>
+                              <HStack width={198}>
+                                <Text role="caption" color="#79512c" lines={1}>{goalProgress(goal)}</Text>
+                              </HStack>
+                              <HStack width={112} align="center" justify="center" spacing={4}>
                                 <Show when={editingQuantity() === goal.id} fallback={
                                   <HStack align="center" spacing={2}>
                                     <HStack part="button" width={24} height={24} align="center" justify="center"
@@ -4061,138 +4082,48 @@ export default function App() {
                                     </HStack>
                                   </HStack>
                                 }>
-                                  <VStack width={72} height={24} justify="center" part="well" background="#fffaf0">
-                                    <TextEditor ui={ui} singleLine maxLength={4} placeholder="输入数量"
+                                  <VStack width={66} height={24} padding={[0, 6, 0, 6]} justify="center" part="well" background="#fffaf0">
+                                    <TextEditor ui={ui} singleLine maxLength={4} placeholder="数量"
                                       handle={(editor) => editor.focus()} onChange={(snap) => { draft = snap.text; }}
                                       onSubmit={submit} />
                                   </VStack>
                                   <BookButton label="确定" active={false} onPress={submit} />
                                 </Show>
-                                <VStack grow={1} />
-                                <BookButton label={goal.active ? "取消追踪" : "追踪"} active={false}
-                                  onPress={() => toggleActiveGoal(goal)} />
-                                <BookButton label="移除" active onPress={() => removeTrackedGoal(goal.id)} />
                               </HStack>
-                            </VStack>
-                          </HStack>
+                              <HStack width={200} spacing={8} justify="end" align="center">
+                                <Show when={ores().length > 0}>
+                                  <BookButton width={56} label={choosingOre() ? "收起" : "占卜"} active={false} onPress={() => {
+                                    const list = ores();
+                                    if (list.length === 1) jumpToOreDivination(list[0]!.id);
+                                    else setChoosingOre(!choosingOre());
+                                  }} />
+                                </Show>
+                                <BookButton width={72} label={goal.active ? "取消追踪" : "追踪"} active={false}
+                                  onPress={() => toggleActiveGoal(goal)} />
+                                <BookButton width={56} label="移除" active onPress={() => removeTrackedGoal(goal.id)} />
+                              </HStack>
+                            </HStack>
+                            <Show when={choosingOre() && ores().length > 1}>
+                              <VStack spacing={4} padding={[0, 14, 10, 60]}>
+                                <For each={ores()}>
+                                  {(ore) => (
+                                    <HStack height={32} align="center" padding={[0, 8, 0, 8]} background="#f5e6c8"
+                                      pressedBackground="#ebd6ae" onPress={() => jumpToOreDivination(ore.id)}>
+                                      <Text grow={1} color="#462b14">{ore.name}</Text>
+                                      <Text role="caption" color="#75471f">占卜</Text>
+                                    </HStack>
+                                  )}
+                                </For>
+                              </VStack>
+                            </Show>
+                          </VStack>
                         );
                       }}
                     </For>
                   </VStack>
                 </Scroll>
-                <HStack align="center" justify="between">
-                  <Text role="caption" color="#775333">点击数字可直接输入数量</Text>
-                  <Show when={trackedGoals().length > 0}>
-                    <BookButton label="清空清单" active={false} onPress={clearTrackedGoals} />
-                  </Show>
-                </HStack>
-              </VStack>
-
-              <Show when={viewedGoal()} keyed fallback={
-                <VStack part="card" grow={1} align="center" justify="center" spacing={12} background="#fffaf0">
-                  <Text role="title" color="#503119">清单还是空的</Text>
-                  <Text color="#78512e">在物品详情中点击「加入清单」，查看材料进度或采集位置。</Text>
-                </VStack>
-              }>
-                {(goal) => {
-                  const ore = createMemo(() => findOreByItemName(goal.name));
-                  const direct = isDirectGoal(goal);
-                  const [preview, setPreview] = createSignal<[number, number, number]>([1, 0.5, 0.5]);
-                  return (
-                    <VStack part="card" width={604} padding={16} spacing={12} background="#fffaf0">
-                      <HStack align="center" spacing={6}>
-                        <Text grow={1} role="title" color="#362010" lines={1}>{goal.name}</Text>
-                        <Text role="caption" color="#794c28">{`目标数量  ${goalQuantity(goal)}`}</Text>
-                        <BookButton label="物品详情" active={false} onPress={() => navigateItem(goal.id)} />
-                      </HStack>
-                      <VStack height={1} background="#c8a978" />
-                      <Show when={direct} fallback={
-                        <VStack grow={1} spacing={8}>
-                          <HStack align="center" justify="between">
-                            <Text role="strong" color="#75471f">所需材料</Text>
-                            <Show when={ore()}>
-                              {(o) => <BookButton label="查看矿区" active={true} onPress={() => jumpToOreDivination(o().id)} />}
-                            </Show>
-                          </HStack>
-                          <Scroll grow={1} height="fill">
-                            <VStack spacing={4} padding={[0, 8, 8, 0]}>
-                              <For each={goal.materials}>
-                                {(m) => {
-                                  const have = () => stock() ? stock()![m.itemType] ?? 0 : undefined;
-                                  const done = () => (have() ?? 0) >= m.count;
-                                  return (
-                                    <HStack height={40} align="center" spacing={10} padding={[0, 8, 0, 8]}
-                                      background={done() ? "#e6f1df" : "#f7edd7"}>
-                                      <HStack grow={1} align="center" spacing={10} pressedBackground="#ebd6ae"
-                                        onPress={() => m.id && navigateItem(m.id)}>
-                                        <SpriteSlot itemType={m.itemType} size={26} />
-                                        <Text grow={1} color="#362010" lines={1}>{m.name}</Text>
-                                        <Text role="caption" color={done() ? "#285c3e" : "#8c421a"} lines={1}>
-                                          {have() === undefined ? `需要 ${m.count}` : `${have()} / ${m.count}`}
-                                        </Text>
-                                      </HStack>
-                                      <Show when={!done() && findOreByItemName(m.name)}>
-                                        {(o) => <BookButton label="占卜" active={false} onPress={() => jumpToOreDivination(o().id)} />}
-                                      </Show>
-                                    </HStack>
-                                  );
-                                }}
-                              </For>
-                            </VStack>
-                          </Scroll>
-                        </VStack>
-                      }>
-                        <Show when={ore()} fallback={
-                          <VStack spacing={10}>
-                            <Text role="strong" color="#75471f">采集进度</Text>
-                            <Text color="#362010">{goalProgress(goal)}</Text>
-                            <Text color="#79512c">当前地图没有可定位的点位，可在物品详情中查看获取方式。</Text>
-                          </VStack>
-                        }>
-                          {(o) => (
-                            <VStack spacing={10}>
-                              <HStack align="center" spacing={8}>
-                                <Text role="strong" color="#75471f">采集地图</Text>
-                                <Text grow={1} role="caption" color="#78512e" lines={1}>{oreSummary().playerCoord}</Text>
-                                <BookButton label="复位" active={false} onPress={() => setPreview([1, 0.5, 0.5])} />
-                                <BookButton label="地脉占卜" active={true} onPress={() => {
-                                  jumpToOreDivination(o().id);
-                                }} />
-                              </HStack>
-                              <OreHeatmapCanvas
-                                oreId={o().id} rev={oreRev()} width={568} height={284}
-                                zoom={preview()[0]} centerX={preview()[1]} centerY={preview()[2]}
-                                onViewChange={(zoom, x, y) => setPreview([zoom, x, y])}
-                              />
-                              <HStack align="center" justify="between">
-                                <Text role="strong" color="#75471f">{o().isPointTreasure ? "附近点位" : "推荐矿区"}</Text>
-                                <Text role="caption" color="#79512c">点击位置放大地图</Text>
-                              </HStack>
-                              <For each={o().topZones}>
-                                {(zone, i) => (
-                                  <HStack height={40} align="center" spacing={10} padding={[0, 10, 0, 6]}
-                                    background="#f5e8cc" pressedBackground="#e8cf9c"
-                                    onPress={() => {
-                                      sfxClick();
-                                      setPreview([4, zone.normX, zone.normY]);
-                                    }}>
-                                    <OrePin rank={i() + 1} />
-                                    <Text role="strong" color="#81371e">{zone.dirLabel}</Text>
-                                    <Text grow={1} color="#362010" lines={1}>{zone.distLabel}</Text>
-                                    <Text role="caption" color="#79512c" lines={1}>{zone.biomeLabel}</Text>
-                                    <Text role="strong" color="#563419" lines={1}>{zone.coordLabel || zone.depthLabel}</Text>
-                                  </HStack>
-                                )}
-                              </For>
-                            </VStack>
-                          )}
-                        </Show>
-                      </Show>
-                    </VStack>
-                  );
-                }}
               </Show>
-            </HStack>
+            </VStack>
           </Show>
 
           {/* TAB 8: GAME EVENTS */}
