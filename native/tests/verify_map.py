@@ -1,5 +1,11 @@
-"""Run from the repo root after building UI and DLL: uv run --with pillow python native/tests/verify_map.py"""
+"""Run from the repo root after building UI and DLL: uv run --with pillow python -B native/tests/verify_map.py
+
+Every position is checked against the framebuffer, so a drift between what is drawn and
+what reacts to the mouse fails here.
+"""
+import base64
 import ctypes as c
+import json
 import os
 from pathlib import Path
 
@@ -12,6 +18,16 @@ resources = Path.home() / "Documents/My Games/Terraria/tModLoader/AkashicGrimoir
 root = os.environ.get("AKASHIC_RESOURCES", str(resources)).encode()
 pkb = str(Path("ui/dist/ui.pkb").resolve()).encode()
 
+# Logical positions on the 1080x760 page; the framebuffer has two pixels per unit.
+TABS = {"catalog": (120, 30), "flows": (215, 30), "ores": (433, 31), "tracker": (578, 31)}
+SOURCE, RESET = (595, 79), (914, 79)
+MAP = (305, 182, 697, 320)
+MINUS, PLUS, LOCATE, FIT = (793, 208), (872, 208), (917, 208), (969, 208)
+# "Track this one" in the selection bar; the same place cancels it.
+TRACK = (700, 208)
+PLAYER = (0.75, 0.375)
+RED = (235, 58, 58)
+
 
 def tick(count=5):
     for _ in range(count):
@@ -22,21 +38,26 @@ def mouse(x, y, pressed=False):
     dll.akashic_grimoire_mouse(c.c_float(x), c.c_float(y), int(pressed))
 
 
-def frame(name):
+def wheel(delta):
+    dll.akashic_grimoire_wheel(c.c_float(delta))
+
+
+def push(event):
+    data = json.dumps(event).encode()
+    dll.akashic_grimoire_push_event(data, len(data))
+
+
+def frame(name=None):
     buf = c.create_string_buffer(2160 * 1520 * 4)
     dll.akashic_grimoire_copy_rgba(buf, len(buf))
     image = Image.frombytes("RGBA", (2160, 1520), buf.raw)
-    image.save(out / f"{name}.png")
+    if name:
+        image.save(out / f"{name}.png")
     return image
 
 
-def marker(image):
-    # Sample the red ring of the player crosshair in the right-hand map.
-    pixels = image.load()
-    points = [(x, y) for x in range(1400, 1800) for y in range(360, 600)
-              if pixels[x, y][:3] == (235, 58, 58)]
-    assert points, "Open a world with an ore scan before running this test"
-    return tuple((min(axis) + max(axis)) / 2 for axis in zip(*points))
+def same(a, b, area):
+    return not ImageChops.difference(a.crop(area), b.crop(area)).convert("RGB").getbbox()
 
 
 def click(x, y):
@@ -46,108 +67,237 @@ def click(x, y):
     tick(12)
 
 
+def map_area(margin=0):
+    x, y, w, h = MAP
+    # Leave out the toolbar above and the legend below, which cover part of the map.
+    return tuple(2 * v for v in (x + margin, y + 50, x + w - margin, y + h - 40))
+
+
+def marker(image):
+    """Center of the red player ring in framebuffer pixels."""
+    left, top, right, bottom = map_area()
+    pixels = image.load()
+    points = [(x, y) for x in range(left, right) for y in range(top, bottom) if pixels[x, y][:3] == RED]
+    assert points, "The player marker must be visible on the map"
+    return tuple((min(axis) + max(axis)) / 2 for axis in zip(*points))
+
+
+def expected(world, zoom, center, target):
+    """Where a normalized world position lands on screen."""
+    x, y, w, h = MAP
+    wide = max(1, world["maxTilesX"] / world["maxTilesY"] / (w / h))
+    span = (1 / zoom, min(1, wide / zoom))
+    return tuple(2 * (o + ((t - m) / s + 0.5) * size) for o, size, t, m, s in zip((x, y), (w, h), target, center, span))
+
+
+def near(actual, wanted, slack):
+    assert all(abs(a - b) <= slack for a, b in zip(actual, wanted)), (actual, wanted)
+
+
+def tiles(entry):
+    """Sorted x*height+y indices from varint (gap, length) runs."""
+    data, at, value, shift, numbers = base64.b64decode(entry["tiles"]), 0, 0, 0, []
+    for byte in data:
+        value |= (byte & 127) << shift
+        shift += 7
+        if byte < 128:
+            numbers.append(value)
+            value = shift = 0
+    for gap, length in zip(numbers[::2], numbers[1::2]):
+        at += gap
+        yield from range(at, at + length)
+        at += length
+
+
 def verify_filters():
     before = frame("catalog-initial")
-    click(540, 70)
-    mouse(530, 193)
+    click(*SOURCE)
+    mouse(590, 171)
     tick()
     opened = frame("catalog-popover")
     # The catalog must not reflow when the anchored menu opens.
-    for area in [(154, 188, 940, 1360), (1270, 188, 1980, 1360)]:
-        diff = ImageChops.difference(before.crop(area), opened.crop(area))
-        assert not diff.convert("RGB").getbbox()
-    click(530, 193)
-    click(530, 223)
+    for area in [(154, 220, 1060, 1360), (1320, 220, 2000, 1360)]:
+        assert same(before, opened, area)
+    click(590, 171)
+    click(590, 200)
     assert dll.akashic_grimoire_dismiss_filter() == 1
     tick()
     assert dll.akashic_grimoire_dismiss_filter() == 0
-    click(540, 70)
-    click(670, 70)
-    click(670, 138)
-    assert dll.akashic_grimoire_dismiss_filter() == 0
-    click(784, 70)
-    click(135, 120)
-    assert dll.akashic_grimoire_dismiss_filter() == 0
-    click(894, 70)
-    toolbar = (948, 112, 2008, 168)
-    reset = frame("catalog-reset")
-    assert not ImageChops.difference(before.crop(toolbar), reset.crop(toolbar)).convert("RGB").getbbox()
-    for x in (956, 1224, 1492, 1760):
-        borders = [y for y in range(108, 174) if max(reset.getpixel((x, y))[:3]) < 180]
-        assert borders == [112, 113, 166, 167], (x, borders)
+    assert not same(before, frame("catalog-filtered"), (154, 220, 660, 1360))
+    click(*RESET)
+    mouse(700, 740)
+    tick(12)
+    assert same(before, frame("catalog-reset"), (154, 220, 660, 1360))
+
+
+def verify_map(world):
+    click(*TABS["ores"])
+    push({"type": "player_pos", "x": PLAYER[0], "y": PLAYER[1]})
+    tick(12)
+    atlas = frame("atlas")
+    whole = (0.5, 0.5)
+    anchor = marker(atlas)
+    near(anchor, expected(world, 1, whole, PLAYER), 3)
+
+    # Position updates must not rebuild the ore list and blank its icons.
+    icons = (180, 320, 280, 1340)
+    before = atlas.crop(icons).tobytes()
+    for step in range(4):
+        push({"type": "player_pos", "x": 0.7 + step / 100, "y": PLAYER[1]})
+        for _ in range(4):
+            tick(1)
+            assert frame().crop(icons).tobytes() == before, "ore icons flickered"
+    push({"type": "player_pos", "x": PLAYER[0], "y": PLAYER[1]})
+    tick(12)
+
+    # The spot below the cursor stays below the cursor at every zoom.
+    # Aim at the exact position: half a pixel of rounding would grow with the zoom.
+    exact = expected(world, 1, whole, PLAYER)
+    mouse(exact[0] / 2, exact[1] / 2)
+    for n in [-12, 3, -6, 4, -5]:
+        for _ in range(abs(n)):
+            wheel(-54 if n < 0 else 54)
+            dll.akashic_grimoire_tick_async()
+        tick()
+        zoomed = frame("zoom")
+        near(marker(zoomed), exact, 3)
+    assert not same(atlas, zoomed, map_area())
+
+    # A drag moves the world by exactly the distance the cursor moved.
+    start = marker(zoomed)
+    mouse(640, 380, True)
+    tick(2)
+    mouse(700, 420, True)
+    tick(2)
+    mouse(590, 350, True)
+    tick(2)
+    mouse(590, 350)
+    tick()
+    dragged = marker(frame("drag"))
+    near(dragged, (start[0] - 100, start[1] - 60), 3)
+    mouse(320, 480)
+    tick()
+    assert marker(frame()) == dragged, "The map must not follow a released button"
+
+    # Every way back to 1x shows the same whole world.
+    wheel(54 * 40)
+    tick(10)
+    mouse(700, 740)
+    tick()
+    assert same(atlas, frame("full-after-pan"), map_area())
+    click(*PLUS)
+    assert not same(atlas, frame(), map_area())
+    click(*MINUS)
+    mouse(700, 740)
+    tick()
+    assert same(atlas, frame("full-after-minus"), map_area())
+    click(*LOCATE)
+    x, y, w, h = MAP
+    near(marker(frame("locate")), (2 * x + w, 2 * y + h), 3)
+    click(*FIT)
+    mouse(700, 740)
+    tick()
+    assert same(atlas, frame("full-after-fit"), map_area())
+    return anchor, dragged
+
+
+def verify_blocks(world):
+    """Zoomed in on an ore, colored pixels are exactly where its blocks are."""
+    ores = world["ores"]
+    index, ore = next((i, o) for i, o in enumerate(ores[:9]) if not o["isPointTreasure"])
+    click(180, 175 + 49 * index)
+    height = world["maxTilesY"]
+    marked = set(tiles(ore))
+    # Stand on a vein, over half a view (8x) from the world border so the view can center on it.
+    col, row = next((t // height, t % height) for t in sorted(marked)
+                    if 600 < t // height < world["maxTilesX"] - 600 and 300 < t % height < height - 300
+                    and {t + 1, t + 2, t + height, t + height + 1} <= marked)
+    size = (world["maxTilesX"], height)
+    here = ((col + 0.5) / size[0], (row + 0.5) / size[1])
+    push({"type": "player_pos", "x": here[0], "y": here[1]})
+    tick(6)
+    click(*LOCATE)
+    x, y, w, h = MAP
+    mouse(x + w / 2, y + h / 2)
+    for _ in range(10):
+        wheel(-54)
+        tick(2)
+    # Walk away so the marker does not cover the vein.
+    push({"type": "player_pos", "x": 0.01, "y": 0.01})
+    mouse(700, 740)
+    tick(12)
+    picture = frame("blocks")
+    pixels = picture.load()
+    color = tuple(int(ore["color"][i:i + 2], 16) for i in (1, 3, 5))
+    luma = color[0] * 0.3 + color[1] * 0.59 + color[2] * 0.11
+    lift = max(0, (150 - luma) / (255 - luma))
+    color = [v + (255 - v) * lift for v in color]
+    wrong = checked = found = 0
+    for dx in range(-12, 13):
+        for dy in range(-5, 11):
+            at = (col + dx, row + dy)
+            px, py = expected(world, 32, here, ((at[0] + 0.5) / size[0], (at[1] + 0.5) / size[1]))
+            seen = pixels[round(px), round(py)][:3]
+            is_ore = sum(abs(a - b) for a, b in zip(seen, color)) < 60
+            wrong += is_ore != (at[0] * height + at[1] in marked)
+            checked += 1
+            found += is_ore and at[0] * height + at[1] in marked
+    # Numbered pins may cover a few blocks.
+    assert wrong <= checked * 0.06, f"{ore['name']}: {wrong} of {checked} blocks are wrong"
+    assert found >= 4, f"{ore['name']}: the vein under the player is not drawn"
+    return ore, checked, wrong, (col, row, here, size)
+
+
+def verify_pick(ore, col, row, here, size):
+    """Clicking a block selects exactly that one, and tracking it saves its position."""
+    def center(at):
+        px, py = expected({"maxTilesX": size[0], "maxTilesY": size[1]}, 32, here, ((at[0] + 0.5) / size[0], (at[1] + 0.5) / size[1]))
+        return px / 2, py / 2
+
+    goals = Path(root.decode()) / "data/tracked_goals.json"
+    kept = goals.read_bytes() if goals.exists() else None
+    try:
+        plain = frame()
+        # Buttons on top of the map are not the map.
+        click(*LOCATE)
+        click(*FIT)
+        assert goals.exists() == (kept is not None) and (kept is None or goals.read_bytes() == kept)
+        push({"type": "player_pos", "x": here[0], "y": here[1]})
+        tick(6)
+        click(*LOCATE)
+        mouse(MAP[0] + MAP[2] / 2, MAP[1] + MAP[3] / 2)
+        for _ in range(10):
+            wheel(-54)
+            tick(2)
+        push({"type": "player_pos", "x": 0.01, "y": 0.01})
+        mouse(700, 740)
+        tick(12)
+        assert same(plain, frame(), map_area()), "Buttons must not select a block"
+        click(*center((col + 1, row + 1)))
+        mouse(700, 740)
+        tick(12)
+        assert not same(plain, frame("picked"), map_area())
+        click(*TRACK)
+        pin = next(goal for goal in json.loads(goals.read_text(encoding="utf8")) if goal["active"])["pin"]
+        assert (pin["ore"], pin["x"], pin["y"]) == (ore["id"], col + 1, row + 1), pin
+        click(*TRACK)
+        assert not any(goal.get("pin") for goal in json.loads(goals.read_text(encoding="utf8")))
+    finally:
+        if kept is None:
+            goals.unlink(missing_ok=True)
+        else:
+            goals.write_bytes(kept)
 
 
 def verify():
     assert (dll.akashic_grimoire_width(), dll.akashic_grimoire_height()) == (2160, 1520)
+    world = json.loads((Path(root.decode()) / "data/ore_scan.json").read_text(encoding="utf8"))
     tick(15)
     verify_filters()
-    mouse(505, 32, True)
-    tick()
-    mouse(505, 32)
-    tick(12)
-    event = b'{"type":"player_pos","x":0.75,"y":0.375}'
-    dll.akashic_grimoire_push_event(event, len(event))
-    tick(12)
-    atlas = frame("atlas")
-    for x in [1473, 1523, 1595, 1645, 1760, 1847]:
-        # Exclude the buttons' drop shadows.
-        rows = [y for y in range(205, 264) if max(atlas.getpixel((x, y))[:3]) < 200]
-        assert (min(rows), max(rows)) == (210, 257), (x, rows)
-
-    for left in (1460, 1588):
-        border = [x for x in range(left - 4, left + 52) if max(atlas.getpixel((x, 210))[:3]) < 200]
-        assert border == list(range(left, left + 48)), "Zoom buttons must be square"
-
-    anchor = marker(atlas)
-    mouse(335 + 655 * 0.75, 135 + 328 * 0.375)
-    for n in [-5, 3, -2, 4, -7]:
-        for _ in range(abs(n)):
-            dll.akashic_grimoire_wheel(c.c_float(-54 if n < 0 else 54))
-            dll.akashic_grimoire_tick_async()
-        tick()
-        zoomed = frame("zoom")
-        assert marker(zoomed) == anchor
-        if n == -5:
-            assert ImageChops.difference(atlas, zoomed).convert("RGB").getbbox()
-
-    mouse(975, 450, True)
-    mouse(1100, 490, True)
-    mouse(925, 420, True)
-    mouse(925, 420)
-    tick()
-    dragged = frame("drag")
-    x, y = marker(dragged)
-    # Texture tiles and the physical framebuffer round independently.
-    assert abs(x - anchor[0] + 100) <= 2 and abs(y - anchor[1] + 60) <= 2
-    mouse(425, 155)
-    tick()
-    assert marker(frame("released")) == (x, y)
-    # Returning to full zoom overrides the cursor anchor after panning.
-    dll.akashic_grimoire_wheel(c.c_float(54 * 12))
-    tick(10)
-    full = frame("full-after-pan")
-    area = (670, 270, 1980, 926)
-    assert not ImageChops.difference(atlas.crop(area), full.crop(area)).convert("RGB").getbbox()
-    click(806, 116)
-    mouse(700, 360, True)
-    tick()
-    mouse(520, 210)
-    tick()
-    click(741, 116)
-    via_button = frame("full-after-minus")
-    assert not ImageChops.difference(atlas.crop(area), via_button.crop(area)).convert("RGB").getbbox()
-    click(806, 116)
-    click(150, 208)
-    ore = frame("ore-switch")
-    zoom_label = (1512, 214, 1582, 252)
-    assert not ImageChops.difference(atlas.crop(zoom_label), ore.crop(zoom_label)).convert("RGB").getbbox()
-    click(806, 116)
-    click(655, 32)
-    frame("tracker")
-    click(505, 32)
-    back = frame("ore-return")
-    assert not ImageChops.difference(ore.crop(area), back.crop(area)).convert("RGB").getbbox()
-    print(f"2160x1520, toolbar 6 x 48px, anchor {anchor}, drag {(x, y)}, release stable")
+    anchor, dragged = verify_map(world)
+    ore, checked, wrong, place = verify_blocks(world)
+    verify_pick(ore, *place)
+    print(f"2160x1520, player {anchor}, dragged {dragged}, {ore["name"]} {checked - wrong}/{checked} blocks match")
 
 
 if __name__ == "__main__":

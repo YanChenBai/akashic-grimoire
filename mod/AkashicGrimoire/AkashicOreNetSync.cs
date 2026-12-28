@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -52,8 +53,11 @@ public sealed class AkashicOreNetSync : ModSystem
     private Snapshot? current;
     private byte[]? compressed;
     private Task<(Snapshot Snapshot, byte[]? Bytes)>? scan;
-    private int rescanIn, flushIn, revision, fogVersion;
-    private long nextRequest;
+    private const int MostFailures = 3;
+    private const int FullPublishGap = 30_000;
+    private int rescanIn, flushIn, revision, scanFailures, publishFailures;
+    private bool publishing, scanned, unpublished, published, bookWasOpen, busyShown;
+    private long nextRequest, nextPublish, awaitingUntil;
     private readonly record struct Progress(bool HardMode, int Altars, bool Eye, bool EvilBoss,
         bool Skeletron, bool Destroyer, bool Twins, bool Prime, bool Plantera, bool Golem, bool MoonLord);
 
@@ -67,8 +71,9 @@ public sealed class AkashicOreNetSync : ModSystem
     public override void OnWorldLoad()
     {
         lifetime = new();
-        revision = rescanIn = fogVersion = 0;
-        nextRequest = 0;
+        revision = rescanIn = scanFailures = publishFailures = 0;
+        publishing = scanned = unpublished = published = bookWasOpen = false;
+        nextRequest = nextPublish = awaitingUntil = 0;
         flushIn = 120;
     }
 
@@ -99,12 +104,15 @@ public sealed class AkashicOreNetSync : ModSystem
 
     internal static void RequestRescan()
     {
+        Instance.scanFailures = 0;
         if (Main.netMode == NetmodeID.MultiplayerClient) Request(Message.RequestRescan);
         else Instance.StartScan();
     }
 
     private static void Request(Message message)
     {
+        // The server may ignore a request that follows another too closely.
+        Instance.awaitingUntil = Environment.TickCount64 + 10_000;
         var packet = Instance.Mod.GetPacket();
         packet.Write((byte)message);
         packet.Send();
@@ -116,13 +124,13 @@ public sealed class AkashicOreNetSync : ModSystem
             (uint)x >= Main.maxTilesX || (uint)y >= Main.maxTilesY) return;
         var sync = Instance;
         if (sync.index is not { } lookup || !lookup.Tracks(type)) return;
-        sync.dirty.Add(lookup.Cell(x, y));
-        if (type is TileID.Heart or TileID.LifeFruit or TileID.PlanteraBulb)
-        {
-            sync.dirty.Add(lookup.Cell(x - 1, y));
-            sync.dirty.Add(lookup.Cell(x, y - 1));
-            sync.dirty.Add(lookup.Cell(x - 1, y - 1));
-        }
+        int at = x * Main.maxTilesY + y;
+        sync.dirty.Add(at);
+        // Any quarter of a 2x2 object may be hit; only its top-left tile is listed.
+        if (type is not (TileID.Heart or TileID.LifeFruit or TileID.PlanteraBulb) || x == 0 || y == 0) return;
+        sync.dirty.Add(at - 1);
+        sync.dirty.Add(at - Main.maxTilesY);
+        sync.dirty.Add(at - Main.maxTilesY - 1);
     }
 
     internal static void Schedule() => Instance.rescanIn = 120;
@@ -140,13 +148,13 @@ public sealed class AkashicOreNetSync : ModSystem
         if (--flushIn > 0) return;
         flushIn = 120;
         if (scan != null || current == null || index == null || dirty.Count == 0) return;
-        var changes = index.Recount(dirty);
+        var changes = index.Compare(dirty);
         dirty.Clear();
         if (changes.Count == 0) return;
         Apply(current, changes);
         compressed = null;
         if (Main.dedServ) Send(Message.Delta, Encode(changes), -1);
-        else Refresh();
+        else Refresh(changes);
     }
 
     private void StartScan()
@@ -166,7 +174,7 @@ public sealed class AkashicOreNetSync : ModSystem
             var result = lookup.Scan(token);
             byte[]? bytes = server ? Encode(result) : null;
             if (bytes != null)
-                Mod.Logger.Info($"Ore snapshot ready: {result.Ores.Sum(o => o.TotalTiles)} entries, {bytes.Length} gzip bytes");
+                Mod.Logger.Info($"Ore snapshot ready: {result.Ores.Sum(o => o.Tiles.Length)} entries, {bytes.Length} gzip bytes");
             return (result, bytes);
         }, token);
     }
@@ -181,9 +189,11 @@ public sealed class AkashicOreNetSync : ModSystem
         {
             Mod.Logger.Error("Ore scan failed", done.Exception);
             index = null;
-            Schedule();
+            // Try again after 2, 4 and 8 seconds, then wait for a boss kill or the button.
+            if (scanFailures < MostFailures) rescanIn = 120 << scanFailures++;
             return false;
         }
+        scanFailures = 0;
         (current, compressed) = done.Result;
         revision++;
         if (Main.dedServ) Send(Message.Full, compressed!, -1);
@@ -191,29 +201,92 @@ public sealed class AkashicOreNetSync : ModSystem
         return true;
     }
 
-    private void Refresh()
+    /// <summary>矿脉每变一次加一。</summary>
+    internal static int Version { get; private set; }
+
+    /// <summary>当前世界的矿脉，还没扫描完时为空。</summary>
+    internal static OreSpec[] Ores => Instance.current?.Ores ?? Array.Empty<OreSpec>();
+
+    // The HUD reads the lists directly, only the book needs the file. The first one is
+    // written at once so the book never opens on another world's map. While the book is
+    // open, edits go to it as the lists of the ores that changed; the file, which also
+    // carries the terrain, follows at a slower pace.
+    private void Refresh(List<Change>? changes = null)
+    {
+        Version++;
+        unpublished = true;
+        if (changes == null)
+        {
+            scanned = true;
+            nextPublish = 0;
+            Publish();
+            return;
+        }
+        if (Main.dedServ || !AkashicBridge.IsOpen || !published || current == null) return;
+        // The file being written is older than this edit and would undo it.
+        if (publishing) return;
+        if (nextPublish <= Environment.TickCount64) nextPublish = Environment.TickCount64 + FullPublishGap;
+        var ores = changes.Select(change => current.Ores[change.Ore]).ToArray();
+        AkashicBridge.PushState(JsonSerializer.Serialize(new { type = "ore_tiles", worldId = Main.worldID, ores }, Json));
+    }
+
+    // UpdateUI keeps running while the game is paused.
+    public override void UpdateUI(GameTime gameTime)
     {
         if (Main.dedServ || lifetime == null) return;
+        if (Main.netMode != NetmodeID.MultiplayerClient) FinishScan();
+        bool open = AkashicBridge.IsOpen;
+        if (open && !bookWasOpen && publishFailures == 0) nextPublish = 0;
+        if (open && unpublished && Environment.TickCount64 >= nextPublish) Publish();
+
+        bool busy = scan != null || (scanned && publishing) || Environment.TickCount64 < awaitingUntil;
+        if (open && (!bookWasOpen || busy != busyShown))
+        {
+            busyShown = busy;
+            AkashicBridge.PushState(busy ? "{\"type\":\"ore_scan_state\",\"busy\":true}" : "{\"type\":\"ore_scan_state\",\"busy\":false}");
+        }
+        bookWasOpen = open;
+    }
+
+    private void Publish()
+    {
+        if (Main.dedServ || lifetime == null || current == null || publishing) return;
+        publishing = true;
+        unpublished = false;
         var token = lifetime.Token;
-        var read = PrepareFog(token);
-        int version = ++fogVersion;
+        var write = PreparePublish(current, token);
         Task.Run(() =>
         {
+            bool done = false;
             try
             {
-                string map = read();
-                Main.QueueMainThreadAction(() =>
-                {
-                    if (token.IsCancellationRequested || version != fogVersion || current == null) return;
-                    try { Publish(current, map); }
-                    catch (IOException ex) { Mod.Logger.Warn("Could not publish ore scan", ex); }
-                });
+                write();
+                done = true;
             }
-            catch (Exception ex) when (!token.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Mod.Logger.Warn("Could not read explored map", ex);
+                Mod.Logger.Warn("Could not publish the ore scan", ex);
             }
-        }, token);
+            Main.QueueMainThreadAction(() =>
+            {
+                if (token.IsCancellationRequested) return;
+                publishing = false;
+                if (done)
+                {
+                    scanned = false;
+                    published = true;
+                    publishFailures = 0;
+                    // Anything that changed meanwhile was not sent, so write again soon.
+                    nextPublish = unpublished ? 0 : nextPublish;
+                    AkashicBridge.PushState("{\"type\":\"ore_scan_ready\"}");
+                }
+                else if (publishFailures < MostFailures)
+                {
+                    unpublished = true;
+                    nextPublish = Environment.TickCount64 + (2000 << publishFailures++);
+                }
+            });
+        });
     }
 
     private static byte[] Encode<T>(T value)
@@ -279,16 +352,17 @@ public sealed class AkashicOreNetSync : ModSystem
         {
             current = JsonSerializer.Deserialize<Snapshot>(gzip, Json);
             revision = generation;
+            awaitingUntil = 0;
+            Refresh();
+            return;
         }
-        else if (current != null && generation == revision)
-        {
-            Apply(current, JsonSerializer.Deserialize<List<Change>>(gzip, Json)!);
-        }
-        else
+        if (current == null || generation != revision)
         {
             Request(Message.RequestSnapshot);
             return;
         }
-        Refresh();
+        var changes = JsonSerializer.Deserialize<List<Change>>(gzip, Json)!;
+        Apply(current, changes);
+        Refresh(changes);
     }
 }

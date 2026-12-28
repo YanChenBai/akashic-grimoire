@@ -10,6 +10,8 @@ use lru::LruCache;
 use pocket_spec::tex_format;
 use pocketjs_core::Ui;
 
+use crate::compass;
+
 const MAX_TEX_DIM: u32 = 128;
 
 /// Pre-compiled 4K (2160x1488) layered book artwork baked directly into the native DLL (zero disk I/O).
@@ -131,7 +133,6 @@ pub(crate) struct SpriteCache {
     slots: HashMap<i32, Slot>,
     textures: LruCache<i32, Option<i32>>,
     visible: HashSet<i32>,
-    dirty: bool,
 }
 
 impl SpriteCache {
@@ -141,12 +142,10 @@ impl SpriteCache {
             slots: HashMap::new(),
             textures: LruCache::new(NonZeroUsize::new(CACHE_LIMIT).unwrap()),
             visible: HashSet::new(),
-            dirty: false,
         }
     }
 
     pub(crate) fn bind(&mut self, image: i32, key: i32, fallback: i32) {
-        self.dirty = true;
         if key == 0 {
             self.slots.remove(&image);
         } else {
@@ -163,13 +162,10 @@ impl SpriteCache {
 
     // Resolve after layout so recycled Feed rows and nested scroll transforms
     // use the same geometry as the frame that was just drawn.
-    pub(crate) fn refresh(&mut self, ui: &mut Ui, painted: bool) {
-        if !painted && !self.dirty {
-            return;
-        }
-        self.dirty = false;
+    pub(crate) fn refresh(&mut self, ui: &mut Ui) {
         self.visible.clear();
         let mut queue = VecDeque::new();
+        let mut compasses = Vec::new();
         for (&image, slot) in &mut self.slots {
             if !is_visible(ui, image) {
                 continue;
@@ -181,7 +177,10 @@ impl SpriteCache {
             }
             let cached = self.textures.get(&key);
             if self.visible.insert(key) && cached.is_none() {
-                queue.push_back(key);
+                match compass::step_of(key) {
+                    Some(step) => compasses.push((key, step)),
+                    None => queue.push_back(key),
+                }
             }
             let handle = cached.copied().flatten().unwrap_or(-1);
             if slot.handle != handle {
@@ -193,11 +192,15 @@ impl SpriteCache {
         queue.retain(|key| !requests.in_flight.contains(key));
         queue.truncate(MAX_REQUESTS.saturating_sub(requests.in_flight.len()));
         requests.queue = queue;
+        drop(requests);
+        for (key, step) in compasses {
+            let side = compass::SIDE;
+            self.upload(ui, key, &compass::draw(step), side, side);
+        }
     }
 
     pub(crate) fn upload(&mut self, ui: &mut Ui, key: i32, rgba: &[u8], w: u32, h: u32) {
         REQUESTS.lock().unwrap().in_flight.remove(&key);
-        self.dirty = true;
         if !self.visible.contains(&key) || self.textures.contains(&key) {
             return;
         }
@@ -218,8 +221,7 @@ impl SpriteCache {
             None
         } else {
             let (mut pixels, pw, ph) = pad_item_pow2(&rgba[..expected as usize * 4], w, h);
-            // Negative keys represent Boss heads, even values their defeated variant.
-            if key < 0 && key % 2 == 0 {
+            if is_gray(key) {
                 desaturate_rgba(&mut pixels);
             }
             let handle = ui.upload_texture(&pixels, pw, ph, tex_format::RGBA8);
@@ -227,6 +229,12 @@ impl SpriteCache {
         };
         self.textures.put(key, texture);
     }
+}
+
+/// Positive keys are item types. Below zero: `-1..-9999` Boss heads (even values the
+/// gray variant), `-10_001..` town NPC heads, `-20_001..` compasses drawn here, `-1_000_000 - type` gray items.
+fn is_gray(key: i32) -> bool {
+    key <= -1_000_000 || (key > -10_000 && key < 0 && key % 2 == 0)
 }
 
 fn is_visible(ui: &Ui, image: i32) -> bool {

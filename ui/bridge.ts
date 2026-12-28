@@ -1,5 +1,5 @@
 import type { CraftingRules } from "./crafting.ts";
-// Typed bridge to Rust native host (`globalThis.__akashic`) + curated Boss Flowchart & 4 Mod Guides.
+// Typed bridge to the Rust host (`globalThis.__akashic`).
 
 export interface SearchHit {
   id: string;
@@ -37,14 +37,27 @@ export interface ItemSource {
   text: string;
 }
 
-export interface UpgradeNode {
+/** 用这件物品直接做出来的东西。 */
+export interface Upgrade {
+  id: string;
+  itemType: number;
+  name: string;
+  station: string;
+  /** 它自己还能继续做成几种 */
+  uses: number;
+}
+
+export interface Pickaxe {
   id: string;
   itemType: number;
   name: string;
   modKey: string;
-  modLabel: string;
-  station?: string | null;
-  children: UpgradeNode[];
+  power: number;
+  craftable: boolean;
+  /** 直接材料 [物品类型, 数量] */
+  materials: [number, number][];
+  /** 配方里（含中间产物）用到的矿 */
+  ores: string[];
 }
 
 export interface ItemDetail {
@@ -63,46 +76,6 @@ export interface ItemDetail {
   station?: string | null;
   tree: TreeNode[];
   totalMaterials: MaterialTotal[];
-  usedIn: SearchHit[];
-  upgradeTree?: UpgradeNode[];
-}
-
-export interface BossEntry {
-  id: string;
-  name: string;
-  enName?: string;
-  modKey: string;
-  modLabel: string;
-  iconItem: string;
-  summon: string;
-  summonItems?: string[];
-  biome: string;
-  desc?: string;
-  drops: string[];
-  tips?: string[];
-}
-
-export interface BossStage {
-  id: string;
-  title: string;
-  rows: BossEntry[][];
-}
-
-export interface GuideStep {
-  step: string;
-  title: string;
-  desc: string;
-  items?: string[];
-}
-
-export interface ModGuide {
-  id: string;
-  tag: string;
-  title: string;
-  subtitle: string;
-  modBit: number;
-  summary: string;
-  steps: GuideStep[];
 }
 
 export interface TrackedMaterial {
@@ -112,7 +85,27 @@ export interface TrackedMaterial {
   count: number;
 }
 
+/** 在占卜地图上点选的一块矿，x、y 是世界里的格子。 */
+export interface OrePin {
+  worldId: number;
+  ore: string;
+  x: number;
+  y: number;
+}
+
+/** 点选的那块矿现在的情况，方位从玩家算起。 */
+export interface OreBlock {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  layer: string;
+  /** 连在一起的有多少格 */
+  count: number;
+}
+
 export interface TrackedGoal {
+  pin?: OrePin;
   preferredOre?: string;
   oreRequest?: number;
   active: boolean;
@@ -123,15 +116,17 @@ export interface TrackedGoal {
   materials: TrackedMaterial[];
 }
 
-export interface OreZoneHint {
-  dirLabel: string;
-  biomeLabel: string;
-  depthLabel: string;
-  distLabel: string;
-  coordLabel?: string;
-  stars: number;
+export interface OreSpot {
   normX: number;
   normY: number;
+  /** 离玩家的格数，右和下为正 */
+  dx: number;
+  dy: number;
+  distance: number;
+  /** 地表 / 地下 / 洞穴 / 地狱 */
+  layer: string;
+  /** 附近一小片的矿石格数，点位宝物为 1 */
+  count: number;
 }
 
 export interface OreSummaryItem {
@@ -140,25 +135,22 @@ export interface OreSummaryItem {
   itemName: string;
   modKey: string;
   color: string;
-  abundance: string;
+  total: number;
   isPointTreasure?: boolean;
   depthPcts: [number, number, number, number];
-  topZones: OreZoneHint[];
+  spots: OreSpot[];
 }
 
 export interface OreScanSummary {
   available: boolean;
+  worldId: number;
   worldName: string;
-  worldSize: string;
+  tilesX: number;
+  tilesY: number;
   scannedAt: string;
-  surfaceY: number;
-  rockY: number;
-  hellY: number;
-  playerX: number;
-  playerY: number;
-  playerCoord?: string;
+  playerCoord: string;
   ores: OreSummaryItem[];
-  structures?: OreSummaryItem[];
+  structures: OreSummaryItem[];
 }
 
 interface NativeAkashicApi {
@@ -172,7 +164,10 @@ interface NativeAkashicApi {
   ): string;
   detail(id: string): string;
   findByName(name: string): string;
-  findItemTypeByName?(name: string): number;
+  lookup(name: string): string[];
+  namesIn(text: string): number[];
+  upgrades(id: string): string;
+  pickaxes(ores: string[]): string;
   bindSprite(image: number, key: number, fallback: number): void;
   rasterAtlas(chars: string, sizePx: number, bold: boolean, density: number, slot: number): Uint8Array | number[];
   topGlyphChars?(limit: number): string;
@@ -182,9 +177,12 @@ interface NativeAkashicApi {
   playSfx(mask: number): void;
   requestOreScan(): void;
   reloadOreScan(): boolean;
+  updateOres(json: string): boolean;
   setPlayerPos(x: number, y: number): void;
   oreScanSummary(): string;
-  renderOreMapInfo(oreId: string, zoom?: number, centerX?: number, centerY?: number): number[];
+  renderOreMapInfo(oreId: string, zoom?: number, centerX?: number, centerY?: number, wide?: number, focus?: number[]): number[];
+  pickOre?(u: number, v: number): number[];
+  oreBlock?(oreId: string, x: number, y: number): string | null;
   oreHoverLabel?(): string | null;
   pollMapGesture?(imageId: number, width: number, height: number): number[];
   loadTrackedGoals?(): string;
@@ -230,26 +228,47 @@ export function getItemDetail(id: string): ItemDetail | null {
   }
 }
 
+/** 模糊查找，只给游戏里按 K 直查用。 */
 export function findItemIdByName(name: string): string {
   return api()?.findByName(name) ?? "";
 }
 
-const nameItemTypeCache = new Map<string, number>();
+export interface ItemRef {
+  id: string;
+  itemType: number;
+}
 
-export function findItemTypeByName(name: string): number {
-  const cached = nameItemTypeCache.get(name);
-  if (cached !== undefined) return cached;
-  const host = api();
-  let itemType = 0;
-  if (host?.findItemTypeByName) {
-    itemType = host.findItemTypeByName(name);
-  } else {
-    const id = findItemIdByName(name);
-    const d = id ? getItemDetail(id) : null;
-    itemType = d?.itemType ?? 0;
+const refs = new Map<string, ItemRef | null>();
+
+/** 按图鉴里的完整名字找物品，找不到返回 null。 */
+export function itemRef(name: string): ItemRef | null {
+  let ref = refs.get(name);
+  if (ref === undefined) {
+    const [id, type] = api()?.lookup(name) ?? [];
+    ref = id ? { id, itemType: Number(type) } : null;
+    refs.set(name, ref);
   }
-  nameItemTypeCache.set(name, itemType);
-  return itemType;
+  return ref;
+}
+
+/** 一段文字里出现的所有物品名：起点到各种长度的集合。 */
+export function itemNamesIn(text: string): Map<number, Set<number>> {
+  const flat = api()?.namesIn(text) ?? [];
+  const found = new Map<number, Set<number>>();
+  for (let i = 0; i + 1 < flat.length; i += 2) {
+    const lengths = found.get(flat[i]!) ?? new Set();
+    lengths.add(flat[i + 1]!);
+    found.set(flat[i]!, lengths);
+  }
+  return found;
+}
+
+export function getUpgrades(id: string): Upgrade[] {
+  return JSON.parse(api()?.upgrades(id) ?? "[]") as Upgrade[];
+}
+
+export function getPickaxes(ores: readonly string[]): Pickaxe[] {
+  return JSON.parse(api()?.pickaxes([...ores]) ?? "[]") as Pickaxe[];
 }
 
 export function bindSprite(image: number, key: number, fallback = 0) {
@@ -276,14 +295,21 @@ export function rasterAtlasBytes(
 export type GameEvent =
   | ({ type: "crafting_rules" } & CraftingRules)
   | { type: "crafting_stock"; counts: Record<number, number> }
+  /** 开着书时矿被挖掉或放下，只带有变化的几种矿 */
+  | { type: "ore_tiles"; worldId: number; ores: unknown[] }
+  | { type: "ore_scan_state"; busy: boolean }
   | {
     type: "lookup" | "ore_scan_ready" | "player_pos" | "state";
     x?: number;
     y?: number;
     worldId?: number;
     defeatedBosses?: string[];
+    enabledMods?: string[];
     presentTownNpcs?: string[];
-    target?: { name?: string; itemType?: number };
+    /** 背包里镐力最高的镐 */
+    bestPick?: { itemType: number; name: string; power: number };
+    /** NPC 在书里有条目时带上 Boss id 或城镇 NPC 名 */
+    target?: { kind?: string; name?: string; itemType?: number; boss?: string | null; town?: string | null };
   };
 
 export function pollGameEvent(): GameEvent | null {
@@ -296,12 +322,17 @@ export function pollGameEvent(): GameEvent | null {
   }
 }
 
-export function playClick(enabled: boolean): void {
-  if (enabled) api()?.playSfx(1);
+export function playClick(): void {
+  api()?.playSfx(1);
 }
 
-export function playVictory(enabled: boolean): void {
-  if (enabled) api()?.playSfx(2);
+export function playVictory(): void {
+  api()?.playSfx(2);
+}
+
+/** 占卜完成 */
+export function playDivined(): void {
+  api()?.playSfx(4);
 }
 
 export function requestOreScan(): void {
@@ -310,6 +341,10 @@ export function requestOreScan(): void {
 
 export function reloadOreScan(): boolean {
   return Boolean(api()?.reloadOreScan());
+}
+
+export function updateOres(event: GameEvent): boolean {
+  return Boolean(api()?.updateOres(JSON.stringify(event)));
 }
 
 export function loadTrackedGoals(): TrackedGoal[] {
@@ -338,37 +373,23 @@ export function updatePlayerPos(x: number, y: number): void {
   api()?.setPlayerPos(x, y);
 }
 
+const NO_SCAN: OreScanSummary = {
+  available: false,
+  worldId: 0,
+  worldName: "",
+  tilesX: 0,
+  tilesY: 0,
+  scannedAt: "",
+  playerCoord: "",
+  ores: [],
+  structures: [],
+};
+
 export function getOreScanSummary(): OreScanSummary {
-  const raw = api()?.oreScanSummary();
-  if (!raw) {
-    return {
-      available: false,
-      worldName: "",
-      worldSize: "",
-      scannedAt: "",
-      surfaceY: 0.25,
-      rockY: 0.42,
-      hellY: 0.9,
-      playerX: 0.5,
-      playerY: 0.25,
-      ores: [],
-    };
-  }
   try {
-    return JSON.parse(raw) as OreScanSummary;
+    return JSON.parse(api()?.oreScanSummary() ?? "") as OreScanSummary;
   } catch {
-    return {
-      available: false,
-      worldName: "",
-      worldSize: "",
-      scannedAt: "",
-      surfaceY: 0.25,
-      rockY: 0.42,
-      hellY: 0.9,
-      playerX: 0.5,
-      playerY: 0.25,
-      ores: [],
-    };
+    return NO_SCAN;
   }
 }
 
@@ -377,8 +398,10 @@ export function renderOreMapInfo(
   zoom = 1,
   centerX = 0.5,
   centerY = 0.5,
+  wide = 1,
+  focus?: number[],
 ): number[] {
-  return api()?.renderOreMapInfo(oreId, zoom, centerX, centerY) ?? [];
+  return api()?.renderOreMapInfo(oreId, zoom, centerX, centerY, wide, focus ?? []) ?? [];
 }
 
 export interface MapGestureState {
@@ -388,6 +411,18 @@ export interface MapGestureState {
   height: number;
   pressed: boolean;
   wheel: number;
+}
+
+/** 地图窗口里 (u, v) 处的矿块，没有就是 undefined。 */
+export function pickOre(u: number, v: number): { x: number; y: number } | undefined {
+  const [x, y] = api()?.pickOre?.(u, v) ?? [];
+  return x === undefined || y === undefined ? undefined : { x, y };
+}
+
+/** 那一块已经挖掉时，返回同一片里剩下最近的；挖完了返回 undefined。 */
+export function oreBlock(oreId: string, x: number, y: number): OreBlock | undefined {
+  const raw = api()?.oreBlock?.(oreId, x, y);
+  return raw ? JSON.parse(raw) as OreBlock : undefined;
 }
 
 export function oreHoverLabel(): string {
@@ -406,393 +441,3 @@ export function pollMapGesture(imageId: number, width = 0, height = 0): MapGestu
   }
   return events;
 }
-
-export const BOSS_STAGES: readonly BossStage[] = [
-  {
-    id: "pre-hm",
-    title: "阶段一 · 肉山前 (Pre-Hardmode)",
-    rows: [
-      [
-        {
-          id: "king_slime",
-          name: "史莱姆王",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "史莱姆王面具",
-          summon: "史莱姆王冠 / 史莱姆雨",
-          summonItems: ["史莱姆王冠"],
-          biome: "森林地表",
-          drops: ["凝胶", "皇家凝胶", "粘鞍"],
-        },
-      ],
-      [
-        {
-          id: "grand_thunder_bird",
-          name: "惊雷王鹰",
-          modKey: "thorium",
-          modLabel: "瑟银",
-          iconItem: "惊雷王鹰面具",
-          summon: "风暴信号弹",
-          summonItems: ["风暴信号弹"],
-          biome: "沙漠地表",
-          drops: ["砂石锭", "鹰雷爪"],
-        },
-        {
-          id: "eye_of_cthulhu",
-          name: "克苏鲁之眼",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "克苏鲁之眼面具",
-          summon: "可疑眼球（夜晚）",
-          summonItems: ["可疑眼球"],
-          biome: "任意地表",
-          drops: ["魔矿", "猩红矿", "克苏鲁护盾"],
-        },
-        {
-          id: "desert_scourge",
-          name: "荒漠灾虫",
-          enName: "Desert Scourge",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "荒漠灾虫面具",
-          summon: "荒漠吊坠（沙漠地表使用）",
-          summonItems: ["荒漠吊坠"],
-          biome: "沙漠",
-          desc: "灾厄首个 Boss，击杀后解锁沉沦之海 NPC「海王」与海棱晶装备。",
-          drops: ["海棱晶", "胜利碎片"],
-          tips: ["穿透类武器或手榴弹有奇效", "注意躲避沙暴冲刺与小沙虫"],
-        },
-      ],
-      [
-        {
-          id: "crabulon",
-          name: "菌生蟹",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "菌生蟹面具",
-          summon: "节肢动物芽孢",
-          summonItems: ["节肢动物芽孢"],
-          biome: "地下发光蘑菇",
-          drops: ["发光蘑菇", "真菌共生体"],
-        },
-        {
-          id: "eow_boc",
-          name: "世界吞噬怪 / 克脑",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "世界吞噬怪面具",
-          summon: "蠕虫诱饵 / 血腥脊椎",
-          summonItems: ["蠕虫诱饵", "血腥脊椎"],
-          biome: "腐化 / 猩红",
-          drops: ["暗影鳞片", "组织样本", "蠕虫围巾"],
-        },
-        {
-          id: "queen_jellyfish",
-          name: "水母皇后 / 花岗岩",
-          modKey: "thorium",
-          modLabel: "瑟银",
-          iconItem: "水母皇后面具",
-          summon: "水母共振器 / 不稳定核心",
-          summonItems: ["水母共振器", "不稳定核心"],
-          biome: "海洋 / 花岗岩",
-          drops: ["海蓝锭", "花岗岩能源核心"],
-        },
-      ],
-      [
-        {
-          id: "hive_mind",
-          name: "腐巢意志 / 血肉宿主",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "腐巢意志面具",
-          summon: "畸形肿瘤 / 血蠕虫诱饵 / 击杀腐化囊",
-          summonItems: ["畸形肿瘤", "血蠕虫诱饵"],
-          biome: "腐化 / 猩红",
-          drops: ["腐化锭", "组织样本"],
-        },
-        {
-          id: "skeletron",
-          name: "骷髅王",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "骷髅王面具",
-          summon: "夜晚对话地牢老人",
-          biome: "地牢入口",
-          drops: ["骨头", "村正大刀", "暗影钥匙"],
-        },
-      ],
-      [
-        {
-          id: "slime_god",
-          name: "史莱姆之神",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "史莱姆之神面具",
-          summon: "过载淤泥",
-          summonItems: ["过载淤泥"],
-          biome: "任意地表",
-          drops: ["纯净凝胶", "凝胶护符"],
-        },
-      ],
-      [
-        {
-          id: "wall_of_flesh",
-          name: "血肉墙（肉山）",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "血肉墙面具",
-          summon: "向导巫毒娃娃投入岩浆",
-          summonItems: ["向导巫毒娃娃"],
-          biome: "地狱",
-          drops: ["神锤", "战士徽章", "永夜刃"],
-        },
-      ],
-    ],
-  },
-  {
-    id: "hardmode",
-    title: "阶段二 · 肉山后 (Hardmode)",
-    rows: [
-      [
-        {
-          id: "mech_bosses",
-          name: "机械三王",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "机械骷髅王面具",
-          summon: "机械蠕虫 / 机械魔眼 / 机械骷髅头",
-          summonItems: ["机械蠕虫", "机械魔眼", "机械骷髅头"],
-          biome: "夜晚地表",
-          drops: ["神圣锭", "力量之魂", "视域之魂", "恐惧之魂"],
-        },
-        {
-          id: "cryogen",
-          name: "极地之灵",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "极地之灵面具",
-          summon: "极寒之匙",
-          summonItems: ["极寒之匙"],
-          biome: "雪原",
-          drops: ["寒元矿", "极地徽章"],
-        },
-      ],
-      [
-        {
-          id: "calamitas_clone",
-          name: "灾厄之影",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "灾厄之影面具",
-          summon: "荒芜之眼（夜晚）",
-          summonItems: ["荒芜之眼"],
-          biome: "任意地表",
-          drops: ["混乱精华", "硫磺火核心"],
-        },
-        {
-          id: "plantera",
-          name: "世纪之花",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "世纪之花面具",
-          summon: "破坏地下丛林世纪之花球茎 / 世纪之花花苞",
-          summonItems: ["世纪之花花苞"],
-          biome: "地下丛林",
-          drops: ["神庙钥匙", "种子弯刀", "泰拉刃"],
-        },
-        {
-          id: "golem",
-          name: "石巨人",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "石巨人面具",
-          summon: "神庙祭坛使用丛林蜥蜴电池",
-          summonItems: ["丛林蜥蜴电池"],
-          biome: "丛林神庙",
-          drops: ["甲虫外壳", "太阳石", "锯刃镐"],
-        },
-      ],
-      [
-        {
-          id: "lunatic_cultist",
-          name: "拜月教邪教徒",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "拜月教邪教徒面具",
-          summon: "击杀地牢门口邪教徒 / 幻海灵石",
-          summonItems: ["幻海灵石"],
-          biome: "地牢入口",
-          drops: ["远古操纵机"],
-        },
-        {
-          id: "moon_lord",
-          name: "月球领主",
-          modKey: "vanilla",
-          modLabel: "原版",
-          iconItem: "月亮领主面具",
-          summon: "击破四柱 / 天界符",
-          summonItems: ["天界符"],
-          biome: "任意地表",
-          drops: ["夜明矿", "彩虹猫之刃", "狂星之怒", "天顶剑"],
-        },
-      ],
-    ],
-  },
-  {
-    id: "post-ml",
-    title: "阶段三 · 月球领主后 (Post-Moon Lord)",
-    rows: [
-      [
-        {
-          id: "providence",
-          name: "亵渎天神",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "亵渎天神面具",
-          summon: "亵渎晶核（白天）",
-          summonItems: ["亵渎晶核"],
-          biome: "神圣 / 地狱",
-          drops: ["圣时之石", "龙蒿锭"],
-        },
-        {
-          id: "dog",
-          name: "神明吞噬者",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "神明吞噬者面具",
-          summon: "宇宙之虫",
-          summonItems: ["宇宙之虫"],
-          biome: "任意",
-          drops: ["宇宙锭", "星宇砧"],
-        },
-      ],
-      [
-        {
-          id: "yharon",
-          name: "丛林龙 · 犽戎",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "犽戎面具",
-          summon: "圣佑烬昭龙蛋",
-          summonItems: ["圣佑烬昭龙蛋"],
-          biome: "丛林",
-          drops: ["圣金源矿", "龙魂碎片"],
-        },
-        {
-          id: "supreme_calamitas",
-          name: "至尊灾厄女巫",
-          modKey: "calamity",
-          modLabel: "灾厄",
-          iconItem: "灾厄圣物",
-          summon: "硫磺火祭坛献祭灾厄尘",
-          summonItems: ["灾厄尘"],
-          biome: "任意",
-          drops: ["湮灭余烬", "灾厄圣物"],
-        },
-      ],
-    ],
-  },
-];
-
-export const ALL_BOSSES: readonly BossEntry[] = BOSS_STAGES.flatMap((s) => s.rows.flat());
-
-export const MOD_GUIDES: readonly ModGuide[] = [
-  {
-    id: "magic-storage",
-    tag: "仓储与合成",
-    title: "魔法存储（全中文手册与合成直达）",
-    subtitle: "Magic Storage",
-    modBit: 1 << 3,
-    summary:
-      "彻底告别翻几十个箱子！把所有物品集中存进电子网络，支持拼音搜索、直接调用仓库材料一键合成，以及全图远程存取。下方所有物品均可直接点击查看完整合成树。",
-    steps: [
-      {
-        step: "STEP 01",
-        title: "开荒最小可用套（肉山前第 1 天）",
-        desc: "做出 1 个「存储核心」+ 2~4 个「存储单元」紧挨着摆一起，立刻拥有 80~160 格可搜索大仓库。",
-        items: ["存储组件", "存储核心", "存储单元"],
-      },
-      {
-        step: "STEP 02",
-        title: "接入制作单元（免拿材料一键合成）",
-        desc: "紧贴网络摆 1 个「制作单元」，把工作台/熔炉/铁砧塞进顶部的制作站槽位，之后直接消耗仓库材料一键合成。",
-        items: ["制作单元", "存储连接器", "基础制作站"],
-      },
-      {
-        step: "STEP 03",
-        title: "用升级珠原地扩容（无需拆箱）",
-        desc: "拿着对应阶段的「存储升级珠」直接右键拍在旧存储单元上即可原地升级容量（40 -> 80 -> 120 -> 160 -> 240 -> 320 -> 640 格）。",
-        items: ["存储升级珠(魔金)", "存储升级珠(狱岩)", "存储升级珠(神圣)", "存储升级珠(泰拉)"],
-      },
-      {
-        step: "STEP 04",
-        title: "跨图远程存取（终极便利）",
-        desc: "放置「远程存储装置」并用「定位器」绑定「存储核心」，无论在地下探索还是在 Boss 场地都能随时开仓。",
-        items: ["远程存储装置", "定位器", "终极便携远程存储装置"],
-      },
-    ],
-  },
-  {
-    id: "improve-game",
-    tag: "护肝与建造",
-    title: "更好的体验（护肝神器与物品直达）",
-    subtitle: "Quality of Terraria (ImproveGame)",
-    modBit: 1 << 4,
-    summary:
-      "内置一键建平台、一键建筑魔杖、大背包、自动 Buff 药水袋与无限召唤物。大幅减少重复搭场地和整理背包的时间。",
-    steps: [
-      {
-        step: "STEP 01",
-        title: "肉山前快速搭建 Boss 战斗平台",
-        desc: "合成「平台魔杖」或「液体魔杖」，几秒拉出多层平台，配合大背包随时切换装备。",
-        items: ["木材", "工作台", "火把"],
-      },
-      {
-        step: "STEP 02",
-        title: "便携药水袋与自动 Buff",
-        desc: "堆叠 30 瓶常用 Buff 药水放进药水袋即可永久生效，打灾厄/瑟银 Boss 不再手忙脚乱。",
-        items: ["铁皮药水", "再生药水", "敏捷药水"],
-      },
-    ],
-  },
-  {
-    id: "ragnarok-balance",
-    tag: "职业与平衡",
-    title: "灾厄 × 瑟银 平衡联动包（手动汉化说明）",
-    subtitle: "Ragnarok + WHummus + Thrower Unification + Bard/Healer",
-    modBit: 1 << 1,
-    summary:
-      "Ragnarok 与 Thrower Unification 将瑟银的投手/吟游诗人/牧师职业无缝接入灾厄全流程，并统一了伤害倍率与月后毕业路线。",
-    steps: [
-      {
-        step: "STEP 01",
-        title: "前期双模组同步推进",
-        desc: "肉山前建议按『惊雷王鹰 -> 克眼 -> 荒漠灾虫 -> 菌生蟹 -> 骷髅王 -> 史莱姆之神』顺序推进，可同时拿齐两边饰品。",
-        items: ["永夜刃", "村正大刀", "狱石锭"],
-      },
-      {
-        step: "STEP 02",
-        title: "月后灾厄终极合成线",
-        desc: "击败月球领主后按『亵渎天神 -> 神明吞噬者 -> 丛林龙 -> 至尊灾厄』解锁宇宙锭与金源锭。",
-        items: ["天顶剑", "泰拉刃", "夜明矿"],
-      },
-    ],
-  },
-  {
-    id: "combat-qol",
-    tag: "战斗与工具",
-    title: "战斗与辅助小模组（汉化速查）",
-    subtitle: "Equipment Reforge / Summoners / Wing Slot / Boss Checklist",
-    modBit: 1 << 0,
-    summary:
-      "整合了专属翅膀饰品栏、召唤师辅助指令、快速重铸与 Boss 进度追踪，配合本魔典 F6 / K 快捷键可随时在游戏内查阅合成树。",
-    steps: [
-      {
-        step: "STEP 01",
-        title: "快捷键与指针直查",
-        desc: "在游戏内按 F6 打开/关闭阿卡西魔典；鼠标悬停在背包或箱子任意物品上按 K 直接跳转到它的完整合成树与原材料总计。",
-        items: ["天顶剑", "永夜刃", "泰拉闪耀靴"],
-      },
-    ],
-  },
-];

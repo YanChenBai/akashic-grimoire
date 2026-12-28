@@ -42,20 +42,6 @@ public partial class AkashicOverlaySystem : ModSystem
     private byte[] _spriteByteScratch = Array.Empty<byte>();
     private List<HudTrackedGoal> _hudGoals = new();
     private DateTime _hudGoalsMtime = DateTime.MinValue;
-    private HudOreScan? _hudOreScan;
-    private DateTime _hudOreScanMtime = DateTime.MinValue;
-    private int _hudPollCounter;
-    private bool _hudCollapsed;
-    private bool _prevHudLeftDown;
-    private int _hudX = -1;
-    private int _hudY = 295;
-    private bool _hudPosLoaded;
-    private bool _hudDragging;
-    private bool _hudDragMoved;
-    private int _hudDragStartMouseX;
-    private int _hudDragStartMouseY;
-    private int _hudDragStartX;
-    private int _hudDragStartY;
 
     private sealed class HudTrackedMat
     {
@@ -64,8 +50,18 @@ public partial class AkashicOverlaySystem : ModSystem
         public int Count { get; set; }
     }
 
+    /// <summary>在占卜地图上点选的那一块矿。</summary>
+    private sealed class HudPin
+    {
+        public int WorldId { get; set; }
+        public string Ore { get; set; } = "";
+        public int X { get; set; }
+        public int Y { get; set; }
+    }
+
     private sealed class HudTrackedGoal
     {
+        public HudPin? Pin { get; set; }
         public bool Active { get; set; }
         public string? PreferredOre { get; set; }
         public int OreRequest { get; set; }
@@ -73,34 +69,6 @@ public partial class AkashicOverlaySystem : ModSystem
         public int ItemType { get; set; }
         public string Name { get; set; } = "";
         public List<HudTrackedMat> Materials { get; set; } = new();
-    }
-
-    private sealed class HudOreEntry
-    {
-        public string Id { get; set; } = "";
-        public string Name { get; set; } = "";
-        public string ItemName { get; set; } = "";
-        public int[] Grid { get; set; } = Array.Empty<int>();
-        public int[]? Points { get; set; }
-    }
-
-    private sealed class HudOreScan
-    {
-        public int WorldId { get; set; }
-        public int MaxTilesX { get; set; }
-        public int MaxTilesY { get; set; }
-        public int GridW { get; set; }
-        public int GridH { get; set; }
-        public float SurfaceY { get; set; }
-        public float RockY { get; set; }
-        public float HellY { get; set; }
-        public List<HudOreEntry> Ores { get; set; } = new();
-    }
-
-    private sealed class HudPosRecord
-    {
-        public int X { get; set; }
-        public int Y { get; set; }
     }
 
     public override void PostSetupRecipes()
@@ -143,8 +111,7 @@ public partial class AkashicOverlaySystem : ModSystem
         if (!escape) _handlingEscape = false;
         if (!AkashicBridge.IsOpen)
         {
-            if (!Main.gameMenu && _mapBounds.Contains((int)(Main.mouseX / Main.UIScale), (int)(Main.mouseY / Main.UIScale)))
-                PlayerInput.LockVanillaMouseScroll("AkashicGrimoire");
+            _bookCapturesMouse = _bookPressed = false;
             return;
         }
         if (escape)
@@ -157,6 +124,7 @@ public partial class AkashicOverlaySystem : ModSystem
 
         PlayerInput.LockVanillaMouseScroll("AkashicGrimoire");
         PlayerInput.WritingText = true;
+        UpdateMouseCapture();
     }
 
     public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)
@@ -179,6 +147,7 @@ public partial class AkashicOverlaySystem : ModSystem
             "AkashicGrimoire: Grimoire Overlay",
             delegate
             {
+                RevealMouse();
                 if (AkashicBridge.IsOpen)
                 {
                     DrawGrimoireOverlay();
@@ -188,6 +157,18 @@ public partial class AkashicOverlaySystem : ModSystem
                     _prevScrollWheel = Mouse.GetState().ScrollWheelValue;
                     _prevKeyState = Keyboard.GetState();
                 }
+                return true;
+            },
+            InterfaceScaleType.None));
+
+        if (!AkashicBridge.IsOpen || !_bookCapturesMouse) return;
+        // These layers run after the book and would name whatever is behind it.
+        layers.RemoveAll(layer => layer.Name is "Vanilla: Mouse Over" or "Vanilla: Interact Item Icon");
+        layers.Insert(0, new LegacyGameInterfaceLayer(
+            "AkashicGrimoire: Mouse Guard",
+            delegate
+            {
+                HideMouse();
                 return true;
             },
             InterfaceScaleType.None));
@@ -206,6 +187,7 @@ public partial class AkashicOverlaySystem : ModSystem
             return;
 
         DrainLiveSpriteRequests();
+        _stock.Update(Main.LocalPlayer, pushToUi: true);
 
         int w = (int)AkashicNative.Width();
         int h = (int)AkashicNative.Height();
@@ -272,9 +254,13 @@ public partial class AkashicOverlaySystem : ModSystem
         }
 
         // Preserve capture outside the book, including the actual release coordinate.
-        float localX = (mx - destRect.X) * (float)LogicalW / destRect.Width;
-        float localY = (my - destRect.Y) * (float)LogicalH / destRect.Height;
-        AkashicNative.Mouse(localX, localY, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
+        // The guard compares against raw input, which uses Terraria's unscaled screen space.
+        float toScreenX = Main.screenWidth / (float)viewW, toScreenY = Main.screenHeight / (float)viewH;
+        _bookBounds = new Rectangle((int)(destRect.X * toScreenX), (int)(destRect.Y * toScreenY),
+            (int)Math.Ceiling(destRect.Width * toScreenX), (int)Math.Ceiling(destRect.Height * toScreenY));
+        _bookVisibleTicks = 3;
+        var page = viewport.ToPage(destRect, mx, my);
+        AkashicNative.Mouse(page.X, page.Y, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
         if (destRect.Contains(mx, my))
         {
             Main.LocalPlayer.mouseInterface = true;
@@ -284,35 +270,13 @@ public partial class AkashicOverlaySystem : ModSystem
 
         ForwardKeyboard(keyboard);
 
-        // Non-blocking async 60Hz tick & partial-rect GPU upload (0 bytes uploaded on idle frames,
-        // minimal dirty row band when typing/scrolling, zero main-thread blocking on worker frames!)
+        // Non-blocking 60Hz tick; only the rectangle that changed is uploaded, nothing on idle frames.
         int dirty = AkashicNative.TickAsync();
-        if ((dirty != 0 || needsInitialUpload) && _rgbaBuffer != null)
+        if ((dirty != 0 || needsInitialUpload) && _rgbaBuffer != null
+            && AkashicNative.CopyDirtyRect(_rgbaBuffer, (nuint)_rgbaBuffer.Length, needsInitialUpload ? 1 : 0, out var changed) != 0)
         {
-            if (AkashicNative.CopyDirtyRgba(
-                    _rgbaBuffer,
-                    (nuint)_rgbaBuffer.Length,
-                    needsInitialUpload ? 1 : 0,
-                    out uint y0,
-                    out uint y1) != 0 && y1 > y0 && y1 <= (uint)_texH)
-            {
-                int stride = _texW * 4;
-                int startByte = (int)y0 * stride;
-                int byteCount = (int)(y1 - y0) * stride;
-                if (y0 == 0 && y1 == (uint)_texH)
-                {
-                    _texture.SetData(_rgbaBuffer);
-                }
-                else
-                {
-                    _texture.SetData(
-                        0,
-                        new Rectangle(0, (int)y0, _texW, (int)(y1 - y0)),
-                        _rgbaBuffer,
-                        startByte,
-                        byteCount);
-                }
-            }
+            var area = new Rectangle((int)changed.X, (int)changed.Y, (int)changed.Width, (int)changed.Height);
+            _texture.SetData(0, area, _rgbaBuffer, 0, area.Width * area.Height * 4);
         }
 
         // Play authentic Terraria vanilla sound effects
@@ -331,70 +295,6 @@ public partial class AkashicOverlaySystem : ModSystem
         Main.spriteBatch.Draw(_texture, destRect, Color.White);
     }
 
-    private Point PositionTracker(int cardW, int cardH, int headerH, bool canCollapse = true)
-    {
-        EnsureHudPosLoaded();
-        if (_hudX < 0)
-        {
-            _hudX = Math.Max(12, Main.screenWidth - cardW - 18);
-        }
-        int x = Math.Clamp(_hudX, 8, Math.Max(8, Main.screenWidth - cardW - 8));
-        int y = Math.Clamp(_hudY, 8, Math.Max(8, Main.screenHeight - cardH - 8));
-        _hudX = x;
-        _hudY = y;
-
-        var headerRect = new Rectangle(x, y, cardW, headerH);
-
-        // Drag title bar to reposition anywhere; quick click on title bar toggles collapse!
-        bool leftDown = Main.mouseLeft;
-        bool pressedNow = leftDown && !_prevHudLeftDown;
-        bool releasedNow = !leftDown && _prevHudLeftDown;
-        _prevHudLeftDown = leftDown;
-
-        if (headerRect.Contains(Main.mouseX, Main.mouseY) || _hudDragging)
-        {
-            Main.LocalPlayer.mouseInterface = true;
-        }
-
-        if (pressedNow && headerRect.Contains(Main.mouseX, Main.mouseY))
-        {
-            _hudDragging = true;
-            _hudDragMoved = false;
-            _hudDragStartMouseX = Main.mouseX;
-            _hudDragStartMouseY = Main.mouseY;
-            _hudDragStartX = x;
-            _hudDragStartY = y;
-        }
-        else if (_hudDragging && leftDown)
-        {
-            int dx = Main.mouseX - _hudDragStartMouseX;
-            int dy = Main.mouseY - _hudDragStartMouseY;
-            if (Math.Abs(dx) >= 4 || Math.Abs(dy) >= 4)
-            {
-                _hudDragMoved = true;
-                _hudX = Math.Clamp(_hudDragStartX + dx, 8, Math.Max(8, Main.screenWidth - cardW - 8));
-                _hudY = Math.Clamp(_hudDragStartY + dy, 8, Math.Max(8, Main.screenHeight - cardH - 8));
-                x = _hudX;
-                y = _hudY;
-            }
-        }
-        else if (_hudDragging && releasedNow)
-        {
-            _hudDragging = false;
-            if (_hudDragMoved)
-            {
-                SaveHudPos(_hudX, _hudY);
-            }
-            else if (canCollapse && headerRect.Contains(Main.mouseX, Main.mouseY))
-            {
-                _hudCollapsed = !_hudCollapsed;
-                SoundEngine.PlaySound(SoundID.MenuTick);
-            }
-        }
-
-        return new Point(x, y);
-    }
-
     private static string FormatWorldCoord(int tx, int ty)
     {
         int midX = Main.maxTilesX / 2;
@@ -411,128 +311,33 @@ public partial class AkashicOverlaySystem : ModSystem
         return $"{h} · {v}";
     }
 
-    private Destination? FindDestination(HudOreEntry ore, int playerTx, int playerTy)
-    {
-        var scan = _hudOreScan;
-        if (scan == null) return null;
-        if (_destinations.TryGetValue(ore, out var cached)) return cached;
+    private static readonly JsonSerializerOptions HudJson = new() { PropertyNameCaseInsensitive = true };
+    private static string HudAnchorPath => Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "hud_pos.json");
 
-        int bestTx = -1;
-        int bestTy = -1;
-        double bestDist2 = double.MaxValue;
-
-        if (ore.Points is { Length: >= 2 })
-        {
-            for (int i = 0; i + 1 < ore.Points.Length; i += 2)
-            {
-                int tx = ore.Points[i] + 1;
-                int ty = ore.Points[i + 1] + 1;
-                double d2 = (double)(tx - playerTx) * (tx - playerTx) + (double)(ty - playerTy) * (ty - playerTy);
-                if (d2 < bestDist2)
-                {
-                    bestDist2 = d2;
-                    bestTx = tx;
-                    bestTy = ty;
-                }
-            }
-        }
-        else if (ore.Grid.Length >= scan.GridW * scan.GridH && scan.GridW > 0 && scan.GridH > 0)
-        {
-            // Pick nearest rich cell (preferring cells >= 25% of max density, fallback to nearest nonzero)
-            int maxV = 0;
-            for (int i = 0; i < ore.Grid.Length; i++)
-                if (ore.Grid[i] > maxV) maxV = ore.Grid[i];
-            int thresh = Math.Max(4, maxV / 4);
-
-            for (int pass = 0; pass < 2 && bestTx < 0; pass++)
-            {
-                int minV = pass == 0 ? thresh : 1;
-                for (int gy = 0; gy < scan.GridH; gy++)
-                {
-                    int row = gy * scan.GridW;
-                    for (int gx = 0; gx < scan.GridW; gx++)
-                    {
-                        if (ore.Grid[row + gx] < minV) continue;
-                        int tx = (int)((gx + 0.5f) / scan.GridW * scan.MaxTilesX);
-                        int ty = (int)((gy + 0.5f) / scan.GridH * scan.MaxTilesY);
-                        double d2 = (double)(tx - playerTx) * (tx - playerTx) + (double)(ty - playerTy) * (ty - playerTy);
-                        if (d2 < bestDist2)
-                        {
-                            bestDist2 = d2;
-                            bestTx = tx;
-                            bestTy = ty;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (bestTx < 0)
-            return null;
-
-        var result = new Destination(bestTx, bestTy, ore.Points is { Length: >= 2 });
-        _destinations[ore] = result;
-        return result;
-    }
-
-    private void EnsureHudPosLoaded()
-    {
-        if (_hudPosLoaded)
-            return;
-        _hudPosLoaded = true;
-        try
-        {
-            string path = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "hud_pos.json");
-            if (!File.Exists(path)) return;
-            var rec = JsonSerializer.Deserialize<HudPosRecord>(
-                File.ReadAllText(path),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (rec != null && rec.X >= 0 && rec.Y >= 0)
-            {
-                _hudX = rec.X;
-                _hudY = rec.Y;
-            }
-        }
-        catch
-        {
-            // Use default right-margin position
-        }
-    }
-
-    private static void SaveHudPos(int x, int y)
+    private static HudAnchor LoadHudAnchor()
     {
         try
         {
-            string dir = Path.Combine(AkashicBridge.GetResourceRootDir(), "data");
-            Directory.CreateDirectory(dir);
-            string path = Path.Combine(dir, "hud_pos.json");
-            File.WriteAllText(path, JsonSerializer.Serialize(new HudPosRecord { X = x, Y = y }));
+            if (File.Exists(HudAnchorPath) && JsonSerializer.Deserialize<HudAnchor>(File.ReadAllText(HudAnchorPath), HudJson) is { } saved)
+                return saved;
         }
-        catch
+        catch (Exception ex) when (ex is IOException or JsonException)
         {
-            // Non-fatal
+            // Fall back to the right edge
         }
+        return new HudAnchor { Right = true };
     }
 
-    private void RefreshHudOreScan()
+    private static void SaveHudAnchor(HudAnchor anchor)
     {
         try
         {
-            string path = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "ore_scan.json");
-            if (!File.Exists(path)) return;
-            DateTime mtime = File.GetLastWriteTimeUtc(path);
-            if (mtime == _hudOreScanMtime) return;
-            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var bytes = File.ReadAllBytes(path);
-            var scan = JsonSerializer.Deserialize<HudOreScan>(bytes, opts);
-            _hudOreScan = scan?.WorldId == Main.worldID ? scan : null;
-            _destinations.Clear();
-            _scanBytes = _hudOreScan == null ? Array.Empty<byte>() : bytes;
-            _hudOreScanMtime = mtime;
+            Directory.CreateDirectory(Path.GetDirectoryName(HudAnchorPath)!);
+            File.WriteAllText(HudAnchorPath, JsonSerializer.Serialize(anchor));
         }
-        catch
+        catch (IOException)
         {
-            // Ignore transient scan write contention
+            // The position just is not remembered
         }
     }
 
@@ -574,14 +379,7 @@ public partial class AkashicOverlaySystem : ModSystem
 
             try
             {
-                Texture2D? tex = null;
-                if (key < 0)
-                    tex = AkashicDataExporter.GetBossHead((-key - 1) / 2);
-                else if (key < TextureAssets.Item.Length)
-                {
-                    Main.instance.LoadItem(key);
-                    tex = TextureAssets.Item[key]?.Value;
-                }
+                var tex = AkashicPortraits.Find(key, out int itemType);
 
                 if (tex == null || tex.IsDisposed || tex.Width <= 0 || tex.Height <= 0)
                 {
@@ -589,7 +387,7 @@ public partial class AkashicOverlaySystem : ModSystem
                     continue;
                 }
 
-                var anim = key > 0 ? Main.itemAnimations[key] : null;
+                var anim = itemType > 0 ? Main.itemAnimations[itemType] : null;
                 Rectangle frame = anim != null ? anim.GetFrame(tex, 0) : tex.Bounds;
                 int fw = Math.Clamp(frame.Width, 1, tex.Width);
                 int fh = Math.Clamp(frame.Height, 1, tex.Height);

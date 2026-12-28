@@ -13,6 +13,7 @@ internal sealed class CraftingStock
     private Dictionary<int, long> _current = new();
     private int _frames;
     public int Revision { get; private set; }
+    private int _pushed = -1;
     private string? _rules;
 
     // 与图鉴导出器保持一致，每个产物只取第一条配方。
@@ -52,8 +53,10 @@ internal sealed class CraftingStock
         _frames = 0;
     }
 
-    public void Update(Player player, bool pushToUi = true)
+    /// <summary>悬浮窗和书共用一份库存。书开着时 pushToUi 为真，补发书还没收到的那一版。</summary>
+    public void Update(Player player, bool pushToUi)
     {
+        if (pushToUi && _pushed < 0) _frames = 0;
         bool firstFrame = _frames == 0;
         if (!firstFrame && --_frames > 0)
             return;
@@ -89,10 +92,13 @@ internal sealed class CraftingStock
 
         if (firstFrame || _last.Count != _current.Count || !MatchesLast())
         {
-            if (pushToUi)
-                AkashicBridge.PushState(JsonSerializer.Serialize(new { type = "crafting_stock", counts = _current }));
             Revision++;
             (_last, _current) = (_current, _last);
+        }
+        if (pushToUi && _pushed != Revision)
+        {
+            _pushed = Revision;
+            AkashicBridge.PushState(JsonSerializer.Serialize(new { type = "crafting_stock", counts = _last }));
         }
         _frames = 15;
     }

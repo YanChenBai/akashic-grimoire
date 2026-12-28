@@ -1,124 +1,111 @@
 #nullable enable
 using System;
-using AkashicGrimoire.Native;
+using System.Globalization;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Terraria;
-using Terraria.GameInput;
+using Terraria.Map;
+using static AkashicGrimoire.AkashicOreScanner;
 
 namespace AkashicGrimoire;
 
 public partial class AkashicOverlaySystem
 {
-    private const int MapWidth = 256, MapHeight = 144;
-    private byte[] _scanBytes = Array.Empty<byte>();
-    private byte[]? _mapPixels;
+    // 底图四周多画一圈，走动时只移动取样范围，走出这一圈才重画。
+    private const int MapSpare = 24;
+    private const int SheetWidth = TrackerCard.MapWidth + 2 * MapSpare, SheetHeight = TrackerCard.MapHeight + 2 * MapSpare;
+    private readonly Color[] _mapPixels = new Color[SheetWidth * SheetHeight];
     private Texture2D? _mapTexture;
-    private HudOreEntry? _cachedOre;
-    private Rectangle _mapBounds;
+    private int[]? _mapTiles;
     private Point _mapCenter;
-    private bool _mapHidden;
-    private bool _mapUnavailable;
-    private float _tilesPerPixel = 2f;
-    private int _mapWheel;
+    private int _mapAge;
 
-    private void DrawTrackerMap(int x, int y, int tx, int ty, HudOreEntry ore, Destination target, int wheel)
+    private void DrawTrackerMap(Rectangle area, Point player, OreSpec ore, Point target)
     {
-        _mapBounds = new Rectangle(x, y, MapWidth, MapHeight);
-        if (_mapBounds.Contains(Main.mouseX, Main.mouseY))
+        int dx = player.X - _mapCenter.X, dy = player.Y - _mapCenter.Y;
+        if (_mapTexture == null || _mapTexture.IsDisposed || _mapTiles != ore.Tiles || ++_mapAge >= 60
+            || Math.Abs(dx) > MapSpare || Math.Abs(dy) > MapSpare)
         {
-            Main.LocalPlayer.mouseInterface = true;
-            PlayerInput.LockVanillaMouseScroll("AkashicGrimoire");
-            if (wheel != 0)
-            {
-                float next = Math.Clamp(_tilesPerPixel * (wheel > 0 ? .5f : 2f), .5f, 4f);
-                if (next != _tilesPerPixel) _cachedOre = null;
-                _tilesPerPixel = next;
-            }
+            RefreshMapTexture(ore, player);
+            dx = dy = 0;
         }
+        var source = new Rectangle(MapSpare + dx, MapSpare + dy, area.Width, area.Height);
+        Main.spriteBatch.Draw(_mapTexture, area, source, Color.White);
 
-        // 512 × 288 的底图只在缓存边界、换矿、缩放或快照更新后重建。
-        float scale = _tilesPerPixel;
-        int dx = (int)Math.Round((tx - _mapCenter.X) / scale);
-        int dy = (int)Math.Round((ty - _mapCenter.Y) / scale);
-        if (!_mapUnavailable && (_cachedOre != ore || _mapTexture == null || _mapTexture.IsDisposed
-            || Math.Abs(dx) >= MapWidth / 2 || Math.Abs(dy) >= MapHeight / 2))
-        {
-            if (RefreshMapTexture(ore, tx, ty))
-            {
-                _mapCenter = new Point(tx, ty);
-                _cachedOre = ore;
-                dx = dy = 0;
-            }
-            else _mapUnavailable = true;
-        }
-        if (_mapUnavailable || _mapTexture == null)
-        {
-            Label("请更新客户端运行库", x + 12, y + 56, 216, Gold, .8f);
-            return;
-        }
-        var source = new Rectangle(MapWidth / 2 + dx, MapHeight / 2 + dy, MapWidth, MapHeight);
-        Main.spriteBatch.Draw(_mapTexture, _mapBounds, source, Color.White);
-
-        int cx = x + MapWidth / 2, cy = y + MapHeight / 2;
-        var delta = new Vector2(target.X - tx, target.Y - ty) / scale;
-        float ratio = Math.Max(Math.Abs(delta.X) / (MapWidth / 2 - 9), Math.Abs(delta.Y) / (MapHeight / 2 - 9));
+        var center = area.Center;
+        var delta = new Vector2(target.X - player.X, target.Y - player.Y);
+        float ratio = Math.Max(Math.Abs(delta.X) / (area.Width / 2 - 9), Math.Abs(delta.Y) / (area.Height / 2 - 9));
         var end = delta / Math.Max(1f, ratio);
         float length = end.Length();
+        var gold = new Color(255, 214, 120);
         if (length > 6)
         {
             var unit = end / length;
-            for (float d = 8; d < length - 6; d += 6)
-                Fill(cx + (int)(unit.X * d), cy + (int)(unit.Y * d), 2, 2, Gold);
-            int ex = cx + (int)end.X, ey = cy + (int)end.Y;
+            for (float d = 8; d < length - 8; d += 6)
+                Fill(new Rectangle(center.X + (int)(unit.X * d), center.Y + (int)(unit.Y * d), 2, 2), gold);
+            int ex = center.X + (int)end.X, ey = center.Y + (int)end.Y;
             if (ratio > 1)
             {
+                // 目标在图外，箭头贴边指过去
                 var normal = new Vector2(-unit.Y, unit.X);
-                for (int i = 0; i <= 6; i++)
+                for (int i = 0; i <= 7; i++)
                     for (int j = -i / 2; j <= i / 2; j++)
                     {
                         var offset = normal * j - unit * i;
-                        Fill(ex + (int)offset.X, ey + (int)offset.Y, 2, 2, Gold);
+                        Fill(new Rectangle(ex + (int)offset.X, ey + (int)offset.Y, 2, 2), gold);
                     }
             }
             else
             {
-                for (int i = -5; i <= 5; i++)
-                {
-                    int inset = 5 - Math.Abs(i);
-                    Fill(ex + i, ey - inset, 1, 1, Gold);
-                    Fill(ex + i, ey + inset, 1, 1, Gold);
-                }
+                // 四个角框住要挖的那一块，不盖住它
+                foreach (int sx in new[] { -1, 1 })
+                    foreach (int sy in new[] { -1, 1 })
+                    {
+                        Fill(new Rectangle(ex + (sx < 0 ? -6 : 3), ey + 6 * sy, 4, 1), gold);
+                        Fill(new Rectangle(ex + 6 * sx, ey + (sy < 0 ? -6 : 3), 1, 4), gold);
+                    }
             }
         }
-
-        Fill(cx - 5, cy - 1, 11, 3, Color.Black);
-        Fill(cx - 1, cy - 5, 3, 11, Color.Black);
-        Fill(cx - 5, cy, 11, 1, Ivory);
-        Fill(cx, cy - 5, 1, 11, Ivory);
-        Fill(cx - 1, cy - 1, 3, 3, new Color(255, 82, 74));
-        Fill(x + 5, y + MapHeight - 22, 66, 18, Color.Black * .76f);
-        Label($"宽 {MapWidth * scale:0} 格", x + 9, y + MapHeight - 21, 60, Muted, .64f);
+        Fill(new Rectangle(center.X - 5, center.Y - 1, 11, 3), Color.Black);
+        Fill(new Rectangle(center.X - 1, center.Y - 5, 3, 11), Color.Black);
+        Fill(new Rectangle(center.X - 4, center.Y, 9, 1), Color.White);
+        Fill(new Rectangle(center.X, center.Y - 4, 1, 9), Color.White);
+        Fill(new Rectangle(center.X - 1, center.Y - 1, 3, 3), new Color(232, 72, 72));
     }
 
-    private bool RefreshMapTexture(HudOreEntry ore, int tx, int ty)
+    private void RefreshMapTexture(OreSpec ore, Point player)
     {
-        int index = _hudOreScan?.Ores.IndexOf(ore) ?? -1;
-        if (index < 0) return false;
-        _mapPixels ??= new byte[MapWidth * MapHeight * 16];
-        try
-        {
-            if (AkashicNative.HudMap(_scanBytes, (nuint)_scanBytes.Length, (nuint)index, tx, ty,
-                _tilesPerPixel, _mapPixels, (nuint)_mapPixels.Length) != 1) return false;
-        }
-        catch (Exception ex) when (ex is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException)
-        {
-            Mod.Logger.Warn("Tracker map unavailable", ex);
-            return false;
-        }
+        _mapCenter = player;
+        _mapTiles = ore.Tiles;
+        _mapAge = 0;
+        int left = player.X - SheetWidth / 2, top = player.Y - SheetHeight / 2;
+        for (int y = 0; y < SheetHeight; y++)
+            for (int x = 0; x < SheetWidth; x++)
+                _mapPixels[y * SheetWidth + x] = Terrain(left + x, top + y);
+        OreMinimap.Mark(_mapPixels, SheetWidth, left, top, ore.Tiles, Main.maxTilesY, ore.IsPointTreasure, MarkColor(ore.ColorHex));
         if (_mapTexture == null || _mapTexture.IsDisposed)
-            _mapTexture = new Texture2D(Main.instance.GraphicsDevice, MapWidth * 2, MapHeight * 2);
+            _mapTexture = new Texture2D(Main.instance.GraphicsDevice, SheetWidth, SheetHeight);
         _mapTexture.SetData(_mapPixels);
-        return true;
+    }
+
+    /// <summary>游戏自己的小地图颜色压暗，没探索过的地方不透露地形。</summary>
+    private static Color Terrain(int x, int y)
+    {
+        if ((uint)x >= Main.maxTilesX || (uint)y >= Main.maxTilesY) return Color.Black;
+        var tile = Main.Map[x, y];
+        if (tile.Light == 0) return new Color(18, 15, 16);
+        var color = MapHelper.GetMapTileXnaColor(ref tile);
+        return new Color(14 + color.R / 2, 12 + color.G / 2, 12 + color.B / 2);
+    }
+
+    /// <summary>与 native/src/ore_map.rs 的 mark_color 相同：偏暗的矿提亮到能从地形里跳出来。</summary>
+    private static Color MarkColor(string hex)
+    {
+        if (!int.TryParse(hex.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int value)) value = 0xf5c84b;
+        int r = value >> 16 & 255, g = value >> 8 & 255, b = value & 255;
+        float luma = r * .3f + g * .59f + b * .11f;
+        float lift = Math.Max(0, (150 - luma) / (255 - luma));
+        int Raise(int v) => (int)(v + (255 - v) * lift);
+        return new Color(Raise(r), Raise(g), Raise(b));
     }
 }

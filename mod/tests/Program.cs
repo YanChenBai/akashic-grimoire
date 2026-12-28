@@ -2,6 +2,12 @@ using System;
 using System.Collections.Generic;
 using AkashicGrimoire;
 
+if (args is ["preview", var file])
+{
+    HudTests.Preview(file);
+    return;
+}
+
 var stock = new Dictionary<int,long> { [1] = 1, [2] = 3, [4] = 2 };
 Ingredient[] items = [new(1,"bar",4), new(2,"ore",2), new(4,"gem",2), new(5,"crystal",3)];
 Smelt recipe = new(2, [new(2,"ore",3), new(3,"fuel",1)]);
@@ -35,3 +41,7 @@ stock[1] = 4;
 stock[2] = 2;
 plan = Build();
 Check(!plan.NeedsSmelting && plan.Ready == plan.Total, "finished bars replace raw ore");
+
+OreTests.Run(Check);
+HudTests.Run(Check);
+BookTests.Run(Check);

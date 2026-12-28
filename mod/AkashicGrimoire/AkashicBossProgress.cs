@@ -18,42 +18,65 @@ public sealed class AkashicBossProgress : ModSystem
     {
         if (Main.dedServ) return;
 
-        _flags.Add(("king_slime", () => NPC.downedSlimeKing));
-        _flags.Add(("eye_of_cthulhu", () => NPC.downedBoss1));
-        _flags.Add(("eow_boc", () => NPC.downedBoss2));
-        _flags.Add(("skeletron", () => NPC.downedBoss3));
-        _flags.Add(("wall_of_flesh", () => Main.hardMode));
-        _flags.Add(("mech_bosses", () => NPC.downedMechBoss1 && NPC.downedMechBoss2 && NPC.downedMechBoss3));
-        _flags.Add(("plantera", () => NPC.downedPlantBoss));
-        _flags.Add(("golem", () => NPC.downedGolemBoss));
-        _flags.Add(("lunatic_cultist", () => NPC.downedAncientCultist));
-        _flags.Add(("moon_lord", () => NPC.downedMoonlord));
+        void Vanilla(string id, Func<bool> read) => _flags.Add((id, read));
+        Vanilla("king_slime", () => NPC.downedSlimeKing);
+        Vanilla("eye_of_cthulhu", () => NPC.downedBoss1);
+        Vanilla("eow_boc", () => NPC.downedBoss2);
+        Vanilla("queen_bee", () => NPC.downedQueenBee);
+        Vanilla("skeletron", () => NPC.downedBoss3);
+        Vanilla("deerclops", () => NPC.downedDeerclops);
+        Vanilla("wall_of_flesh", () => Main.hardMode);
+        Vanilla("queen_slime", () => NPC.downedQueenSlime);
+        Vanilla("mech_bosses", () => NPC.downedMechBoss1 && NPC.downedMechBoss2 && NPC.downedMechBoss3);
+        Vanilla("plantera", () => NPC.downedPlantBoss);
+        Vanilla("golem", () => NPC.downedGolemBoss);
+        Vanilla("duke_fishron", () => NPC.downedFishron);
+        Vanilla("empress", () => NPC.downedEmpressOfLight);
+        Vanilla("lunatic_cultist", () => NPC.downedAncientCultist);
+        Vanilla("moon_lord", () => NPC.downedMoonlord);
 
+        // "+" joins flags that must all be set.
         Bind("CalamityMod", "DownedBossSystem",
             ("desert_scourge", "downedDesertScourge"), ("crabulon", "downedCrabulon"),
             ("hive_mind", "downedHiveMind"), ("hive_mind", "downedPerforator"),
             ("slime_god", "downedSlimeGod"), ("cryogen", "downedCryogen"),
-            ("calamitas_clone", "downedCalamitasClone"), ("providence", "downedProvidence"),
-            ("dog", "downedDoG"), ("yharon", "downedYharon"), ("supreme_calamitas", "downedCalamitas"));
+            ("aquatic_scourge", "downedAquaticScourge"), ("brimstone_elemental", "downedBrimstoneElemental"),
+            ("calamitas_clone", "downedCalamitasClone"), ("leviathan", "downedLeviathan"),
+            ("astrum_aureus", "downedAstrumAureus"), ("plaguebringer", "downedPlaguebringer"),
+            ("ravager", "downedRavager"), ("astrum_deus", "downedAstrumDeus"),
+            ("profaned_guardians", "downedGuardians"), ("dragonfolly", "downedDragonfolly"),
+            ("providence", "downedProvidence"), ("sentinels", "downedCeaselessVoid+downedStormWeaver+downedSignus"),
+            ("polterghast", "downedPolterghast"), ("old_duke", "downedBoomerDuke"),
+            ("dog", "downedDoG"), ("yharon", "downedYharon"), ("exo_mechs", "downedExoMechs"),
+            ("supreme_calamitas", "downedCalamitas"));
         Bind("ThoriumMod", "ThoriumWorld",
-            ("grand_thunder_bird", "downedTheGrandThunderBird"),
-            ("queen_jellyfish", "downedQueenJellyfish"), ("queen_jellyfish", "downedGraniteEnergyStorm"));
+            ("grand_thunder_bird", "downedTheGrandThunderBird"), ("queen_jellyfish", "downedQueenJellyfish"),
+            ("viscount", "downedViscount"), ("granite_storm", "downedGraniteEnergyStorm"),
+            ("buried_champion", "downedBuriedChampion"), ("star_scouter", "downedStarScouter"),
+            ("borean_strider", "downedBoreanStrider"), ("fallen_beholder", "downedFallenBeholder"),
+            ("lich", "downedLich"), ("forgotten_one", "downedForgottenOne"),
+            ("primordials", "downedThePrimordials"));
     }
 
-    private void Bind(string modName, string typeName, params (string Id, string Member)[] entries)
+    private void Bind(string modName, string typeName, params (string Id, string Members)[] entries)
     {
         if (!ModLoader.TryGetMod(modName, out var mod)) return;
         var type = mod.Code.GetType($"{modName}.{typeName}");
-        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public;
-        foreach (var (id, member) in entries)
+        foreach (var (id, members) in entries)
         {
-            if (type?.GetProperty(member, flags)?.GetMethod is { ReturnType: var result } getter && result == typeof(bool))
-                _flags.Add((id, getter.CreateDelegate<Func<bool>>()));
-            else if (type?.GetField(member, flags) is { FieldType: var fieldType } field && fieldType == typeof(bool))
-                _flags.Add((id, () => field.GetValue(null) is true));
-            else
-                Mod.Logger.Warn($"Missing boss flag: {modName}.{typeName}.{member}");
+            var reads = Array.ConvertAll(members.Split('+'), member => Reader(type, member));
+            if (Array.IndexOf(reads, null) >= 0) Mod.Logger.Warn($"Missing boss flag: {modName}.{typeName}.{members}");
+            else _flags.Add((id, () => Array.TrueForAll(reads, read => read!())));
         }
+    }
+
+    private static Func<bool>? Reader(Type? type, string member)
+    {
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public;
+        if (type?.GetProperty(member, flags)?.GetMethod is { ReturnType: var result } getter && result == typeof(bool))
+            return getter.CreateDelegate<Func<bool>>();
+        return type?.GetField(member, flags) is { FieldType: var kind } field && kind == typeof(bool)
+            ? () => field.GetValue(null) is true : null;
     }
 
     internal HashSet<string> ReadDefeated()

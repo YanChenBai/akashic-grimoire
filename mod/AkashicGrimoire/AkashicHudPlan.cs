@@ -12,14 +12,15 @@ public partial class AkashicOverlaySystem
     private readonly Dictionary<int, Smelt?> _smelts = new();
     private readonly Dictionary<int, string> _tileOres = new();
     private HudTrackedGoal? _planGoal;
-    private HudOreScan? _planScan;
+    private int _planOres;
     private int _stockRevision;
+    /// <summary>用浮窗的左右按钮换过矿后，不再强制指向点选的那一块。</summary>
+    private bool _pinOff;
     private GatheringPlan _plan = new();
 
     private void ResetHudPlan()
     {
         _planGoal = null;
-        _planScan = null;
         _plan = new();
         _smelts.Clear();
         _tileOres.Clear();
@@ -32,10 +33,9 @@ public partial class AkashicOverlaySystem
 
     private string? LocateOre(Ingredient item)
     {
-        if (_hudOreScan == null) return null;
         string? id = ContentSamples.ItemsByType.TryGetValue(item.Type, out var sample)
             ? _tileOres.GetValueOrDefault(sample.createTile) : null;
-        return _hudOreScan.Ores.Find(o => o.Id == id || o.ItemName == item.Name || o.Name == item.Name)?.Id;
+        return AkashicOreNetSync.Ores.FirstOrDefault(o => o.Tiles.Length > 0 && (o.Id == id || o.ItemName == item.Name || o.Name == item.Name))?.Id;
     }
 
     private Smelt? SmeltingRecipe(Ingredient mat)
@@ -62,14 +62,15 @@ public partial class AkashicOverlaySystem
 
     private void UpdatePlan(HudTrackedGoal goal)
     {
-        if (goal == _planGoal && _planScan == _hudOreScan && _stockRevision == _stock.Revision) return;
-        bool same = _planGoal != null && _planScan != null && goal.Id == _planGoal.Id && goal.OreRequest == _planGoal.OreRequest;
+        if (goal == _planGoal && _planOres == AkashicOreNetSync.Version && _stockRevision == _stock.Revision) return;
+        if (goal.Id != _planGoal?.Id || goal.OreRequest != _planGoal.OreRequest) _pinOff = false;
+        bool same = _planGoal != null && _plan.Current != null && goal.Id == _planGoal.Id && goal.OreRequest == _planGoal.OreRequest;
         string? preferred = same ? _plan.Current?.OreId : goal.PreferredOre;
         var old = _plan;
         _plan = GatheringPlan.Build(goal.Materials.Select(m => new Ingredient(m.ItemType, m.Name, m.Count)),
             _stock.GetOwnedCount, SmeltingRecipe, LocateOre, preferred);
         _planGoal = goal;
-        _planScan = _hudOreScan;
+        _planOres = AkashicOreNetSync.Version;
         _stockRevision = _stock.Revision;
         if (same && old.Current != null && old.Current.OreId != _plan.Current?.OreId)
             Terraria.Audio.SoundEngine.PlaySound(SoundID.MenuTick);

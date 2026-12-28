@@ -1,0 +1,516 @@
+// 全书共用的状态：当前页、筛选、库存、清单、世界进度和地脉摘要。页面只读这里、调用这里的动作。
+import { batch, createMemo, createRoot, createSignal } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
+import { onFrame } from "@pocketjs/framework/solid/lifecycle";
+import type { FeedHandle, ScrollHandle } from "@pocketjs/framework/ui";
+import {
+  filterPointer,
+  findItemIdByName,
+  getItemDetail,
+  getOreScanSummary,
+  itemRef,
+  loadTrackedGoals,
+  oreBlock,
+  playClick,
+  playDivined,
+  playVictory,
+  pollGameEvent,
+  reloadOreScan,
+  requestOreScan,
+  saveTrackedGoals,
+  searchItems,
+  setFilterOpen,
+  topGlyphChars,
+  updateOres,
+  updatePlayerPos,
+  type ItemDetail,
+  type OreSummaryItem,
+  type TrackedGoal,
+  type TrackedMaterial,
+  type TreeNode,
+} from "./bridge.ts";
+import { planCraft, type CraftingRules, type Requirement } from "./crafting.ts";
+import { CLASS_GUIDES, CLASS_STAGES, type ClassStageId } from "./classes.ts";
+import { ALL_BOSSES } from "./data/bosses.ts";
+import { FLOWS, type FlowId } from "./data/flows.ts";
+import { MOD_GUIDES } from "./data/guides.ts";
+import { npcOf, PYLONS, TOWN_NPCS } from "./data/npcs.ts";
+import { ORE_TIERS } from "./data/ores.ts";
+import { prefetchBody, prefetchFonts } from "./fonts.ts";
+import { linkOf } from "./links.ts";
+import { mapCenter, mapZoomLevel } from "./mapGesture.ts";
+import type { PlayMod } from "./mods.ts";
+
+export type TabId = "items" | "flows" | "classes" | "guides" | "ores" | "npcs" | "tracker" | "events";
+export type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
+export type ClassFilterId = "all" | "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
+export type FilterId = "source" | "category" | "class";
+export type EventKind = "look" | "boss" | "home" | "scan";
+
+export interface EventRecord {
+  key: number;
+  time: string;
+  kind: EventKind;
+  /** 物品名、Boss id 或 NPC 名 */
+  subject: string;
+  count: number;
+}
+
+export const ALL_SOURCES = 0b11111;
+const FIRST_BATCH = 40;
+const NEXT_BATCH = 60;
+const MOST_ROWS = 1200;
+/** 停止打字约 150ms 后才查，免得每个键都搜一遍。 */
+const SEARCH_DELAY = 9;
+/** 占卜结束由游戏通知；一直没回应时，20 秒后恢复按钮。 */
+const SCAN_TIMEOUT = 1200;
+const MAX_EVENTS = 60;
+/** 书打开约半秒后再准备别的页面。启动时会先跑几帧，游戏在等，不能放在那里。 */
+const WARM_AT = 30;
+/** 地脉地图的窗口大小 */
+export const ORE_MAP = { width: 697, height: 320 };
+
+const clock = (): string => {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+};
+
+export const app = createRoot(() => {
+  const [tab, setTab] = createSignal<TabId>("items");
+  const [toast, setToast] = createSignal("");
+  const [warm, setWarm] = createSignal(false);
+  let toastFrames = 0;
+  const say = (text: string) => {
+    toastFrames = 110;
+    setToast(text);
+  };
+
+  // ---------- 图鉴 ----------
+  const [query, setQuery] = createSignal("");
+  const [sources, setSources] = createSignal(ALL_SOURCES);
+  const [category, setCategory] = createSignal<CatId>("all");
+  const [classFilter, setClassFilter] = createSignal<ClassFilterId>("all");
+  const [limit, setLimit] = createSignal(FIRST_BATCH);
+  const [menu, showMenu] = createSignal<FilterId | null>(null);
+  let typed = "";
+  let typedFrames = 0;
+  let itemFeed: FeedHandle | undefined;
+  let detailScroll: ScrollHandle | undefined;
+
+  const setMenu = (id: FilterId | null) => {
+    setFilterOpen(id !== null);
+    showMenu(id);
+  };
+  const results = createMemo(() => searchItems(query(), sources(), category(), 0, limit(), classFilter()));
+  const refilter = (change: () => void) => {
+    batch(() => {
+      change();
+      setLimit(FIRST_BATCH);
+    });
+    const first = results().items[0];
+    if (first) itemFeed?.toKey(first.id, "start");
+  };
+  const typeQuery = (text: string) => {
+    typed = text;
+    typedFrames = SEARCH_DELAY;
+  };
+  const loadMore = () => {
+    const most = Math.min(results().total, MOST_ROWS);
+    if (limit() < most) queueMicrotask(() => setLimit((rows) => Math.min(most, Math.max(rows, results().items.length) + NEXT_BATCH)));
+  };
+
+  const first = (itemRef("永夜刃") ?? itemRef("天顶剑"))?.id ?? "";
+  const [history, setHistory] = createSignal({ ids: [first], at: 0 });
+  const selectedId = () => history().ids[history().at] ?? "";
+  const openItem = (id: string | undefined | null) => {
+    if (!id) return say("图鉴里没有这件物品");
+    playClick();
+    batch(() => {
+      setTab("items");
+      if (id === selectedId()) return;
+      const { ids, at } = history();
+      const next = [...ids.slice(0, at + 1), id].slice(-25);
+      setHistory({ ids: next, at: next.length - 1 });
+    });
+    detailScroll?.scrollTo(0, false);
+  };
+  const openItemNamed = (name: string) => openItem(itemRef(name)?.id);
+  const travel = (step: -1 | 1) => {
+    const { ids, at } = history();
+    if (!ids[at + step]) return;
+    playClick();
+    setHistory({ ids, at: at + step });
+    detailScroll?.scrollTo(0, false);
+  };
+  const detail = createMemo<ItemDetail | null>(() => getItemDetail(selectedId()));
+
+  // ---------- 世界进度 ----------
+  const [worldDefeated, setWorldDefeated] = createSignal<Record<string, boolean>>({});
+  const [stamps, setStamps] = createSignal<Record<string, boolean>>({});
+  const defeated = createMemo<Record<string, boolean>>(() => ({ ...stamps(), ...worldDefeated() }));
+  const [enabledMods, setEnabledMods] = createSignal<readonly string[]>();
+  const [presentNpcs, setPresentNpcs] = createSignal<Record<string, boolean>>({});
+  const [bestPick, setBestPick] = createSignal<{ itemType: number; name: string; power: number }>();
+  let world: number | undefined;
+
+  const [events, setEvents] = createSignal<EventRecord[]>([]);
+  let eventKey = 0;
+  const record = (kind: EventKind, subject: string) => setEvents((list) => {
+    const again = kind === "look" ? list.find((event) => event.kind === "look" && event.subject === subject) : undefined;
+    const next = { key: ++eventKey, time: clock(), kind, subject, count: (again?.count ?? 0) + 1 };
+    return [next, ...list.filter((event) => event !== again)].slice(0, MAX_EVENTS);
+  });
+
+  const toggleStamp = (id: string) => {
+    if (stamps()[id]) {
+      playClick();
+      setStamps(({ [id]: _, ...rest }) => rest);
+    } else {
+      playVictory();
+      setStamps((all) => ({ ...all, [id]: true }));
+    }
+  };
+
+  // ---------- 流程 ----------
+  const [flowId, setFlowId] = createSignal<FlowId>("bosses");
+  const [flowMods, setFlowMods] = createSignal<Record<PlayMod, boolean>>({ vanilla: true, calamity: true, thorium: true });
+  const [bossId, setBossId] = createSignal("");
+  const [orePick, setOrePick] = createSignal<{ kind: "ore" | "pick"; name: string }>();
+  /** 每个步骤列表展开的那一步；没记录时由页面决定默认展开哪步 */
+  const [openSteps, setOpenSteps] = createStore<Record<string, string | null>>({});
+  const openBoss = (id: string) => {
+    playClick();
+    batch(() => {
+      setTab("flows");
+      setFlowId("bosses");
+      setBossId(id);
+      const boss = ALL_BOSSES.find((entry) => entry.id === id);
+      if (boss && !flowMods()[boss.modKey as PlayMod]) setFlowMods((mods) => ({ ...mods, [boss.modKey]: true }));
+    });
+  };
+
+  // ---------- 职业 / 手册 / NPC ----------
+  const [classId, setClassId] = createSignal("overview");
+  const [stageId, setStageId] = createSignal<ClassStageId | null>(null);
+  const [branch, setBranch] = createSignal(0);
+  const [guide, setGuide] = createSignal(0);
+  const [npcMode, setNpcMode] = createSignal<"pylons" | "list">("pylons");
+  const [pylonId, setPylonId] = createSignal(PYLONS[0]!.id);
+  const [combo, setCombo] = createSignal(0);
+  const [npcName, setNpcName] = createSignal("");
+  const [npcMod, setNpcMod] = createSignal<"all" | PlayMod>("all");
+  const openPylon = (id: string, group = 0) => {
+    playClick();
+    batch(() => {
+      setTab("npcs");
+      setNpcMode("pylons");
+      setPylonId(id);
+      setCombo(group);
+    });
+  };
+  const openNpc = (name: string) => {
+    playClick();
+    batch(() => {
+      setTab("npcs");
+      setNpcMode("list");
+      setNpcName(name);
+      if (npcMod() !== "all" && npcOf(name)?.modKey !== npcMod()) setNpcMod("all");
+    });
+  };
+
+  // ---------- 地脉 ----------
+  // 玩家每走一步摘要都会变。按 id 合并，保留原对象，列表和图标才不会整批重建。
+  const [scan, setScan] = createStore({ summary: getOreScanSummary() });
+  const [scanRevision, bumpScan] = createSignal(0);
+  const [scanning, setScanning] = createSignal(false);
+  const [oreMode, setOreMode] = createSignal<"ores" | "structures">("ores");
+  const [oreMod, setOreMod] = createSignal<"all" | PlayMod>("all");
+  const [oreId, setOreId] = createSignal("");
+  const [focused, setFocused] = createSignal(-1);
+  const [view, applyView] = createSignal({ zoom: 1, x: 0.5, y: 0.5 });
+  let scanFrames = 0;
+  /** 玩家自己点的占卜才写进事件记录 */
+  let asked = false;
+  let playerX = -1;
+  let playerY = -1;
+  const refreshScan = () => batch(() => {
+    const next = getOreScanSummary();
+    // 换了世界而新的占卜还没好，旧地图不能拿来用
+    const stale = next.available && world !== undefined && next.worldId !== world;
+    setScan("summary", reconcile(stale ? { ...next, available: false, ores: [], structures: [] } : next, { key: "id" }));
+    bumpScan((n) => n + 1);
+  });
+  const divine = () => {
+    playClick();
+    setScanning(true);
+    asked = true;
+    scanFrames = SCAN_TIMEOUT;
+    requestOreScan();
+  };
+  /** 世界比地图窗口宽多少倍 */
+  const mapWide = () => {
+    const { tilesX, tilesY } = scan.summary;
+    return tilesY ? Math.max(1, tilesX / tilesY / (ORE_MAP.width / ORE_MAP.height)) : 1;
+  };
+  const setView = (zoom: number, x: number, y: number) => {
+    const level = mapZoomLevel(zoom);
+    const [cx, cy] = mapCenter(level, x, y, mapWide());
+    applyView({ zoom: level, x: cx, y: cy });
+  };
+  /** 手势自己保证光标下的位置不动，这里不再收边。 */
+  const moveView = (zoom: number, x: number, y: number) => applyView({ zoom, x, y });
+  const resetView = () => {
+    setFocused(-1);
+    setView(1, 0.5, 0.5);
+  };
+  const player = () => ({ x: playerX < 0 ? 0.5 : playerX, y: playerY < 0 ? 0.5 : playerY });
+  const oreNamed = (name: string): OreSummaryItem | undefined => {
+    const { ores } = scan.summary;
+    const alias = name.endsWith("锭") ? `${name.slice(0, -1)}矿` : name;
+    return ores.find((ore) => ore.itemName === name || ore.name === name) ?? ores.find((ore) => ore.itemName === alias || ore.name === alias);
+  };
+  /** 材料本身是矿、锭，或直接由某种矿做成。 */
+  const oreFor = (material: TrackedMaterial): OreSummaryItem | undefined =>
+    oreNamed(material.name) ?? (material.id ? getItemDetail(material.id)?.tree.map((part) => oreNamed(part.name)).find(Boolean) : undefined);
+  const showOre = (id: string) => {
+    playClick();
+    batch(() => {
+      resetView();
+      setOreMode("ores");
+      setOreMod("all");
+      setOreId(id);
+      setTab("ores");
+    });
+  };
+
+  // ---------- 库存与清单 ----------
+  const [rules, setRules] = createSignal<CraftingRules>({ yields: {}, groups: {}, members: {} });
+  const [stock, setStock] = createSignal<Record<number, number>>();
+  const have = (itemType: number) => stock()?.[itemType] ?? 0;
+  // 同一页库存更新时复用深层配方，切换物品时才丢掉。
+  const deepRecipes = createMemo(() => {
+    void selectedId();
+    return new Map<string, TreeNode[]>();
+  });
+  const plan = createMemo(() => {
+    const item = detail();
+    const counts = stock();
+    if (!item || !counts) return null;
+    const cache = deepRecipes();
+    return planCraft(item, counts, rules(), (id) => {
+      if (!cache.has(id)) cache.set(id, getItemDetail(id)?.tree ?? []);
+      return cache.get(id)!;
+    });
+  });
+  const materials = createMemo<Requirement[]>(() => plan()?.materials ?? detail()?.totalMaterials ?? []);
+
+  const [goals, writeGoals] = createSignal<TrackedGoal[]>(loadTrackedGoals());
+  const [goalId, setGoalId] = createSignal("");
+  const saveGoals = (next: TrackedGoal[]) => {
+    writeGoals(next);
+    saveTrackedGoals(next);
+  };
+  const goalOf = (id: string) => goals().find((goal) => goal.id === id);
+  const isGathering = (goal: TrackedGoal) => goal.materials.length === 1 && goal.materials[0]!.itemType === goal.itemType;
+  const craftMaterials = (item: ItemDetail, quantity: number) =>
+    planCraft(item, stock() ?? {}, rules(), (id) => getItemDetail(id)?.tree ?? [], quantity).materials
+      .map(({ id, name, itemType, count }) => ({ id, name, itemType, count }));
+  const addGoal = (id: string) => {
+    const item = getItemDetail(id);
+    if (!item || goalOf(id)) return;
+    playClick();
+    const needed = item.tree.length ? craftMaterials(item, 1) : [{ id, itemType: item.itemType, name: item.name, count: 1 }];
+    const active = !goals().some((goal) => goal.active);
+    saveGoals([...goals(), { id, itemType: item.itemType, name: item.name, materials: needed, active }]);
+    setGoalId(id);
+    say(`已加入清单：${item.name}`);
+  };
+  const gatherGoal = (name: string): TrackedGoal | undefined => {
+    const ref = itemRef(name);
+    if (!ref) return undefined;
+    const count = Math.min(9999, have(ref.itemType) + (oreNamed(name)?.isPointTreasure ? 5 : 50));
+    return { ...ref, name, materials: [{ ...ref, name, count }], active: true };
+  };
+  /** 采矿目标：从现有库存之外再采一批，免得一加入就显示完成。 */
+  const trackOre = (name: string) => {
+    const goal = gatherGoal(name);
+    if (!goal || goalOf(goal.id)) return;
+    playClick();
+    saveGoals([...goals().map((other) => ({ ...other, active: false })), goal]);
+    setGoalId(goal.id);
+    say(`正在追踪：${name}`);
+  };
+  const removeGoal = (id: string) => {
+    playClick();
+    saveGoals(goals().filter((goal) => goal.id !== id));
+  };
+  const setActiveGoal = (id: string | null) => {
+    playClick();
+    saveGoals(goals().map((goal) => ({ ...goal, active: goal.id === id })));
+  };
+  /** 让悬浮窗改为指向某种矿。请求号递增，同一种矿再点一次也会生效。 */
+  const navigateGoal = (goal: TrackedGoal, ore: OreSummaryItem) => {
+    playClick();
+    saveGoals(goals().map((item) => item.id === goal.id
+      ? { ...item, active: true, pin: undefined, preferredOre: ore.id, oreRequest: (item.oreRequest ?? 0) + 1 }
+      : { ...item, active: false }));
+    say(`悬浮窗改为追踪：${ore.name}`);
+  };
+  /** 正在追踪的目标里点选的矿块。别的世界里点的不算。 */
+  const pin = () => {
+    const chosen = goals().find((goal) => goal.active)?.pin;
+    return chosen?.worldId === scan.summary.worldId ? chosen : undefined;
+  };
+  /** 点选的矿块现在在哪，挖掉后跟到同一片里剩下的。玩家走动时方位跟着变。 */
+  const blockOf = (ore: string, x: number, y: number) => {
+    void scanRevision();
+    return oreBlock(ore, x, y);
+  };
+  /** 只追踪地图上点选的这一块。正在做的东西用得到这种矿就记在它名下，否则记在这种矿的采集目标上。 */
+  const trackBlock = (ore: OreSummaryItem, x: number, y: number) => {
+    const using = goals().find((goal) => goal.active && goal.materials.some((material) => !(have(material.itemType) >= material.count) && oreFor(material)?.id === ore.id));
+    const id = itemRef(ore.itemName)?.id;
+    const goal = using ?? (id ? goalOf(id) : undefined) ?? gatherGoal(ore.itemName);
+    if (!goal) return;
+    playClick();
+    const pinned: TrackedGoal = {
+      ...goal, active: true, preferredOre: ore.id, oreRequest: (goal.oreRequest ?? 0) + 1,
+      pin: { worldId: scan.summary.worldId, ore: ore.id, x, y },
+    };
+    const others = goals().map((other) => other.id === goal.id ? pinned : { ...other, active: false });
+    saveGoals(goalOf(goal.id) ? others : [...others, pinned]);
+    setGoalId(goal.id);
+    say(`悬浮窗改为指向这一处${ore.name}`);
+  };
+  const untrackBlock = () => {
+    playClick();
+    saveGoals(goals().map(({ pin: chosen, ...goal }) => goal.active ? goal : { ...goal, pin: chosen }));
+  };
+  const quantityOf = (goal: TrackedGoal) => goal.quantity ?? (isGathering(goal) ? goal.materials[0]!.count : 1);
+  const setQuantity = (goal: TrackedGoal, value: number) => {
+    const quantity = Math.min(9999, Math.max(1, Math.trunc(value)));
+    if (!Number.isFinite(quantity) || quantity === quantityOf(goal)) return;
+    const item = isGathering(goal) ? null : getItemDetail(goal.id);
+    const needed = isGathering(goal)
+      ? [{ ...goal.materials[0]!, count: quantity }]
+      : item?.tree.length ? craftMaterials(item, quantity) : null;
+    if (!needed) return;
+    playClick();
+    saveGoals(goals().map((entry) => entry.id === goal.id ? { ...goal, quantity, materials: needed } : entry));
+  };
+  const clearGoals = () => {
+    playClick();
+    saveGoals([]);
+  };
+
+  const switchTab = (next: TabId) => {
+    if (tab() === next) return;
+    playClick();
+    setMenu(null);
+    setTab(next);
+    if (next === "ores" && !scan.summary.available && !scanning()) divine();
+  };
+
+  // ---------- 每帧 ----------
+  const receive = () => {
+    const event = pollGameEvent();
+    if (event?.type === "state") {
+      batch(() => {
+        const joined = world !== event.worldId;
+        world = event.worldId;
+        if (joined) {
+          setStamps({});
+          setEvents([]);
+        }
+        if (event.enabledMods) setEnabledMods(event.enabledMods);
+        if (event.defeatedBosses) {
+          const before = worldDefeated();
+          // 进世界时的进度是旧事，只记之后新打的
+          if (!joined) for (const id of event.defeatedBosses) if (!before[id]) record("boss", id);
+          setWorldDefeated(Object.fromEntries(event.defeatedBosses.map((id) => [id, true])));
+        }
+        if (event.presentTownNpcs) {
+          const before = presentNpcs();
+          if (!joined) for (const name of event.presentTownNpcs) if (!before[name] && npcOf(name)) record("home", name);
+          setPresentNpcs(Object.fromEntries(event.presentTownNpcs.map((name) => [name, true])));
+        }
+        setBestPick(event.bestPick);
+        if (joined) refreshScan();
+      });
+    } else if (event?.type === "crafting_rules") {
+      setRules(event);
+    } else if (event?.type === "crafting_stock") {
+      setStock(event.counts);
+    } else if (event?.type === "lookup" && event.target?.name) {
+      const { name, kind, boss, town } = event.target;
+      if (kind === "npc") {
+        const link = linkOf(name);
+        if (boss || link?.kind === "boss") openBoss(boss || link!.target);
+        else if (town || link?.kind === "npc") openNpc(town || link!.target);
+        else say(`书里没有「${name}」的条目`);
+        return;
+      }
+      const id = itemRef(name)?.id ?? findItemIdByName(name);
+      if (id) {
+        record("look", getItemDetail(id)?.name ?? name);
+        openItem(id);
+      } else say(`图鉴里没有「${name}」`);
+    } else if (event?.type === "ore_scan_state") {
+      scanFrames = event.busy ? SCAN_TIMEOUT : 0;
+      setScanning(event.busy);
+    } else if (event?.type === "ore_tiles") {
+      if (updateOres(event)) refreshScan();
+    } else if (event?.type === "ore_scan_ready") {
+      reloadOreScan();
+      if (asked) {
+        record("scan", "");
+        playDivined();
+      }
+      asked = false;
+      scanFrames = 0;
+      setScanning(false);
+      refreshScan();
+    } else if (event?.type === "player_pos" && typeof event.x === "number" && typeof event.y === "number") {
+      if (event.x === playerX && event.y === playerY) return;
+      playerX = event.x;
+      playerY = event.y;
+      updatePlayerPos(playerX, playerY);
+      refreshScan();
+    }
+  };
+
+  let frames = 0;
+  const start = () => onFrame(() => {
+    // 覆盖约九成物品名的常用字，搜索时基本不用再重建字形表
+    if (frames === 0) prefetchBody(topGlyphChars(650));
+    if (frames <= WARM_AT && frames++ === WARM_AT) {
+      setWarm(true);
+      prefetchFonts(JSON.stringify([ALL_BOSSES, FLOWS, ORE_TIERS, TOWN_NPCS, PYLONS, MOD_GUIDES, CLASS_GUIDES, CLASS_STAGES]));
+    }
+    // 按 Esc 时由游戏关掉下拉框
+    if (menu() && filterPointer()?.length === 0) showMenu(null);
+    if (toastFrames > 0 && --toastFrames === 0) setToast("");
+    if (typedFrames > 0 && --typedFrames === 0 && query() !== typed) refilter(() => setQuery(typed));
+    if (scanFrames > 0 && --scanFrames === 0 && scanning()) {
+      reloadOreScan();
+      setScanning(false);
+      refreshScan();
+    }
+    receive();
+  });
+
+  return {
+    start, warm, tab, switchTab, toast, say,
+    query, typeQuery, sources, setSources, category, setCategory, classFilter, setClassFilter, refilter, menu, setMenu, results, loadMore,
+    selectedId, history, openItem, openItemNamed, travel, detail, plan, materials,
+    setItemFeed: (handle: FeedHandle) => { itemFeed = handle; },
+    setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
+    defeated, worldDefeated, toggleStamp, enabledMods, presentNpcs, bestPick, events, setEvents,
+    flowId, setFlowId, flowMods, setFlowMods, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,
+    classId, setClassId, stageId, setStageId, branch, setBranch, guide, setGuide,
+    npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,
+    summary: () => scan.summary, scanRevision, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
+    view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, pin, blockOf, trackBlock, untrackBlock,
+    stock, have, goals, goalOf, goalId, setGoalId, isGathering, addGoal, trackOre, removeGoal, setActiveGoal, navigateGoal, quantityOf, setQuantity, clearGoals,
+  };
+});

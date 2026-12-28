@@ -2,6 +2,7 @@
 //! for Terraria tModLoader FNA `Texture2D` in-game rendering.
 
 mod catalog;
+mod compass;
 mod engine;
 pub mod ffi;
 mod font;

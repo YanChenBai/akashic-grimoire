@@ -1,6 +1,6 @@
 //! Dynamic Windows system CJK font rasterizer emitting PocketJS FONT ATLAS v3 blobs.
 
-use std::{collections::HashMap, fs};
+use std::{cell::OnceCell, collections::HashMap, fs};
 
 use fontdue::{Font, FontSettings};
 
@@ -15,6 +15,8 @@ type GlyphCacheKey = (u32, u8, bool, u8);
 pub(crate) struct RuntimeFontProvider {
     regular: Option<Font>,
     bold: Option<Font>,
+    /// Segoe UI Symbol, read the first time YaHei lacks a mark such as "✓".
+    symbols: OnceCell<Option<Font>>,
     glyph_cache: HashMap<GlyphCacheKey, (u8, Vec<u8>)>,
 }
 
@@ -39,6 +41,7 @@ impl RuntimeFontProvider {
         Self {
             regular,
             bold,
+            symbols: OnceCell::new(),
             glyph_cache: HashMap::with_capacity(2048),
         }
     }
@@ -113,8 +116,15 @@ impl RuntimeFontProvider {
                     } else {
                         self.regular.as_ref()
                     };
+                    let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
+                    let font = font.filter(|f| f.has_glyph(ch)).or_else(|| {
+                        self.symbols
+                            .get_or_init(|| load_first_font(&[r"C:\Windows\Fonts\seguisym.ttf"]))
+                            .as_ref()
+                            .filter(|f| f.has_glyph(ch))
+                            .or(font)
+                    });
                     let adv = if let Some(f) = font {
-                        let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
                         let (metrics, bitmap) = f.rasterize(ch, px_scale);
                         let adv = (metrics.advance_width / f32::from(density))
                             .round()

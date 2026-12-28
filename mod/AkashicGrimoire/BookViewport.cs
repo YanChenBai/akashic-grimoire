@@ -28,6 +28,11 @@ internal readonly struct BookViewport(
         return new Rectangle((screenWidth - w) / 2, (screenHeight - h) / 2, w, h);
     }
 
+    /// <summary>屏幕像素中心对应的书页坐标。贴图正好铺满 bounds，画在哪里就点在哪里。</summary>
+    public Vector2 ToPage(Rectangle bounds, int x, int y) => new(
+        (x + 0.5f - bounds.X) * width / bounds.Width,
+        (y + 0.5f - bounds.Y) * height / bounds.Height);
+
     public int AdjustZoom(int zoom, int steps)
     {
         // 到达屏幕上限后，反向滚动一格就能缩小。

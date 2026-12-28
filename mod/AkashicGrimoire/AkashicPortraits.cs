@@ -1,0 +1,145 @@
+#nullable enable
+using System;
+using System.Linq;
+using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Content;
+using Terraria;
+using Terraria.GameContent;
+using Terraria.ID;
+using Terraria.ModLoader;
+
+namespace AkashicGrimoire;
+
+/// <summary>
+/// 界面用一个整数向游戏要图标。编号分段与 ui/sprite.tsx、native/src/sprites.rs 相同；
+/// 置灰由原生端完成，这里只需找到原图。
+/// </summary>
+internal static class AkashicPortraits
+{
+    private const int FirstNpc = -10_001;
+    private const int GrayItems = -1_000_000;
+
+    // 顺序与 ui/data/bosses.ts 的 ALL_BOSSES 一致。一个条目写了多个名字时用第一张找得到的头像。
+    private static readonly (string Id, string[] Npcs)[] Bosses =
+    {
+        ("grand_thunder_bird", new[] { "ThoriumMod/TheGrandThunderBird" }),
+        ("king_slime", new[] { "KingSlime" }),
+        ("desert_scourge", new[] { "CalamityMod/DesertScourgeHead" }),
+        ("eye_of_cthulhu", new[] { "EyeofCthulhu" }),
+        ("crabulon", new[] { "CalamityMod/Crabulon" }),
+        ("eow_boc", new[] { "EaterofWorldsHead" }),
+        ("queen_jellyfish", new[] { "ThoriumMod/QueenJellyfish" }),
+        ("viscount", new[] { "ThoriumMod/Viscount" }),
+        ("hive_mind", new[] { "CalamityMod/HiveMind", "CalamityMod/PerforatorHive" }),
+        ("queen_bee", new[] { "QueenBee" }),
+        ("skeletron", new[] { "SkeletronHead" }),
+        ("deerclops", new[] { "Deerclops" }),
+        ("granite_storm", new[] { "ThoriumMod/GraniteEnergyStorm" }),
+        ("buried_champion", new[] { "ThoriumMod/BuriedChampion" }),
+        ("slime_god", new[] { "CalamityMod/SlimeGodCore" }),
+        ("star_scouter", new[] { "ThoriumMod/StarScouter" }),
+        ("wall_of_flesh", new[] { "WallofFlesh" }),
+        ("borean_strider", new[] { "ThoriumMod/BoreanStrider" }),
+        ("fallen_beholder", new[] { "ThoriumMod/FallenBeholder" }),
+        ("queen_slime", new[] { "QueenSlimeBoss" }),
+        ("cryogen", new[] { "CalamityMod/Cryogen" }),
+        ("aquatic_scourge", new[] { "CalamityMod/AquaticScourgeHead" }),
+        ("mech_bosses", new[] { "SkeletronPrime" }),
+        ("brimstone_elemental", new[] { "CalamityMod/BrimstoneElemental" }),
+        ("lich", new[] { "ThoriumMod/Lich" }),
+        ("calamitas_clone", new[] { "CalamityMod/CalamitasClone" }),
+        ("plantera", new[] { "Plantera" }),
+        ("leviathan", new[] { "CalamityMod/Leviathan", "CalamityMod/Anahita" }),
+        ("astrum_aureus", new[] { "CalamityMod/AstrumAureus" }),
+        ("golem", new[] { "GolemHead", "Golem" }),
+        ("forgotten_one", new[] { "ThoriumMod/ForgottenOne" }),
+        ("duke_fishron", new[] { "DukeFishron" }),
+        ("plaguebringer", new[] { "CalamityMod/PlaguebringerGoliath" }),
+        ("empress", new[] { "HallowBoss" }),
+        ("ravager", new[] { "CalamityMod/RavagerBody" }),
+        ("lunatic_cultist", new[] { "CultistBoss" }),
+        ("astrum_deus", new[] { "CalamityMod/AstrumDeusHead" }),
+        ("moon_lord", new[] { "MoonLordHead", "MoonLordCore" }),
+        ("profaned_guardians", new[] { "CalamityMod/ProfanedGuardianCommander" }),
+        ("dragonfolly", new[] { "CalamityMod/Dragonfolly" }),
+        ("providence", new[] { "CalamityMod/Providence" }),
+        ("primordials", new[] { "ThoriumMod/DreamEater", "ThoriumMod/SlagFury" }),
+        ("sentinels", new[] { "CalamityMod/Signus", "CalamityMod/CeaselessVoid" }),
+        ("polterghast", new[] { "CalamityMod/Polterghast" }),
+        ("old_duke", new[] { "CalamityMod/OldDuke" }),
+        ("dog", new[] { "CalamityMod/DevourerofGodsHead" }),
+        ("yharon", new[] { "CalamityMod/Yharon" }),
+        ("exo_mechs", new[] { "CalamityMod/AresBody", "CalamityMod/ThanatosHead", "CalamityMod/Apollo" }),
+        ("supreme_calamitas", new[] { "CalamityMod/SupremeCalamitas" }),
+    };
+
+    // 顺序与 ui/data/npcs.ts 的 TOWN_NPCS 一致。
+    private static readonly (string Name, string Npc)[] TownNpcs =
+    {
+        ("商人", "Merchant"), ("护士", "Nurse"), ("军火商", "ArmsDealer"), ("树妖", "Dryad"), ("向导", "Guide"),
+        ("爆破专家", "Demolitionist"), ("服装商", "Clothier"), ("哥布林工匠", "GoblinTinkerer"), ("巫师", "Wizard"),
+        ("机械师", "Mechanic"), ("圣诞老人", "SantaClaus"), ("松露人", "Truffle"), ("蒸汽朋克人", "Steampunker"),
+        ("染料商", "DyeTrader"), ("派对女孩", "PartyGirl"), ("机器侠", "Cyborg"), ("油漆工", "Painter"),
+        ("巫医", "WitchDoctor"), ("海盗", "Pirate"), ("发型师", "Stylist"), ("渔夫", "Angler"), ("税官", "TaxCollector"),
+        ("酒馆老板", "DD2Bartender"), ("高尔夫球手", "Golfer"), ("动物学家", "BestiaryGirl"), ("公主", "Princess"),
+        ("大法师", "CalamityMod/Archmage"), ("强盗", "CalamityMod/Bandit"), ("硫磺火女巫", "CalamityMod/BrimstoneWitch"),
+        ("海王", "CalamityMod/SeaKing"),
+        ("铁匠", "ThoriumMod/Blacksmith"), ("鞋匠", "ThoriumMod/Cobbler"), ("迷途僵尸", "ThoriumMod/ConfusedZombie"),
+        ("厨师", "ThoriumMod/Cook"), ("荒漠侍僧", "ThoriumMod/DesertAcolyte"), ("潜水员", "ThoriumMod/Diverman"),
+        ("德鲁伊", "ThoriumMod/Druid"), ("牧师", "ThoriumMod/Spiritualist"), ("赏金猎人", "ThoriumMod/Tracker"),
+        ("武器大师", "ThoriumMod/WeaponMaster"),
+    };
+
+    /// <summary>itemType 大于 0 表示这是物品贴图，可能带动画帧。</summary>
+    internal static Texture2D? Find(int key, out int itemType)
+    {
+        itemType = key > 0 ? key : key <= GrayItems ? GrayItems - key : 0;
+        if (itemType > 0)
+        {
+            if (itemType >= TextureAssets.Item.Length) return null;
+            Main.instance.LoadItem(itemType);
+            return TextureAssets.Item[itemType]?.Value;
+        }
+        var head = key <= FirstNpc ? TownHead(FirstNpc - key) : BossHead((-key - 1) / 2);
+        head?.Wait();
+        return head?.Value;
+    }
+
+    private static Asset<Texture2D>? BossHead(int index)
+    {
+        if ((uint)index >= Bosses.Length) return null;
+        foreach (string name in Bosses[index].Npcs)
+        {
+            int type = NpcType(name);
+            if (type <= 0) continue;
+            int head = ContentSamples.NpcsByNetId.TryGetValue(type, out var npc) ? npc.GetBossHeadTextureIndex() : -1;
+            if (head < 0 && type < NPCID.Sets.BossHeadTextures.Length) head = NPCID.Sets.BossHeadTextures[type];
+            if ((uint)head < TextureAssets.NpcHeadBoss.Length) return TextureAssets.NpcHeadBoss[head];
+        }
+        return null;
+    }
+
+    private static Asset<Texture2D>? TownHead(int index)
+    {
+        int type = (uint)index < TownNpcs.Length ? NpcType(TownNpcs[index].Npc) : 0;
+        int head = type > 0 ? NPC.TypeToDefaultHeadIndex(type) : 0;
+        return head > 0 && head < TextureAssets.NpcHead.Length ? TextureAssets.NpcHead[head] : null;
+    }
+
+    /// <summary>这个 NPC 在书里对应的 Boss 或城镇 NPC，都不是时两项为空。</summary>
+    internal static (string? Boss, string? Town) Entry(NPC npc)
+    {
+        // 长虫的身体跟着头走
+        int head = npc.realLife >= 0 && npc.realLife < Main.maxNPCs ? Main.npc[npc.realLife].type : npc.type;
+        foreach (var (id, names) in Bosses)
+            foreach (string name in names)
+                if (NpcType(name) is > 0 and var type && (type == npc.type || type == head)) return (id, null);
+        foreach (var (name, id) in TownNpcs)
+            if (NpcType(id) is > 0 and var type && type == npc.type) return (null, name);
+        return default;
+    }
+
+    private static int NpcType(string name) => name.Contains('/')
+        ? ModContent.TryFind<ModNPC>(name, out var found) ? found.Type : 0
+        : NPCID.Search.TryGetId(name, out int type) ? type : 0;
+}

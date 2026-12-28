@@ -229,13 +229,11 @@ public static class AkashicBridge
         }
     }
 
-    public static void Close()
+    public static void Close(bool silent = false)
     {
-        if (IsOpen)
-        {
-            IsOpen = false;
-            SoundEngine.PlaySound(SoundID.MenuClose);
-        }
+        if (!IsOpen) return;
+        IsOpen = false;
+        if (!silent) SoundEngine.PlaySound(SoundID.MenuClose);
     }
 
     public static void PushPlayerPosition()

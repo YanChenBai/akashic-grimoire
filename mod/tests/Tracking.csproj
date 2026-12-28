@@ -6,5 +6,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../AkashicGrimoire/GatheringPlan.cs" />
+    <Compile Include="../AkashicGrimoire/OreTiles.cs" />
+    <Compile Include="../AkashicGrimoire/OreMinimap.cs" />
+    <Compile Include="../AkashicGrimoire/TrackerCard.cs" />
+    <Compile Include="../AkashicGrimoire/BookViewport.cs" />
   </ItemGroup>
 </Project>

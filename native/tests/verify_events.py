@@ -1,0 +1,145 @@
+"""What the game sends while the book is open: stock, NPC lookups, world changes and mined ore.
+
+Run like verify_map.py. No sprites are uploaded, so frames only differ by what an event changed.
+"""
+import base64
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+
+from verify_map import TABS, click, dll, frame, mouse, pkb, push, root, same, tick
+
+TABS["npcs"] = (500, 31)
+PAGE = (154, 120, 2008, 1390)
+MAP = (610, 470, 2000, 900)
+
+
+def tab_is(image, name):
+    """The open tab stands taller than the painted ones, in parchment color."""
+    r, g, b = image.getpixel((2 * TABS[name][0], 32))[:3]
+    return r > 200 and g > 190 and b > 150
+
+
+def pack(runs):
+    out, at = bytearray(), 0
+    for start, length in runs:
+        for value in (start - at, length):
+            while value > 127:
+                out.append(value & 127 | 128)
+                value >>= 7
+            out.append(value)
+        at = start + length
+    return base64.b64encode(out).decode()
+
+
+def slowest(count=6):
+    worst = 0
+    for _ in range(count):
+        start = time.perf_counter()
+        tick(1)
+        worst = max(worst, time.perf_counter() - start)
+    return worst * 1000
+
+
+def state(world):
+    push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": [], "presentTownNpcs": []})
+    tick(4)
+
+
+def verify(world):
+    tick(30)
+    state(world["worldId"])
+    mouse(700, 740)
+
+    # Owned materials show up next to the ingredients.
+    before = frame()
+    push({"type": "crafting_rules", "yields": {}, "groups": {}, "members": {}})
+    push({"type": "crafting_stock", "counts": {"154": 999, "331": 999, "209": 999}})
+    tick(12)
+    assert not same(before, frame("stock"), PAGE), "The stock must reach the item page"
+
+    # A looked up NPC opens its own page, not an item with a similar name.
+    push({"type": "lookup", "target": {"kind": "npc", "name": "向导", "town": "向导"}})
+    tick(12)
+    assert tab_is(frame("lookup-npc"), "npcs")
+    push({"type": "lookup", "target": {"kind": "npc", "name": "Eye", "boss": "eye_of_cthulhu"}})
+    tick(12)
+    assert tab_is(frame("lookup-boss"), "flows")
+    push({"type": "lookup", "target": {"kind": "npc", "name": "克苏鲁之脑"}})
+    tick(12)
+    assert tab_is(frame(), "flows")
+
+    # Walking with the map open stays smooth although every compass turns.
+    click(*TABS["ores"])
+    worst = 0
+    for step in range(12):
+        push({"type": "player_pos", "x": 0.2 + step * 0.05, "y": 0.3})
+        worst = max(worst, slowest())
+    assert worst < 400, f"a step took {worst:.0f} ms"
+
+    # Mined out: the ore leaves the map without a new scan file.
+    ore = world["ores"][1]
+    click(180, 224)
+    mouse(700, 740)
+    tick(10)
+    full = frame("tiles-before")
+    height = world["maxTilesY"]
+    push({"type": "ore_tiles", "worldId": world["worldId"] + 1, "ores": [{**ore, "tiles": pack([(5000 * height + 900, 1)])}]})
+    tick(10)
+    assert same(full, frame(), MAP), "Edits of another world must be ignored"
+    push({"type": "ore_tiles", "worldId": world["worldId"], "ores": [{**ore, "tiles": pack([(5000 * height + 900, 1)])}]})
+    tick(10)
+    assert not same(full, frame("tiles-after"), MAP)
+    push({"type": "ore_scan_ready"})
+    push({"type": "player_pos", "x": 0.2 + 11 * 0.05 + 0.001, "y": 0.3})
+    push({"type": "player_pos", "x": 0.2 + 11 * 0.05, "y": 0.3})
+    tick(20)
+    assert same(full, frame("tiles-reloaded"), MAP)
+
+    # The old map disappears in another world until its own scan arrives.
+    state(world["worldId"] + 1)
+    tick(10)
+    assert not same(full, frame("other-world"), MAP)
+    push({"type": "ore_scan_state", "busy": True})
+    tick(10)
+    busy = frame("other-world-busy")
+    tick(300)
+    assert same(busy, frame(), MAP), "Scanning lasts until the game says it is over"
+    state(world["worldId"])
+    push({"type": "ore_scan_state", "busy": False})
+    tick(20)
+    assert not same(busy, frame("back"), MAP)
+
+    # Removing the goal on screen, then all of them.
+    click(*TABS["tracker"])
+    push({"type": "crafting_stock", "counts": {}})
+    tick(6)
+    listed = frame("tracker-before")
+    click(858, 82)
+    assert not same(listed, frame("tracker-removed"), PAGE)
+    removed = frame("tracker-removed")
+    click(273, 670)
+    assert not same(removed, frame("tracker-cleared"), PAGE)
+    print(f"stock, lookups, mined tiles and world change work; slowest step {worst:.0f} ms")
+
+
+if __name__ == "__main__":
+    scan = json.loads((Path(root.decode()) / "data/ore_scan.json").read_text(encoding="utf8"))
+    assert dll.akashic_grimoire_init(root, len(root), pkb, len(pkb)) == 0
+    goals = Path(root.decode()) / "data/tracked_goals.json"
+    saved = goals.read_bytes()
+    # The UI runtime reports script errors on stderr and carries on.
+    with tempfile.TemporaryFile() as log:
+        stderr = os.dup(2)
+        os.dup2(log.fileno(), 2)
+        try:
+            verify(scan)
+        finally:
+            dll.akashic_grimoire_shutdown()
+            os.dup2(stderr, 2)
+            goals.write_bytes(saved)
+        log.seek(0)
+        errors = log.read().decode("utf8", "replace")
+    assert "PocketUI:" not in errors, errors[:1500]

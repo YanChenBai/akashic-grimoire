@@ -1,0 +1,193 @@
+// 地脉占卜：左边矿脉或遗迹，右边地图上直接标出每一块矿，下面是最近的几处。
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { onFrame } from "@pocketjs/framework/solid/lifecycle";
+import { HStack, VStack, ZStack } from "@pocketjs/framework/ui";
+import { itemRef, oreHoverLabel, pickOre, playClick, type OreSpot, type OreSummaryItem } from "../bridge.ts";
+import { F } from "../fonts.ts";
+import { Button, Entry, Gradual, Held, Label, Plate, Section, Segments, Shelf, Stars, TabBar } from "../kit.tsx";
+import { MODS, modStyle, PLAY_MODS, type PlayMod } from "../mods.ts";
+import { Compass, ItemIcon, OreMap } from "../sprite.tsx";
+import { app, ORE_MAP } from "../state.ts";
+import { wayText } from "./tracker.tsx";
+
+const MOD_FILTER = [["all", "全部"], ...PLAY_MODS.map((mod) => [mod, MODS[mod].label] as const)] as readonly (readonly ["all" | PlayMod, string])[];
+const LAYERS = ["地表", "地下", "洞穴", "地狱"];
+const iconType = (ore: OreSummaryItem) => itemRef(ore.itemName)?.itemType ?? itemRef(ore.name)?.itemType ?? 0;
+
+function amount(ore: OreSummaryItem): string {
+  if (app.oreMode() === "structures") return "遗迹方位";
+  if (ore.isPointTreasure) return `共 ${ore.total} 处`;
+  return `共 ${ore.total.toLocaleString("en-US")} 格`;
+}
+
+function heading(spot: OreSpot): string {
+  const side = Math.abs(spot.dx) < 40 ? "正" : spot.dx < 0 ? "左" : "右";
+  return `${side}${spot.dy > 0 ? "下" : "上"}方`;
+}
+
+function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number }) {
+  const on = () => app.focused() === props.index;
+  const angle = () => (Math.atan2(props.spot.dy, props.spot.dx) * 180) / Math.PI;
+  const vein = () => app.oreMode() === "ores" && !props.ore.isPointTreasure;
+  const way = (label: string, value: number) => <HStack spacing={5}><Label text={label} tone="muted" /><Label text={Math.abs(value)} face={F.strong} /><Label text="格" /></HStack>;
+  return (
+    <VStack part="card" variant="spot" selected={on()} grow={1} padding={2} onPress={() => { playClick(); app.setFocused(props.index); app.setView(vein() ? 16 : 10, props.spot.normX, props.spot.normY); }}>
+      <HStack part="card" variant={on() ? "spotHead.on" : "spotHead"} height={30} padding={[0, 10, 1, 7]} spacing={8}>
+        <VStack width={18} height={18} align="center" justify="center" background="#d4a03a"><Label text={props.index + 1} face={F.smallBold} color="#3b2416" /></VStack>
+        <Label grow={1} text={heading(props.spot)} face={F.strong} />
+        <Label text={props.spot.layer} tone="muted" />
+      </HStack>
+      <HStack padding={[9, 12, 8, 12]} spacing={13}>
+        <Compass angle={angle()} />
+        <VStack grow={1} spacing={3}>
+          {way(props.spot.dx < 0 ? "向西" : "向东", props.spot.dx)}
+          {way(props.spot.dy > 0 ? "向下" : "向上", props.spot.dy)}
+        </VStack>
+      </HStack>
+      <VStack height={1} background="#d6bd8b" />
+      <HStack height={27} padding={[0, 12, 0, 12]}>
+        <Label grow={1} text={vein() ? `附近 ${props.spot.count} 格` : "直线距离"} tone="muted" />
+        <Show when={vein()} fallback={<Label text={`${props.spot.distance} 格`} face={F.strong} />}>
+          <Stars value={Math.min(5, Math.max(1, Math.round(Math.log2(props.spot.count + 1) - 1.5)))} />
+        </Show>
+      </HStack>
+    </VStack>
+  );
+}
+
+/** 地图左上角的选中条和右上角的工具栏。点在它们上面不算点地图。 */
+const PICK_WIDTH = 448;
+const TOOLS_WIDTH = 232;
+const BAR_BOTTOM = 46;
+
+function OreDetail(props: { ore: OreSummaryItem }) {
+  const [hint, setHint] = createSignal("");
+  onFrame(() => { setHint(oreHoverLabel()); });
+  const [picked, setPicked] = createSignal<{ ore: string; x: number; y: number }>();
+  const pinned = () => app.oreMode() === "ores" && app.pin()?.ore === props.ore.id ? app.pin() : undefined;
+  const fresh = () => picked()?.ore === props.ore.id ? picked() : undefined;
+  /** 刚点的优先，没有就显示正在追踪的那一块 */
+  const block = createMemo(() => {
+    const at = fresh() ?? pinned();
+    return at && app.blockOf(props.ore.id, at.x, at.y);
+  });
+  const following = createMemo(() => {
+    const at = pinned();
+    const now = at && app.blockOf(at.ore, at.x, at.y);
+    return Boolean(now && now.x === block()?.x && now.y === block()?.y);
+  });
+  const focus = createMemo(() => { const at = block(); return at && [at.x, at.y]; }, undefined, { equals: (a, b) => a?.[0] === b?.[0] && a?.[1] === b?.[1] });
+  const tap = (u: number, v: number) => {
+    const x = u * ORE_MAP.width;
+    if (app.oreMode() !== "ores" || (v * ORE_MAP.height < BAR_BOTTOM && (x > ORE_MAP.width - TOOLS_WIDTH || (block() && x < PICK_WIDTH + 8)))) return;
+    const at = pickOre(u, v);
+    if (at) playClick();
+    setPicked(at && { ore: props.ore.id, ...at });
+  };
+  const ref = createMemo(() => itemRef(props.ore.itemName));
+  const depth = () => props.ore.depthPcts.map((value, index) => `${LAYERS[index]} ${Math.round(value)}%`).join("　");
+  const zoom = (factor: number) => {
+    playClick();
+    const { zoom: level, x, y } = app.view();
+    app.setView(level * factor, x, y);
+  };
+  return (
+    <VStack grow={1} spacing={12}>
+      <Plate icon={<ItemIcon itemType={iconType(props.ore)} size={46} />} title={props.ore.name} mod={modStyle(props.ore.modKey)}
+        sub={<Label text={`${amount(props.ore)}　·　${depth()}`} tone="muted" />}>
+        <Show when={ref()}>
+          {(item) => (
+            <>
+              <Button label="查合成" onPress={() => app.openItem(item().id)} />
+              <Show when={app.oreMode() === "ores"}>
+                {app.goalOf(item().id)
+                  ? <Button label="追踪中 · 去看" onPress={() => { app.setGoalId(item().id); app.switchTab("tracker"); }} />
+                  : <Button label="加入追踪" primary onPress={() => app.trackOre(props.ore.itemName)} />}
+              </Show>
+            </>
+          )}
+        </Show>
+      </Plate>
+      <ZStack width={ORE_MAP.width} height={ORE_MAP.height}>
+        <OreMap oreId={props.ore.id} rev={app.scanRevision()} width={ORE_MAP.width} height={ORE_MAP.height} zoom={app.view().zoom} centerX={app.view().x} centerY={app.view().y}
+          wide={app.mapWide()} focus={focus()} onViewChange={app.moveView} onTap={tap} />
+        <Held when={block()}>
+          {(at) => (
+            <VStack anchor="topLeading" padding={[8, 0, 0, 8]}>
+              <HStack part="card" variant="plate" width={PICK_WIDTH} height={36} padding={[0, 6, 0, 10]} spacing={7}>
+                <Label text={following() ? "◆ 追踪中" : "◆ 已选中"} face={F.smallBold} tone="warn" />
+                <Label grow={1} text={`${wayText(at())}${props.ore.isPointTreasure ? "" : ` · ${at().count >= 999 ? "999+" : at().count} 格`}`} face={F.small} />
+                <Show when={ref()}>
+                  {following()
+                    ? <Button label="取消指定" onPress={() => { setPicked(undefined); app.untrackBlock(); }} />
+                    : <Button label="追踪这一处" primary onPress={() => { app.trackBlock(props.ore, at().x, at().y); setPicked(undefined); }} />}
+                </Show>
+                <Show when={!following()}><Button label="×" width={26} onPress={() => { playClick(); setPicked(undefined); }} /></Show>
+              </HStack>
+            </VStack>
+          )}
+        </Held>
+        <VStack anchor="topTrailing" padding={[8, 8, 0, 0]}>
+          <HStack part="card" variant="plate" height={36} padding={[0, 5, 0, 5]} spacing={5}>
+            <Button label="−" width={26} onPress={() => zoom(1 / 1.6)} />
+            <Label width={42} align="center" text={`${app.view().zoom.toFixed(1)}×`} />
+            <Button label="+" width={26} onPress={() => zoom(1.6)} />
+            <Button label="定位我" onPress={() => { playClick(); app.setFocused(-1); app.setView(Math.max(8, app.view().zoom), app.player().x, app.player().y); }} />
+            <Button label="复位" onPress={() => { playClick(); app.resetView(); }} />
+          </HStack>
+        </VStack>
+        <VStack anchor="bottomLeading" padding={[0, 0, 8, 8]}>
+          <HStack part="card" variant="plate" height={24} padding={[0, 9, 0, 9]} spacing={10}>
+            <HStack spacing={5}><VStack width={8} height={8} background="#e84848" borderColor="#ffffff" borderWidth={1} /><Label text="你" face={F.small} /></HStack>
+            <HStack spacing={5}><VStack width={8} height={8} background={props.ore.color} /><Label text={props.ore.name} face={F.small} /></HStack>
+            <Label text={hint() || (app.oreMode() === "ores" ? "滚轮缩放 · 左键拖拽 · 点矿块可单独追踪" : "滚轮缩放 · 左键拖拽")} face={F.small} tone={hint() ? "warn" : "muted"} />
+          </HStack>
+        </VStack>
+      </ZStack>
+      <Show when={props.ore.spots.length}>
+        <Section title={app.oreMode() === "structures" ? "遗迹位置" : props.ore.isPointTreasure ? `最近的 ${props.ore.spots.length} 处` : "推荐矿区"} note="点一下，地图移到那里" />
+        <HStack align="stretch" spacing={12}>
+          <For each={[0, 1, 2]}>
+            {(index) => <Held when={props.ore.spots[index]} fallback={<VStack grow={1} />}>{(spot) => <SpotCard ore={props.ore} spot={spot()} index={index} />}</Held>}
+          </For>
+        </HStack>
+      </Show>
+    </VStack>
+  );
+}
+
+export function OresPage() {
+  const list = createMemo(() => app.summary()[app.oreMode()].filter((ore) => app.oreMod() === "all" || ore.modKey === app.oreMod()));
+  const current = () => list().find((ore) => ore.id === app.oreId()) ?? list()[0];
+  const pick = (change: () => void) => { playClick(); app.resetView(); change(); };
+  return (
+    <VStack grow={1} spacing={14}>
+      <TabBar options={[["ores", `矿脉分布 (${app.summary().ores.length})`], ["structures", `遗迹结构 (${app.summary().structures.length})`]] as const} value={app.oreMode()}
+        onSelect={(mode) => pick(() => { app.setOreMode(mode); })}>
+        <Show when={app.summary().available}><Label text={`当前 ${app.summary().playerCoord}`} tone="muted" /></Show>
+        <Button label={app.scanning() ? "占卜中…" : "重新占卜"} disabled={app.scanning()} onPress={app.divine} />
+      </TabBar>
+      <Show when={app.summary().available} fallback={
+        <VStack grow={1} align="center" justify="center" spacing={12}>
+          <Label text={app.scanning() ? "正在占卜这个世界…" : "还没有占卜过这个世界"} face={F.h1} />
+          <Label text="占卜后，这里会直接标出每一块矿和遗迹的位置。" tone="muted" />
+          <Button label="开始占卜" primary disabled={app.scanning()} onPress={app.divine} />
+        </VStack>
+      }>
+        <HStack grow={1} spacing={14} align="stretch">
+          <VStack width={214} spacing={9}>
+            <Segments options={MOD_FILTER} value={app.oreMod()} onSelect={(mod) => pick(() => { app.setOreMod(mod); })} />
+            <Shelf grow={1}>
+              <Gradual each={list()} first={12} step={3}>
+                {(ore) => <Entry icon={<ItemIcon itemType={iconType(ore)} size={28} />} title={ore.name} mod={modStyle(ore.modKey)} selected={current() === ore} onPress={() => pick(() => { app.setOreId(ore.id); })} />}
+              </Gradual>
+            </Shelf>
+          </VStack>
+          <Held when={current()} fallback={<VStack grow={1} align="center" justify="center"><Label text="这个模组没有扫描到内容。" tone="muted" /></VStack>}>
+            {(ore) => <OreDetail ore={ore()} />}
+          </Held>
+        </HStack>
+      </Show>
+    </VStack>
+  );
+}

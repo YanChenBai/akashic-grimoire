@@ -81,32 +81,32 @@ pub unsafe extern "C" fn akashic_grimoire_copy_rgba(dst_rgba: *mut u8, dst_len: 
     .unwrap_or(0)
 }
 
-/// Copies ONLY the changed row band `[out_y0, out_y1)` into `dst_rgba` (at matching byte offsets)
-/// for minimal `Texture2D.SetData` partial-rect GPU uploads. Returns `1` if any rows were copied.
+/// Copies ONLY the changed rectangle into `dst_rgba`, tightly packed, for minimal
+/// `Texture2D.SetData` uploads. Writes left, top, width and height to `out_rect`.
+/// Returns `1` if any pixels were copied.
 ///
 /// # Safety
-/// `dst_rgba` must be valid for `dst_len` bytes; `out_y0` and `out_y1` must be valid non-null pointers.
+/// `dst_rgba` must be valid for `dst_len` bytes; `out_rect` must be valid for four `u32` writes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn akashic_grimoire_copy_dirty_rgba(
+pub unsafe extern "C" fn akashic_grimoire_copy_dirty_rect(
     dst_rgba: *mut u8,
     dst_len: usize,
     force_full: i32,
-    out_y0: *mut u32,
-    out_y1: *mut u32,
+    out_rect: *mut u32,
 ) -> i32 {
     panic::catch_unwind(|| {
-        if dst_rgba.is_null() || dst_len == 0 || out_y0.is_null() || out_y1.is_null() {
+        if dst_rgba.is_null() || dst_len == 0 || out_rect.is_null() {
             return 0;
         }
-        // SAFETY: Caller guarantees `dst_rgba`, `out_y0`, and `out_y1` are valid writable pointers.
+        // SAFETY: Caller guarantees `dst_rgba` is writable for `dst_len` bytes.
         let out = unsafe { slice::from_raw_parts_mut(dst_rgba, dst_len) };
-        let (y0, y1) = engine::copy_dirty_rgba(out, force_full != 0);
-        // SAFETY: Checked non-null above.
-        unsafe {
-            *out_y0 = y0;
-            *out_y1 = y1;
-        }
-        i32::from(y0 < y1)
+        let Some(area) = engine::copy_dirty_rgba(out, force_full != 0) else {
+            return 0;
+        };
+        let rect = [area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0].map(|v| v as u32);
+        // SAFETY: Checked non-null above; the caller guarantees room for four values.
+        unsafe { out_rect.cast::<[u32; 4]>().write_unaligned(rect) };
+        1
     })
     .unwrap_or(0)
 }
@@ -244,37 +244,4 @@ unsafe fn utf8_from_raw<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     // SAFETY: Caller guarantees `ptr` is valid for `len` contiguous bytes.
     let bytes = unsafe { slice::from_raw_parts(ptr, len) };
     str::from_utf8(bytes).ok()
-}
-
-/// Renders a cached local map without touching the PocketJS render thread.
-///
-/// # Safety
-/// The snapshot and output must be valid, non-overlapping buffers of the supplied sizes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn akashic_grimoire_hud_map(
-    json: *const u8,
-    len: usize,
-    ore: usize,
-    x: i32,
-    y: i32,
-    scale: f32,
-    output: *mut u8,
-    capacity: usize,
-) -> i32 {
-    use crate::ore_map::{HUD_HEIGHT, HUD_WIDTH, draw_hud_map};
-    const SIZE: usize = HUD_WIDTH * HUD_HEIGHT * 4;
-    if json.is_null() || output.is_null() || capacity < SIZE || len > isize::MAX as usize {
-        return 0;
-    }
-    panic::catch_unwind(|| {
-        // SAFETY: Both buffers are borrowed only during this synchronous call.
-        let (scan, rgba) = unsafe {
-            (
-                slice::from_raw_parts(json, len),
-                slice::from_raw_parts_mut(output, SIZE),
-            )
-        };
-        i32::from(draw_hud_map(scan, ore, (x, y), scale, rgba).is_some())
-    })
-    .unwrap_or(0)
 }

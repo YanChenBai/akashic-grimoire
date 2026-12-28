@@ -86,6 +86,8 @@ public class AkashicPlayer : ModPlayer
             if (!string.IsNullOrWhiteSpace(n)) presentTownNpcs.Add(n);
         }
 
+        // Only what the player carries; banks do not dig.
+        var pick = Player.inventory.Take(58).Where(item => item is { IsAir: false, pick: > 0 }).MaxBy(item => item.pick);
         var stateObj = new
         {
             type = "state",
@@ -94,7 +96,8 @@ public class AkashicPlayer : ModPlayer
             isHardmode = Main.hardMode,
             enabledMods = ModLoader.Mods.Select(m => m.Name).ToArray(),
             defeatedBosses = defeated.ToArray(),
-            presentTownNpcs = presentTownNpcs.ToArray()
+            presentTownNpcs = presentTownNpcs.ToArray(),
+            bestPick = pick == null ? null : new { itemType = pick.type, name = pick.Name, power = pick.pick }
         };
 
         string state = JsonSerializer.Serialize(stateObj);
@@ -146,6 +149,7 @@ public class AkashicPlayer : ModPlayer
                 string modName = npc.ModNPC?.Mod?.Name ?? "Vanilla";
                 string internalName = npc.ModNPC?.Name ?? npc.type.ToString();
                 string queryName = !string.IsNullOrWhiteSpace(npc.TypeName) ? npc.TypeName : npc.FullName;
+                var (boss, town) = AkashicPortraits.Entry(npc);
                 string json = JsonSerializer.Serialize(new
                 {
                     type = "lookup",
@@ -154,7 +158,9 @@ public class AkashicPlayer : ModPlayer
                         kind = "npc",
                         mod = modName,
                         name = queryName,
-                        internalName
+                        internalName,
+                        boss,
+                        town
                     }
                 });
                 AkashicBridge.SendLookup(json);

@@ -1,0 +1,81 @@
+// 把正文里出现的 Boss、NPC、晶塔和物品名认出来，好换成可点击的条目。
+import { itemNamesIn } from "./bridge.ts";
+import { ALL_BOSSES } from "./data/bosses.ts";
+import { PYLONS, TOWN_NPCS } from "./data/npcs.ts";
+
+export type LinkKind = "item" | "boss" | "npc" | "pylon";
+export interface Link {
+  kind: LinkKind;
+  /** 物品名、Boss id、NPC 名或晶塔 id */
+  target: string;
+  label: string;
+}
+export type Segment = string | Link;
+
+/** 正文里常用的别称。 */
+const NICKNAMES: Record<string, string> = {
+  肉山: "wall_of_flesh", 血肉墙: "wall_of_flesh", 星流巨械: "exo_mechs", 史莱姆皇后: "queen_slime", 水母皇后: "queen_jellyfish",
+  腐巢意志: "hive_mind", 血肉宿主: "hive_mind", 世界吞噬怪: "eow_boc", 克苏鲁之脑: "eow_boc", 月球领主: "moon_lord", 月总: "moon_lord",
+  骷髅王: "skeletron", 机械三王: "mech_bosses", 三机械: "mech_bosses", 堕落注视者: "fallen_beholder", 亵渎天神: "providence",
+  丛林龙: "yharon", 神明吞噬者: "dog", 利维坦: "leviathan", 瘟疫使者: "plaguebringer", 无尽虚空: "sentinels", 风暴编织者: "sentinels",
+  西格纳斯: "sentinels",
+};
+
+/** 两个字的物品名只认这些，其余多半是普通用词。 */
+const SHORT_NAMES = /[镐剑弓枪锤矿锭鞋靴]$|^(火把|熔炉|铁砧|炸弹|抓钩|狱石|陨石|木材|木桌|木椅|工作台)$/;
+/** 图鉴里确有同名物品，但正文里指的是地形、系统或职业。 */
+const COMMON_WORDS = /^(暴风雪|硫磺海|机械|装备|武器|饰品|前期|丛林|海洋|沙漠|森林|雪原|地牢|地下|天空|召唤|挖矿|合成|平台|祭坛|空岛|宝石|晶塔|翅膀|困难模式|模组手册|治疗|存储|神圣之地|高防御|灾厄之|.*之地|月球|大背包|定位器$)$/;
+const EDGE = /[\s「」：+×（）/]/;
+
+const known = new Map<string, Link>();
+const learn = (label: string, kind: LinkKind, target: string) => {
+  if (!known.has(label)) known.set(label, { kind, target, label });
+};
+for (const [label, id] of Object.entries(NICKNAMES)) learn(label, "boss", id);
+for (const boss of ALL_BOSSES) learn(boss.name, "boss", boss.id);
+for (const pylon of PYLONS) learn(pylon.name, "pylon", pylon.id);
+// “牧师”更常指职业
+for (const npc of TOWN_NPCS) if (npc.name !== "牧师") learn(npc.name, "npc", npc.name);
+/** 名字正好是书里的 Boss 或 NPC 时返回它。 */
+export const linkOf = (name: string): Link | undefined => known.get(name);
+const LONGEST = Math.max(14, ...[...known.keys()].map((label) => label.length));
+
+const cache = new Map<string, readonly Segment[]>();
+
+/** `self`：当前页自己的名字，不再做成条目。 */
+export function linkify(text: string, self = ""): readonly Segment[] {
+  const key = `${self}\n${text}`;
+  const done = cache.get(key);
+  if (done) return done;
+
+  const items = itemNamesIn(text);
+  const listed = /[+「：]/.test(text);
+  const isItem = (at: number, label: string): boolean => {
+    if (!items.get(at)?.has(label.length) || /^[\x00-\x7f]+$/.test(label)) return false;
+    if (!COMMON_WORDS.test(label) && (label.length > 2 || SHORT_NAMES.test(label))) return true;
+    // “A + B”“「A」”这类明确列举的写法，再短也是物品
+    const before = text[at - 1];
+    const after = text[at + label.length];
+    return listed && (!before || EDGE.test(before)) && (!after || EDGE.test(after));
+  };
+  const out: Segment[] = [];
+  let plain = "";
+  for (let at = 0; at < text.length;) {
+    let link: Link | undefined;
+    for (let size = Math.min(LONGEST, text.length - at); size > 1; size--) {
+      const label = text.substr(at, size);
+      if (label === self || (label === "海盗" && text.startsWith("入侵", at + 2))) continue;
+      link = known.get(label) ?? (isItem(at, label) ? { kind: "item", target: label, label } : undefined);
+      if (link) break;
+    }
+    if (link) {
+      if (plain) out.push(plain);
+      plain = "";
+      out.push(link);
+      at += link.label.length;
+    } else plain += text[at++];
+  }
+  if (plain) out.push(plain);
+  cache.set(key, out);
+  return out;
+}

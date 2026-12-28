@@ -57,7 +57,7 @@ public class AkashicExportCommand : ModCommand
 
 public static class AkashicDataExporter
 {
-    private const int SourcesSchemaVersion = 4;
+    private const int SourcesSchemaVersion = 5;
 
     private sealed class SourceRecord
     {
@@ -264,79 +264,6 @@ public static class AkashicDataExporter
         return (items.Count, recipesByResult.Count, primaryPath);
     }
 
-    // The order matches ALL_BOSSES in ui/bridge.ts. The renderer uses two keys per head.
-    private static readonly (string BossId, int VanillaNpcId, string[] ModCandidates)[] BossMap =
-    {
-        ("king_slime", NPCID.KingSlime, Array.Empty<string>()),
-        ("grand_thunder_bird", 0, new[] { "ThoriumMod/TheGrandThunderBird", "ThoriumMod/TheGrandThunderBirdv2", "ThunderBird" }),
-        ("eye_of_cthulhu", NPCID.EyeofCthulhu, Array.Empty<string>()),
-        ("desert_scourge", 0, new[] { "CalamityMod/DesertScourgeHead", "DesertScourge" }),
-        ("crabulon", 0, new[] { "CalamityMod/Crabulon", "Crabulon" }),
-        ("eow_boc", NPCID.EaterofWorldsHead, Array.Empty<string>()),
-        ("queen_jellyfish", 0, new[] { "ThoriumMod/QueenJellyfish", "QueenJellyfish" }),
-        ("hive_mind", 0, new[] { "CalamityMod/HiveMind", "HiveMind" }),
-        ("skeletron", NPCID.SkeletronHead, Array.Empty<string>()),
-        ("slime_god", 0, new[] { "CalamityMod/SlimeGodCore", "SlimeGod" }),
-        ("wall_of_flesh", NPCID.WallofFlesh, Array.Empty<string>()),
-        ("mech_bosses", NPCID.SkeletronPrime, Array.Empty<string>()),
-        ("cryogen", 0, new[] { "CalamityMod/Cryogen", "Cryogen" }),
-        ("calamitas_clone", 0, new[] { "CalamityMod/CalamitasClone", "CalamitasClone" }),
-        ("plantera", NPCID.Plantera, Array.Empty<string>()),
-        ("golem", NPCID.Golem, Array.Empty<string>()),
-        ("lunatic_cultist", NPCID.CultistBoss, Array.Empty<string>()),
-        ("moon_lord", NPCID.MoonLordCore, Array.Empty<string>()),
-        ("providence", 0, new[] { "CalamityMod/Providence", "Providence" }),
-        ("dog", 0, new[] { "CalamityMod/DevourerofGodsHead", "DevourerofGods" }),
-        ("yharon", 0, new[] { "CalamityMod/Yharon", "Yharon" }),
-        ("supreme_calamitas", 0, new[] { "CalamityMod/SupremeCalamitas", "SupremeCalamitas" }),
-    };
-
-    internal static Texture2D? GetBossHead(int index)
-    {
-        if ((uint)index >= BossMap.Length) return null;
-        var entry = BossMap[index];
-        int type = ResolveBossNpcType(entry.VanillaNpcId, entry.ModCandidates);
-        if (type <= 0) return null;
-        int head = ContentSamples.NpcsByNetId.TryGetValue(type, out var npc)
-            ? npc.GetBossHeadTextureIndex() : -1;
-        if (head < 0 && type < NPCID.Sets.BossHeadTextures.Length)
-            head = NPCID.Sets.BossHeadTextures[type];
-        if (head < 0 || head >= TextureAssets.NpcHeadBoss.Length) return null;
-        var asset = TextureAssets.NpcHeadBoss[head];
-        asset?.Wait();
-        return asset?.Value;
-    }
-
-    private static int ResolveBossNpcType(int vanillaNpcId, string[] modCandidates)
-    {
-        if (vanillaNpcId > 0)
-            return vanillaNpcId;
-
-        foreach (string candidate in modCandidates)
-        {
-            if (candidate.Contains('/') && ModContent.TryFind<ModNPC>(candidate, out var exact))
-                return exact.Type;
-        }
-
-        foreach (string keyword in modCandidates)
-        {
-            if (keyword.Contains('/'))
-                continue;
-            foreach (var npc in ContentSamples.NpcsByNetId.Values)
-            {
-                if (npc?.ModNPC == null)
-                    continue;
-                if (npc.GetBossHeadTextureIndex() >= 0 &&
-                    npc.ModNPC.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase))
-                {
-                    return npc.type;
-                }
-            }
-        }
-
-        return 0;
-    }
-
     private static string GetFriendlyTileName(int tileId)
     {
         return tileId switch
@@ -362,11 +289,22 @@ public static class AkashicDataExporter
             TileID.DyeVat => "染缸",
             TileID.ImbuingStation => "灌注站",
             TileID.TinkerersWorkbench + 10000 => "工匠作坊",
+            _ when PlacingItem.Value.TryGetValue(tileId, out string? itemName) => itemName,
             _ => TileID.Search.TryGetName(tileId, out string? tn) && !string.IsNullOrWhiteSpace(tn)
                 ? tn
                 : $"制作站#{tileId}"
         };
     }
+
+    /// <summary>模组制作站只有内部名，用放置它的物品名代替。</summary>
+    private static readonly Lazy<Dictionary<int, string>> PlacingItem = new(() =>
+    {
+        var names = new Dictionary<int, string>();
+        for (int type = 1; type < ItemLoader.ItemCount; type++)
+            if (ContentSamples.ItemsByType.TryGetValue(type, out var item) && item.createTile >= 0 && !string.IsNullOrWhiteSpace(item.Name))
+                names.TryAdd(item.createTile, item.Name);
+        return names;
+    });
 
     private static string ClassifyItem(Item item)
     {

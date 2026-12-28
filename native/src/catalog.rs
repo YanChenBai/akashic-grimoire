@@ -7,7 +7,10 @@ use std::{
     fs::{self, File},
     io::{Read, Seek, SeekFrom},
     path::Path,
+    sync::OnceLock,
 };
+
+mod lookup;
 
 use pinyin::ToPinyin;
 use serde::{Deserialize, Serialize};
@@ -133,18 +136,6 @@ pub(crate) struct MaterialTotal {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct UpgradeNode {
-    pub id: String,
-    pub item_type: i32,
-    pub name: String,
-    pub mod_key: &'static str,
-    pub mod_label: &'static str,
-    pub station: Option<String>,
-    pub children: Vec<UpgradeNode>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct ItemDetail {
     pub id: String,
     pub item_type: i32,
@@ -161,8 +152,6 @@ pub(crate) struct ItemDetail {
     pub station: Option<String>,
     pub tree: Vec<TreeNode>,
     pub total_materials: Vec<MaterialTotal>,
-    pub used_in: Vec<SearchHit>,
-    pub upgrade_tree: Vec<UpgradeNode>,
 }
 
 type CharIndex = HashMap<char, Vec<u32>>;
@@ -177,6 +166,8 @@ type AsciiCharIndex = [Vec<u32>; 36];
 pub(crate) struct Catalog {
     items: Vec<CatalogItem>,
     by_id: HashMap<String, usize>,
+    /// Display name -> first item with it, built on the first lookup.
+    by_name: OnceLock<HashMap<String, usize>>,
     recipes: HashMap<String, RawRecipe>,
     used_in: HashMap<String, Vec<usize>>,
     /// Inverted index: CJK/Unicode character -> sorted item indices containing that character.
@@ -284,6 +275,7 @@ impl Catalog {
         let catalog = Self {
             items,
             by_id,
+            by_name: OnceLock::new(),
             recipes: raw.recipes,
             used_in,
             char_index,
@@ -550,6 +542,7 @@ impl Catalog {
         Some(Self {
             items,
             by_id,
+            by_name: OnceLock::new(),
             recipes,
             used_in,
             char_index,
@@ -564,6 +557,7 @@ impl Catalog {
         Self {
             items: Vec::new(),
             by_id: HashMap::new(),
+            by_name: OnceLock::new(),
             recipes: HashMap::new(),
             used_in: HashMap::new(),
             char_index: HashMap::new(),
@@ -814,11 +808,12 @@ impl Catalog {
         let &idx = self.by_id.get(id)?;
         let it = &self.items[idx];
         let recipe = self.recipes.get(id);
+        let forward = self.forward_recipe(id);
 
         let mut tree = Vec::new();
         let mut totals_map: HashMap<String, MaterialTotal> = HashMap::new();
 
-        if let Some(rec) = recipe {
+        if let Some(rec) = forward {
             let mut ancestors = HashSet::new();
             ancestors.insert(it.id.clone());
             for ing in &rec.ingredients {
@@ -830,45 +825,23 @@ impl Catalog {
         let mut total_materials: Vec<MaterialTotal> = totals_map.into_values().collect();
         total_materials.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
 
-        let used_in = self
-            .used_in
-            .get(id)
-            .map(|indices| {
-                indices
-                    .iter()
-                    .take(16)
-                    .map(|&i| {
-                        let u = &self.items[i];
-                        SearchHit {
-                            id: u.id.clone(),
-                            item_type: u.item_type,
-                            name: u.name.clone(),
-                            mod_key: u.mod_key,
-                            mod_label: u.mod_label,
-                            category: u.category,
-                            has_recipe: u.has_recipe,
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
         let mut sources = it.sources.clone();
-        if let Some(rec) = recipe
-            && !sources.iter().any(|s| s.kind == "craft")
-        {
-            let station_text = if rec.station.is_empty() || rec.station == "徒手合成" {
+        if let Some(rec) = recipe {
+            let text = if rec.station.is_empty() || rec.station == "徒手合成" {
                 "徒手合成".to_owned()
             } else {
                 format!("在「{}」合成", rec.station)
             };
-            sources.insert(
-                0,
-                ItemSource {
-                    kind: "craft".to_owned(),
-                    text: station_text,
-                },
-            );
+            // The export lists only alternative recipes as sources.
+            if !sources.iter().any(|s| s.text == text) {
+                sources.insert(
+                    0,
+                    ItemSource {
+                        kind: "craft".to_owned(),
+                        text,
+                    },
+                );
+            }
         }
         if let Some(hint) = extract_tooltip_source(&it.summary)
             && !sources.iter().any(|s| s.text.contains(&hint))
@@ -878,10 +851,6 @@ impl Catalog {
                 text: hint,
             });
         }
-
-        let mut up_ancestors = HashSet::new();
-        up_ancestors.insert(it.id.clone());
-        let upgrade_tree = self.build_upgrade_tree(&it.id, 0, &up_ancestors);
 
         Some(ItemDetail {
             id: it.id.clone(),
@@ -896,52 +865,10 @@ impl Catalog {
             summary: it.summary.clone(),
             stats: it.stats.clone(),
             sources,
-            station: recipe.map(|r| r.station.clone()),
+            station: forward.map(|r| r.station.clone()),
             tree,
             total_materials,
-            used_in,
-            upgrade_tree,
         })
-    }
-
-    fn build_upgrade_tree(
-        &self,
-        item_id: &str,
-        depth: usize,
-        ancestors: &HashSet<String>,
-    ) -> Vec<UpgradeNode> {
-        if depth >= 4 {
-            return Vec::new();
-        }
-        let Some(indices) = self.used_in.get(item_id) else {
-            return Vec::new();
-        };
-        let mut nodes = Vec::new();
-        let max_branches = if depth == 0 { 10 } else { 5 };
-        for &idx in indices {
-            let target = &self.items[idx];
-            if ancestors.contains(&target.id) {
-                continue;
-            }
-            let mut next_ancestors = ancestors.clone();
-            next_ancestors.insert(target.id.clone());
-            let children = self.build_upgrade_tree(&target.id, depth + 1, &next_ancestors);
-            let station = self.recipes.get(&target.id).map(|r| r.station.clone());
-            nodes.push(UpgradeNode {
-                id: target.id.clone(),
-                item_type: target.item_type,
-                name: target.name.clone(),
-                mod_key: target.mod_key,
-                mod_label: target.mod_label,
-                station,
-                children,
-            });
-            if nodes.len() >= max_branches {
-                break;
-            }
-        }
-        nodes.sort_by_key(|a| std::cmp::Reverse(a.children.len()));
-        nodes
     }
 
     pub(crate) fn find_id_by_name(&self, query: &str) -> Option<String> {
@@ -961,25 +888,6 @@ impl Catalog {
             .iter()
             .find(|it| matches_item(it, &q, &q_ns))
             .map(|it| it.id.clone())
-    }
-
-    pub(crate) fn find_item_type_by_name(&self, query: &str) -> i32 {
-        let q = query.trim().to_lowercase();
-        if q.is_empty() {
-            return 0;
-        }
-        if let Some(it) = self
-            .items
-            .iter()
-            .find(|it| it.name_lower == q || it.en_lower == q)
-        {
-            return it.item_type;
-        }
-        let q_ns: String = q.chars().filter(|c| !c.is_whitespace()).collect();
-        self.items
-            .iter()
-            .find(|it| matches_item(it, &q, &q_ns))
-            .map_or(0, |it| it.item_type)
     }
 
     /// Returns up to `limit` most frequent non-ASCII characters across the catalog so runtime
@@ -1014,7 +922,7 @@ impl Catalog {
         if let Some(item) = linked
             && depth < 4
             && !ancestors.contains(&item.id)
-            && let Some(rec) = self.recipes.get(&item.id)
+            && let Some(rec) = self.forward_recipe(&item.id)
         {
             station = Some(rec.station.clone());
             let mut next = ancestors.clone();
@@ -1051,7 +959,7 @@ impl Catalog {
         if let Some(item) = linked
             && depth < 7
             && !ancestors.contains(&item.id)
-            && let Some(rec) = self.recipes.get(&item.id)
+            && let Some(rec) = self.forward_recipe(&item.id)
             && !rec.ingredients.is_empty()
         {
             let mut next = ancestors.clone();
@@ -1649,6 +1557,7 @@ mod tests {
         let cat = Catalog {
             items,
             by_id,
+            by_name: OnceLock::new(),
             recipes,
             used_in: HashMap::new(),
             char_index,
