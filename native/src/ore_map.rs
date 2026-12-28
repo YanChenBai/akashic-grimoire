@@ -491,7 +491,7 @@ impl OreMapStore {
             return Some(self.textures);
         }
         let rgba = match biome {
-            Some(code) => atlas.paint_biome(code, self.player, view)?,
+            Some(code) => atlas.paint_biome(code, self.player, view, focus)?,
             None => atlas.paint(layer?, self.player, view, focus),
         };
         // PocketJS accepts power-of-two textures up to 512px, so split only after
@@ -634,7 +634,13 @@ impl Atlas {
             .collect()
     }
 
-    fn paint_biome(&self, code: u8, player: (f32, f32), view: MapViewport) -> Option<Vec<u8>> {
+    fn paint_biome(
+        &self,
+        code: u8,
+        player: (f32, f32),
+        view: MapViewport,
+        focus: Option<(u32, u32)>,
+    ) -> Option<Vec<u8>> {
         let biomes = self.biomes.as_ref()?;
         Some(raster::paint(
             &Picture {
@@ -646,7 +652,7 @@ impl Atlas {
                 beacons: None,
                 spots: &self.biome_spots(biomes, code, player),
                 player,
-                focus: None,
+                focus,
             },
             view,
         ))

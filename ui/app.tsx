@@ -38,7 +38,7 @@ const TABS: readonly Tab[] = [
   { id: "guides", label: "模组手册", color: "#2f6e49", count: () => MOD_GUIDES.length, page: GuidesPage },
   { id: "ores", label: "地脉占卜", color: "#a36617", page: OresPage },
   { id: "npcs", label: "城镇 NPC", color: "#7a4c28", page: NpcsPage },
-  { id: "tracker", label: "追踪清单", color: "#8f3f1d", count: () => app.goals().length, page: TrackerPage },
+  { id: "tracker", label: "追踪清单", color: "#8f3f1d", count: () => app.goals().length + (app.place() ? 1 : 0), page: TrackerPage },
   { id: "events", label: "事件", color: "#643ca3", count: () => app.events().length, page: EventsPage },
 ];
 

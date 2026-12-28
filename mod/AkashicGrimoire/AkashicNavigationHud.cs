@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Microsoft.Xna.Framework;
@@ -30,6 +31,46 @@ public partial class AkashicOverlaySystem
     // 最近的一块矿只在走动、换矿或矿被挖掉时重找
     private (int[] Tiles, Point From, Point To)? _nearest;
     private (OreSpec Ore, Point Player, Point Target)? _hudMap;
+    private HudPlace? _place;
+    private (string Path, DateTime Written) _placeFile;
+
+    /// <summary>在悬浮窗上结束过几次导航。书看到它变了，就知道地点已经没了。</summary>
+    internal static int PlaceEnded { get; private set; }
+
+    /// <summary>在占卜地图上选的地点：一片地形或一处遗迹，由书写进存档。</summary>
+    private sealed class HudPlace
+    {
+        public int WorldId { get; set; }
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public int ItemType { get; set; }
+        public int X { get; set; }
+        public int Y { get; set; }
+
+        public HudItem Item => new(ItemType, Name, 0, 0);
+        /// <summary>悬浮窗的地图上只画路线，不标方块。</summary>
+        public OreSpec Mark => new() { Id = Id, Name = Name, ItemName = "", ModKey = "", ColorHex = "#ffffff", Tier = 0 };
+    }
+
+    private void RefreshPlace()
+    {
+        string path = AkashicSaves.PathOf(AkashicSaves.Place);
+        // 没有这个文件时是一个固定的很早的时间
+        var written = File.GetLastWriteTimeUtc(path);
+        if (_placeFile == (path, written)) return;
+        _placeFile = (path, written);
+        var place = AkashicSaves.Read<HudPlace>(AkashicSaves.Place, IgnoreCase);
+        _place = place?.WorldId == Main.worldID ? place : null;
+    }
+
+    private static readonly JsonSerializerOptions IgnoreCase = new() { PropertyNameCaseInsensitive = true };
+
+    private void EndPlace()
+    {
+        AkashicSaves.Delete(AkashicSaves.Place);
+        _place = null;
+        PlaceEnded++;
+    }
 
     public override void OnWorldLoad()
     {
@@ -103,6 +144,7 @@ public partial class AkashicOverlaySystem
         {
             _hudPollCounter = 0;
             RefreshHudTrackedGoals();
+            RefreshPlace();
         }
 
         bool down = Main.mouseLeft, pressed = down && !_prevHudLeftDown;
@@ -110,7 +152,7 @@ public partial class AkashicOverlaySystem
         var goal = ActiveGoal();
         if (goal == null) _planGoal = null;
         bool showCoordinates = ModContent.GetInstance<AkashicConfig>().ShowCoordinates;
-        if (AkashicBridge.IsOpen || (goal == null && !showCoordinates))
+        if (AkashicBridge.IsOpen || (goal == null && _place == null && !showCoordinates))
         {
             _hudGrab = null;
             return;
@@ -120,7 +162,7 @@ public partial class AkashicOverlaySystem
         var player = new Point((int)tile.X, (int)tile.Y);
         var card = new TrackerCard(Describe(goal, player, showCoordinates ? FormatWorldCoord(player.X, player.Y) : null));
         var mouse = new Point(Main.mouseX, Main.mouseY);
-        var corner = Move(card, mouse, pressed, down, goal != null);
+        var corner = Move(card, mouse, pressed, down, goal != null || _place != null);
 
         bool over = new Rectangle(corner.X, corner.Y, TrackerCard.Width, card.Height).Contains(mouse);
         if (over || _hudGrab != null) Main.LocalPlayer.mouseInterface = true;
@@ -133,6 +175,7 @@ public partial class AkashicOverlaySystem
             _pinOff = true;
             _plan.Cycle(action == HudAction.Next ? 1 : -1);
         }
+        else if (action == HudAction.EndPlace) EndPlace();
         else if (action == HudAction.ToggleMap) _mapHidden = !_mapHidden;
         else if (action == HudAction.Lookup)
             AkashicBridge.SendLookup(JsonSerializer.Serialize(new { type = "lookup", target = new { kind = "item", name = goal!.Name } }));
@@ -141,23 +184,22 @@ public partial class AkashicOverlaySystem
     private HudModel Describe(HudTrackedGoal? goal, Point player, string? position)
     {
         _hudMap = null;
+        if (_place is { } place)
+        {
+            // 去地点和攒物品互不影响：进度照常显示，地图和路线先给地点
+            var to = new Point(place.X, place.Y);
+            _hudMap = (place.Mark, player, to);
+            return (goal == null ? new HudModel { Goal = place.Item, Collapsed = _hudCollapsed, Position = position } : Progress(goal, position)) with
+            {
+                Place = place.Item,
+                Route = new HudRoute(to.X - player.X, to.Y - player.Y, FormatWorldCoord(to.X, to.Y)),
+                MapHidden = _mapHidden,
+            };
+        }
         if (goal == null) return new HudModel { Position = position };
 
-        _stock.Update(Main.LocalPlayer, pushToUi: false);
-        UpdatePlan(goal);
-        bool direct = goal.Materials.Count == 1 && goal.Materials[0].ItemType == goal.ItemType;
-        bool single = direct && !_plan.NeedsSmelting;
-        long have = single ? _stock.GetOwnedCount(goal.ItemType) : _plan.Ready;
-        long need = single ? goal.Materials[0].Count : _plan.Total;
-        var model = new HudModel
-        {
-            Goal = new HudItem(goal.ItemType, goal.Name, have, need),
-            Unit = single ? "" : " 种",
-            Done = _plan.Total > 0 && _plan.Ready == _plan.Total,
-            Collapsed = _hudCollapsed,
-            Position = position,
-            Lookup = single ? "查物品" : "查合成",
-        };
+        var model = Progress(goal, position);
+        bool single = model.Unit.Length == 0;
         if (FindRoute(goal, player) is var (ore, target))
         {
             var mineral = _plan.Minerals.Find(m => m.OreId == ore.Id);
@@ -173,10 +215,30 @@ public partial class AkashicOverlaySystem
         if (model.Done || single)
             return model with
             {
-                Status = !model.Done ? $"还需采集 {Math.Max(0, need - have)} 个"
+                Status = !model.Done ? $"还需采集 {Math.Max(0, model.Goal!.Need - model.Goal.Have)} 个"
                     : single ? "采集目标已达成" : _plan.NeedsSmelting ? "原料已齐，可冶炼" : "合成材料已备齐",
             };
         return model with { Missing = _plan.Missing.Select(m => new HudItem(m.Item.Type, m.Item.Name, m.Have, m.Item.Count)).ToArray() };
+    }
+
+    /// <summary>目标和它的进度，还没有路线。</summary>
+    private HudModel Progress(HudTrackedGoal goal, string? position)
+    {
+        _stock.Update(Main.LocalPlayer, pushToUi: false);
+        UpdatePlan(goal);
+        bool direct = goal.Materials.Count == 1 && goal.Materials[0].ItemType == goal.ItemType;
+        bool single = direct && !_plan.NeedsSmelting;
+        long have = single ? _stock.GetOwnedCount(goal.ItemType) : _plan.Ready;
+        long need = single ? goal.Materials[0].Count : _plan.Total;
+        return new HudModel
+        {
+            Goal = new HudItem(goal.ItemType, goal.Name, have, need),
+            Unit = single ? "" : " 种",
+            Done = _plan.Total > 0 && _plan.Ready == _plan.Total,
+            Collapsed = _hudCollapsed,
+            Position = position,
+            Lookup = single ? "查物品" : "查合成",
+        };
     }
 
     /// <summary>按住标题拖动，轻点标题折叠。返回卡片左上角。</summary>

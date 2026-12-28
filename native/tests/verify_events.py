@@ -84,6 +84,43 @@ def verify_saves(world):
     state(world)
 
 
+def verify_place(world):
+    """A trip belongs to one character in one world, and the tracker can end it while the book is closed."""
+    names = {who: f"saves/place-test{who}" for who in "ab"}
+    files = {who: Path(root.decode()) / "data" / f"{name}.json" for who, name in names.items()}
+
+    def join(who, ended=0):
+        push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": [], "presentTownNpcs": [],
+              "saves": {"goals": "tracked_goals", "place": names[who], "records": ""}, "placeEnded": ended})
+        tick(12)
+
+    try:
+        join("a")
+        click(*TABS["ores"])
+        click(345, 79)
+        click(950, 137)
+        tick(12)
+        trip = json.loads(files["a"].read_text(encoding="utf8"))
+        assert trip["worldId"] == world and trip["kind"] == "biomes" and trip["x"] > 0 and trip["y"] > 0, trip
+        click(*TABS["tracker"])
+        tick(12)
+        going = frame("place")
+        join("b")
+        without = frame("place-none")
+        assert not same(going, without, PAGE), "Another character is not on this trip"
+        assert not files["b"].exists()
+        join("a")
+        assert same(going, frame(), PAGE), "The trip must come back"
+        join("a", ended=1)
+        assert same(without, frame(), PAGE), "The tracker ended the trip"
+    finally:
+        for file in files.values():
+            file.unlink(missing_ok=True)
+    click(*TABS["ores"])
+    click(120, 79)
+    state(world)
+
+
 def state(world):
     push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": [], "presentTownNpcs": []})
     tick(4)
@@ -94,6 +131,7 @@ def verify(world):
     state(world["worldId"])
     mouse(700, 740)
     verify_saves(world["worldId"])
+    verify_place(world["worldId"])
     click(*TABS["catalog"])
     mouse(700, 740)
 

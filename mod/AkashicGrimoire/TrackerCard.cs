@@ -47,6 +47,8 @@ internal sealed record HudModel
     /// <summary>正在找的矿；目标本身就是这种矿时为空。</summary>
     public HudItem? Ore { get; init; }
     public bool CanCycle { get; init; }
+    /// <summary>正在前往的地点，路线指向它；没有物品目标时和 Goal 是同一个。</summary>
+    public HudItem? Place { get; init; }
     public HudRoute? Route { get; init; }
     public bool MapHidden { get; init; }
     public string? Status { get; init; }
@@ -55,7 +57,7 @@ internal sealed record HudModel
     public string? Position { get; init; }
 }
 
-internal enum HudAction { None, Collapse, Previous, Next, ToggleMap, Lookup }
+internal enum HudAction { None, Collapse, Previous, Next, ToggleMap, Lookup, EndPlace }
 
 /// <summary>追踪悬浮窗的排版和样式，与魔典同一套木框、红色标题和金线。</summary>
 internal sealed class TrackerCard
@@ -109,7 +111,25 @@ internal sealed class TrackerCard
     {
         if (model.Route is { } route)
         {
-            if (model.Ore is { } ore)
+            if (model.Place is { } place)
+            {
+                int row = y;
+                var end = new Rectangle(Width - Side - 48, row + 2, 48, 24);
+                Button(end, "结束", HudAction.EndPlace);
+                paint.Add(canvas =>
+                {
+                    if (place == model.Goal)
+                    {
+                        canvas.Text($"导航中 · 直线 {Math.Sqrt((double)route.Dx * route.Dx + (double)route.Dy * route.Dy):F0} 格",
+                            new Rectangle(Side + 2, row, end.X - Side - 10, 28), Sand, .78f);
+                        return;
+                    }
+                    Icon(canvas, place.Type, new Rectangle(Side, row + 2, 24, 24));
+                    canvas.Text($"前往 {place.Name}", new Rectangle(Side + 31, row, end.X - Side - 39, 28), Ivory, .8f);
+                });
+                y += 34;
+            }
+            else if (model.Ore is { } ore)
             {
                 int row = y;
                 if (model.CanCycle)
@@ -199,11 +219,12 @@ internal sealed class TrackerCard
         canvas.Fill(new Rectangle(2, HeaderHeight - 3, Share(goal, Width - 4), 3), Gold);
 
         Icon(canvas, goal.Type, new Rectangle(8, 6, 26, 26));
-        string count = $"{goal.Have} / {goal.Need}{model.Unit}";
+        // 地点没有数量
+        string count = goal.Need == 0 ? "" : $"{goal.Have} / {goal.Need}{model.Unit}";
         int countWidth = Math.Min(110, canvas.Measure(count, .78f));
         int right = Width - 28;
         canvas.Text(goal.Name, new Rectangle(42, 4, right - countWidth - 50, 30), Ivory, .9f);
-        canvas.Text(count, new Rectangle(right - countWidth, 4, countWidth, 30), model.Done ? Ivory : Amber, .78f, Align.Right);
+        if (count.Length > 0) canvas.Text(count, new Rectangle(right - countWidth, 4, countWidth, 30), model.Done ? Ivory : Amber, .78f, Align.Right);
         // 三角：展开时朝下，折叠时朝右
         for (int i = 0; i < 5; i++)
             canvas.Fill(model.Collapsed ? new Rectangle(Width - 18 + i, 14 + i, 1, 9 - 2 * i) : new Rectangle(Width - 20 + i, 16 + i, 9 - 2 * i, 1), Ivory);

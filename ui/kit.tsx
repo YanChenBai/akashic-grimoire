@@ -297,14 +297,14 @@ export function Entry(props: { icon?: Child; title: string; selected: boolean; d
 }
 
 /** 正在追踪的条目：外面一圈金框，底部一条写明状态。 */
-export function Tracked(props: { on: boolean; children: Child }) {
+export function Tracked(props: { on: boolean; label?: string; children: Child }) {
   return (
     <VStack background={props.on ? "#e8b64a" : undefined} borderColor={props.on ? "#5a3210" : undefined} borderWidth={props.on ? 1 : 0} padding={props.on ? 3 : 0}>
       {props.children}
       <Show when={props.on}>
         <HStack height={23} padding={[1, 0, 0, 12]} spacing={6}>
           <Mark name="diamond" size={8} color="#8b2323" />
-          <Label text="正在追踪" face={F.smallBold} color="#3b2010" />
+          <Label text={props.label ?? "正在追踪"} face={F.smallBold} color="#3b2010" />
         </HStack>
       </Show>
     </VStack>

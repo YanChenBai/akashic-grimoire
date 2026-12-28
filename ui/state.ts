@@ -32,10 +32,12 @@ import {
   updatePlayerPos,
   writeSave,
   type ItemDetail,
+  type OreSpot,
   type OreSummaryItem,
   type MonsterKind,
   type TrackedGoal,
   type TrackedMaterial,
+  type TrackedPlace,
   type TreeNode,
 } from "./bridge.ts";
 import { planCraft, type CraftingRules, type Requirement } from "./crafting.ts";
@@ -79,6 +81,8 @@ const SCAN_TIMEOUT = 1200;
 const MAX_EVENTS = 60;
 /** 书打开约半秒后再准备别的页面。启动时会先跑几帧，游戏在等，不能放在那里。 */
 const WARM_AT = 30;
+/** 追踪清单里选中的是地点，不是物品 */
+export const PLACE_GOAL = "@place";
 export type OreMode = "ores" | "structures" | "biomes";
 /** 地脉地图的窗口大小 */
 export const ORE_MAP = { width: 697, height: 320 };
@@ -439,6 +443,7 @@ export const app = createRoot(() => {
     const goal = gatherGoal(name);
     if (!goal || goalOf(goal.id)) return;
     playClick();
+    if (place()) savePlace(undefined);
     saveGoals([...goals().map((other) => ({ ...other, active: false })), goal]);
     setGoalId(goal.id);
     say(`正在追踪：${name}`);
@@ -449,11 +454,13 @@ export const app = createRoot(() => {
   };
   const setActiveGoal = (id: string | null) => {
     playClick();
+    if (id && place()) savePlace(undefined);
     saveGoals(goals().map((goal) => ({ ...goal, active: goal.id === id })));
   };
   /** 让悬浮窗改为指向某种矿。请求号递增，同一种矿再点一次也会生效。 */
   const navigateGoal = (goal: TrackedGoal, ore: OreSummaryItem) => {
     playClick();
+    if (place()) savePlace(undefined);
     saveGoals(goals().map((item) => item.id === goal.id
       ? { ...item, active: true, pin: undefined, preferredOre: ore.id, oreRequest: (item.oreRequest ?? 0) + 1 }
       : { ...item, active: false }));
@@ -476,6 +483,7 @@ export const app = createRoot(() => {
     const goal = using ?? (id ? goalOf(id) : undefined) ?? gatherGoal(ore.itemName);
     if (!goal) return;
     playClick();
+    if (place()) savePlace(undefined);
     const pinned: TrackedGoal = {
       ...goal, active: true, preferredOre: ore.id, oreRequest: (goal.oreRequest ?? 0) + 1,
       pin: { worldId: scan.summary.worldId, ore: ore.id, x, y },
@@ -488,6 +496,45 @@ export const app = createRoot(() => {
   const untrackBlock = () => {
     playClick();
     saveGoals(goals().map(({ pin: chosen, ...goal }) => goal.active ? goal : { ...goal, pin: chosen }));
+  };
+
+  // ---------- 地点导航 ----------
+  // 和清单分开：清单攒物品，这里只管带路，一次去一个地方。
+  const [place, setPlace] = createSignal<TrackedPlace>();
+  let placeFile = "";
+  let placeEnded = 0;
+  const savePlace = (next: TrackedPlace | undefined) => {
+    if (placeFile) writeSave(placeFile, next ?? null);
+    setPlace(next);
+  };
+  const loadPlace = (file: string) => {
+    placeFile = file;
+    const saved = file ? readSave<TrackedPlace>(file) : null;
+    setPlace(saved?.id && saved.worldId === world ? saved as TrackedPlace : undefined);
+  };
+  const goPlace = (kind: TrackedPlace["kind"], ore: OreSummaryItem, spot: OreSpot, itemType: number) => {
+    playClick();
+    const { worldId, tilesX, tilesY } = scan.summary;
+    savePlace({ worldId, kind, id: ore.id, name: ore.name, itemType, x: Math.round(spot.normX * tilesX), y: Math.round(spot.normY * tilesY), layer: spot.layer });
+    setGoalId(PLACE_GOAL);
+    say(`悬浮窗改为指向：${ore.name}`);
+  };
+  const endPlace = () => {
+    playClick();
+    savePlace(undefined);
+  };
+  /** 从玩家到那个地点。 */
+  const placeWay = () => {
+    const to = place();
+    const { tilesX, tilesY } = scan.summary;
+    void scanRevision();
+    if (!to || !tilesX || playerX < 0) return undefined;
+    return { dx: to.x - Math.round(playerX * tilesX), dy: to.y - Math.round(playerY * tilesY), layer: to.layer };
+  };
+  /** 地图上的这一处就是正在去的地方。重新占卜后中心会挪一点，差得不多就算。 */
+  const isPlace = (id: string, spot: OreSpot | undefined) => {
+    const to = place();
+    return Boolean(to && spot && to.id === id && Math.hypot(spot.normX * scan.summary.tilesX - to.x, spot.normY * scan.summary.tilesY - to.y) < 40);
   };
   const quantityOf = (goal: TrackedGoal) => goal.quantity ?? (isGathering(goal) ? goal.materials[0]!.count : 1);
   const setQuantity = (goal: TrackedGoal, value: number) => {
@@ -520,14 +567,17 @@ export const app = createRoot(() => {
     if (event?.type === "state") {
       batch(() => {
         const goalsNow = event.saves?.goals ?? SHARED_GOALS;
-        const joined = world !== event.worldId || goalsNow !== goalsFile;
+        const placeNow = event.saves?.place ?? "";
+        const joined = world !== event.worldId || goalsNow !== goalsFile || placeNow !== placeFile;
         world = event.worldId;
         setModVersion(event.modVersion ?? "旧版");
         if (joined) {
           keepRecords();
           loadRecords(event.saves?.records ?? "");
           loadGoals(goalsNow);
-        }
+          loadPlace(placeNow);
+        } else if ((event.placeEnded ?? 0) !== placeEnded) setPlace(undefined);
+        placeEnded = event.placeEnded ?? 0;
         if (event.enabledMods) setEnabledMods(event.enabledMods);
         if (event.defeatedBosses) {
           const before = worldDefeated();
@@ -638,8 +688,9 @@ export const app = createRoot(() => {
     classId, setClassId, stageId, setStageId, branch, setBranch, guide, setGuide,
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,
     summary: () => scan.summary, scanRevision, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
-    view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
+    view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, showOnMap, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
     canCraft: (itemType: number) => craftable().has(itemType), craft: requestCraft,
     stock, have, goals, goalOf, goalId, setGoalId, isGathering, addGoal, trackOre, removeGoal, setActiveGoal, navigateGoal, quantityOf, setQuantity, clearGoals,
+    place, goPlace, endPlace, placeWay, isPlace,
   };
 });

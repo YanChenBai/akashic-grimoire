@@ -17,6 +17,8 @@ internal static class AkashicSaves
     private const string Shared = "tracked_goals";
 
     internal static string Goals { get; private set; } = Shared;
+    /// <summary>正在前往的地点，和清单一样属于这个角色在这个世界。</summary>
+    internal static string Place { get; private set; } = "";
     internal static string Records { get; private set; } = "";
     internal static string Kills { get; private set; } = "";
 
@@ -30,6 +32,7 @@ internal static class AkashicSaves
         var unique = Main.ActiveWorldFileData.UniqueId;
         string world = unique == Guid.Empty ? $"{(uint)Main.worldID:x}" : unique.ToString("N");
         Goals = $"saves/goals-{character}-{world}";
+        Place = $"saves/place-{character}-{world}";
         Records = $"saves/records-{world}";
         Kills = $"saves/kills-{world}";
 
@@ -47,11 +50,11 @@ internal static class AkashicSaves
         }
     }
 
-    internal static T? Read<T>(string name) where T : class
+    internal static T? Read<T>(string name, JsonSerializerOptions? options = null) where T : class
     {
         try
         {
-            return JsonSerializer.Deserialize<T>(File.ReadAllText(PathOf(name)));
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(PathOf(name)), options);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

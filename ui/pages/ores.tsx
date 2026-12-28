@@ -30,6 +30,7 @@ function heading(spot: OreSpot): string {
 
 function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number }) {
   const on = () => app.focused() === props.index;
+  const going = () => app.isPlace(props.ore.id, props.spot);
   const angle = () => (Math.atan2(props.spot.dy, props.spot.dx) * 180) / Math.PI;
   const vein = () => app.oreMode() === "ores" && !props.ore.isPointTreasure;
   const way = (label: string, value: number) => <HStack spacing={5}><Label text={label} tone="muted" /><Label text={Math.abs(value)} face={F.strong} /><Label text="格" /></HStack>;
@@ -38,7 +39,7 @@ function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number }) 
       <HStack part="card" variant={on() ? "spotHead.on" : "spotHead"} height={30} padding={[0, 10, 1, 7]} spacing={8}>
         <VStack width={18} height={18} align="center" justify="center" background="#d4a03a"><Label text={props.index + 1} face={F.smallBold} color="#3b2416" /></VStack>
         <Label grow={1} text={heading(props.spot)} face={F.strong} />
-        <Label text={props.spot.layer} tone="muted" />
+        <Show when={going()} fallback={<Label text={props.spot.layer} tone="muted" />}><Label text="◆ 导航中" face={F.smallBold} tone="warn" /></Show>
       </HStack>
       <HStack padding={[9, 12, 8, 12]} spacing={13}>
         <Compass angle={angle()} />
@@ -79,7 +80,7 @@ function OreDetail(props: { ore: OreSummaryItem }) {
     const now = at && app.blockOf(at.ore, at.x, at.y);
     return Boolean(now && now.x === block()?.x && now.y === block()?.y);
   });
-  const focus = createMemo(() => { const at = block(); return at && [at.x, at.y]; }, undefined, { equals: (a, b) => a?.[0] === b?.[0] && a?.[1] === b?.[1] });
+  const focus = createMemo(() => { const at = block() ?? (app.place()?.id === props.ore.id ? app.place() : undefined); return at && [at.x, at.y]; }, undefined, { equals: (a, b) => a?.[0] === b?.[0] && a?.[1] === b?.[1] });
   const biome = () => app.oreMode() === "biomes";
   const tap = (u: number, v: number) => {
     const x = u * ORE_MAP.width;
@@ -98,6 +99,12 @@ function OreDetail(props: { ore: OreSummaryItem }) {
     setPicked(at && { ore: props.ore.id, ...at });
   };
   const here = () => biome() && app.summary().here === props.ore.id;
+  /** 导航去点中的那一处，没点就去最近的 */
+  const aim = () => props.ore.spots[app.focused()] ?? props.ore.spots[0];
+  const go = () => {
+    const mode = app.oreMode();
+    if (mode !== "ores" && aim()) app.goPlace(mode, props.ore, aim()!, iconType(props.ore));
+  };
   const ref = createMemo(() => itemRef(props.ore.itemName));
   const depth = () => props.ore.depthPcts.map((value, index) => `${LAYERS[index]} ${Math.round(value)}%`).join("　");
   const zoom = (factor: number) => {
@@ -121,6 +128,11 @@ function OreDetail(props: { ore: OreSummaryItem }) {
               </Show>
             </>
           )}
+        </Show>
+        <Show when={app.oreMode() !== "ores" && aim()}>
+          {app.isPlace(props.ore.id, aim())
+            ? <Button label="结束导航" onPress={app.endPlace} />
+            : <Button label={app.focused() >= 0 ? `导航到第 ${app.focused() + 1} 处` : "导航到最近的"} primary onPress={go} />}
         </Show>
       </Plate>
       <ZStack width={ORE_MAP.width} height={ORE_MAP.height}>

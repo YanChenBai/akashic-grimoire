@@ -132,6 +132,18 @@ export interface OrePin {
   y: number;
 }
 
+/** 正在前往的一片地形或一处遗迹，x、y 是世界里的格子。悬浮窗也读这份存档。 */
+export interface TrackedPlace {
+  worldId: number;
+  kind: "biomes" | "structures";
+  id: string;
+  name: string;
+  itemType: number;
+  x: number;
+  y: number;
+  layer: string;
+}
+
 /** 点选的那块矿现在的情况，方位从玩家算起。 */
 export interface OreBlock {
   x: number;
@@ -385,7 +397,9 @@ export type GameEvent =
     /** 上次同步后打完的 Boss；一个编号下有几个分开打的 Boss 时，part 是打的那个 */
     bossKills?: { boss: string; part?: string | null; time: string; day?: string }[];
     /** 这个角色在这个世界的清单、这个世界的记录各存在哪 */
-    saves?: { goals: string; records: string };
+    saves?: { goals: string; place?: string; records: string };
+    /** 在悬浮窗上结束过几次导航 */
+    placeEnded?: number;
     enabledMods?: string[];
     presentTownNpcs?: string[];
     /** 背包里镐力最高的镐 */

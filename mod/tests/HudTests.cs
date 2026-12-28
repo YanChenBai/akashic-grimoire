@@ -23,6 +23,7 @@ static class HudTests
 
     private static readonly HudRoute Route = new(-1254, 803, "西1023 · 洞穴812");
     private static readonly HudItem Craft = new(3, "制作单元", 2, 4), Ore = new(9, "未注魔的天蓝矿", 126, 9999);
+    private static readonly HudItem Spot = new(23, "地下发光蘑菇地", 0, 0);
     private static readonly HudItem[] Parts = Enumerable.Range(1, 9).Select(i => new HudItem(i, $"第 {i} 种材料", i * 3, 30)).ToArray();
     private const string Here = "西3802 · 地狱1204";
 
@@ -38,6 +39,9 @@ static class HudTests
         ("missing", new() { Goal = Craft, Unit = " 种", Missing = Parts, Position = Here }),
         ("done", new() { Goal = Craft with { Have = 4 }, Unit = " 种", Done = true, Status = "合成材料已备齐", Lookup = "查合成", Position = Here }),
         ("long name", new() { Goal = new(5, "一个名字长得离谱的模组终局武器", 12345, 99999), Status = "还需采集 87654 个", Lookup = "查物品" }),
+        ("place", new() { Goal = Spot, Place = Spot, Route = Route, Position = Here }),
+        ("goal and place", new() { Goal = Craft, Unit = " 种", Place = Spot, Route = Route, Position = Here }),
+        ("place without map", new() { Goal = Craft, Unit = " 种", Place = Spot, Route = Route, MapHidden = true }),
     ];
 
     public static void Run(Action<bool, string> check)
