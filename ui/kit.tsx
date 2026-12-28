@@ -30,8 +30,10 @@ export function Held<T extends object>(props: { when: T | undefined; fallback?: 
  */
 export function Gradual<T>(props: { each: readonly T[]; first: number; step: number; children: (item: T, index: Accessor<number>) => Child }) {
   const [count, setCount] = createSignal(props.first);
-  onFrame(() => { if (count() < props.each.length) setCount((now) => now + props.step); });
-  const ready = createMemo(() => count() < props.each.length ? props.each.slice(0, count()) : props.each);
+  // 传进来的条件表达式每读一次都会新建一个不释放的计算，每帧读会把内存漏光，所以只在这里读
+  const each = createMemo(() => props.each);
+  onFrame(() => { if (count() < each().length) setCount((now) => now + props.step); });
+  const ready = createMemo(() => count() < each().length ? each().slice(0, count()) : each());
   return <For each={ready()}>{props.children}</For>;
 }
 
