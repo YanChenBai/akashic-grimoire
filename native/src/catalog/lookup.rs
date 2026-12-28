@@ -103,28 +103,9 @@ impl Catalog {
         Some(recipe)
     }
 
-    /// The recipe that breaks an ingredient down further. A vanilla material is found in
-    /// the world even when a mod can also turn its own material into it, as Calamity does
-    /// with fallen stars; bars are the exception, they are smelted from that material.
+    /// The recipe that breaks an ingredient down further.
     pub(super) fn ingredient_recipe(&self, id: &str) -> Option<&RawRecipe> {
-        self.forward_recipe(id).filter(|_| !self.is_gathered(id))
-    }
-
-    pub(super) fn is_gathered(&self, id: &str) -> bool {
-        let Some(item) = self.item(id) else {
-            return false;
-        };
-        let Some([only]) = self.recipes.get(id).map(|r| r.ingredients.as_slice()) else {
-            return false;
-        };
-        item.mod_key == "vanilla"
-            && item.category == "material"
-            && !item.en_name.ends_with("Bar")
-            && only
-                .item_id
-                .as_deref()
-                .and_then(|source| self.item(source))
-                .is_some_and(|source| source.mod_key != "vanilla")
+        self.forward_recipe(id).filter(|recipe| !recipe.convert)
     }
 
     fn uses(&self, id: &str) -> impl Iterator<Item = &CatalogItem> {
@@ -323,7 +304,8 @@ mod tests {
                 item("Blade", 5004, "圣剑", "thorium"),
             ],
             "recipes": {
-                "FallenStar": from("Soot", 5),
+                "FallenStar": {"station": "铁砧", "convert": true,
+                    "ingredients": [{"itemId": "Soot", "name": "Soot", "count": 5}]},
                 "HallowedBar": from("HallowedOre", 4),
                 "Flare": from("FallenStar", 1),
                 "Blade": from("HallowedBar", 2),

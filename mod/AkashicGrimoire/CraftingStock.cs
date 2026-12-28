@@ -16,24 +16,17 @@ internal sealed class CraftingStock
     private int _pushed = -1;
     private string? _rules;
 
-    // 与图鉴导出器保持一致，每个产物只取第一条配方。
+    // 与图鉴导出器用同一条配方。
     public void PrepareRules()
     {
-        var seen = new HashSet<int>();
         var yields = new Dictionary<int, int>();
         var groups = new Dictionary<int, List<int>>();
         var members = new Dictionary<int, HashSet<int>>();
 
-        for (int i = 0; i < Recipe.numRecipes; i++)
+        foreach (var choice in AkashicRecipes.Choose().Values)
         {
-            var recipe = Main.recipe[i];
-            if (recipe?.createItem == null || recipe.createItem.IsAir)
-                continue;
-
+            var recipe = choice.Recipes[0];
             var result = recipe.createItem;
-            if (!seen.Add(result.type))
-                continue;
-
             if (result.stack > 1)
                 yields[result.type] = result.stack;
 

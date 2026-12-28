@@ -63,6 +63,10 @@ struct RawItem {
 pub(crate) struct RawRecipe {
     pub station: String,
     pub ingredients: Vec<RawIngredient>,
+    /// Another way to get something that is normally found; decided by the export,
+    /// which sees every recipe of the item.
+    #[serde(default)]
+    pub convert: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -188,7 +192,7 @@ pub(crate) struct Catalog {
 }
 
 const CACHE_MAGIC: &[u8; 8] = b"AKCAT001";
-const CACHE_VERSION: u32 = 4;
+const CACHE_VERSION: u32 = 5;
 
 impl Catalog {
     pub(crate) fn load_from_resource_root(resource_root: &Path) -> Self {
@@ -342,6 +346,7 @@ impl Catalog {
         for (id, rec) in &self.recipes {
             write_str(&mut buf, id);
             write_str(&mut buf, &rec.station);
+            buf.push(u8::from(rec.convert));
             write_u32(&mut buf, rec.ingredients.len() as u32);
             for ing in &rec.ingredients {
                 match &ing.item_id {
@@ -474,6 +479,7 @@ impl Catalog {
         for _ in 0..recipe_count {
             let id = rd.read_string()?;
             let station = rd.read_string()?;
+            let convert = rd.read_u8()? != 0;
             let ing_count = rd.read_u32()? as usize;
             let mut ingredients = Vec::with_capacity(ing_count);
             for _ in 0..ing_count {
@@ -496,6 +502,7 @@ impl Catalog {
                 RawRecipe {
                     station,
                     ingredients,
+                    convert,
                 },
             );
         }
@@ -833,7 +840,7 @@ impl Catalog {
         let mut total_materials: Vec<MaterialTotal> = totals_map.into_values().collect();
         total_materials.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
 
-        let gathered = self.is_gathered(id);
+        let gathered = recipe.is_some_and(|recipe| recipe.convert);
         let mut sources = it.sources.clone();
         if let Some(text) = lookup::found_in_world(it.item_type) {
             sources.insert(
@@ -1569,6 +1576,7 @@ mod tests {
             RawRecipe {
                 station: "秘银砧 / 山铜砧".to_owned(),
                 ingredients: Vec::new(),
+                convert: false,
             },
         );
         let (char_index, bigram_index, ascii_char_index) = build_inverted_index(&items);

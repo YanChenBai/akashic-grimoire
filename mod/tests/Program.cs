@@ -48,3 +48,4 @@ BookTests.Run(Check);
 KeyTests.Run(Check);
 CropTests.Run(Check);
 BossTests.Run(Check);
+RecipeTests.Run(Check);

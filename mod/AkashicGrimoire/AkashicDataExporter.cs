@@ -66,7 +66,7 @@ public class AkashicExportCommand : ModCommand
 
 public static class AkashicDataExporter
 {
-    private const int SourcesSchemaVersion = 5;
+    private const int SourcesSchemaVersion = 6;
 
     private sealed class SourceRecord
     {
@@ -167,11 +167,9 @@ public static class AkashicDataExporter
         // Export all active recipes (including balance-mod modified recipes and alternative recipes such as Gold/Platinum Crown!)
         var recipesByResult = new Dictionary<string, object>();
         var altCraftTextsByType = new Dictionary<int, List<string>>();
-        for (int i = 0; i < Recipe.numRecipes; i++)
+        var choices = AkashicRecipes.Choose();
+        foreach (Recipe r in choices.Values.SelectMany(choice => choice.Recipes))
         {
-            Recipe r = Main.recipe[i];
-            if (r == null || r.createItem == null || r.createItem.IsAir)
-                continue;
             if (!idByType.TryGetValue(r.createItem.type, out string? resId))
                 continue;
 
@@ -218,7 +216,8 @@ public static class AkashicDataExporter
                 recipesByResult[resId] = new
                 {
                     station = stationLabel,
-                    ingredients
+                    ingredients,
+                    convert = choices[r.createItem.type].Convert
                 };
             }
             else if (ingSummary.Count > 0)
@@ -315,7 +314,7 @@ public static class AkashicDataExporter
         return names;
     });
 
-    private static string ClassifyItem(Item item)
+    internal static string ClassifyItem(Item item)
     {
         if (item.accessory) return "accessory";
         if (item.damage > 0 && item.pick == 0 && item.axe == 0 && item.hammer == 0 && item.ammo == 0) return "weapon";
