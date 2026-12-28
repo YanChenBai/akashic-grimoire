@@ -891,7 +891,7 @@ impl Catalog {
     }
 
     /// Returns up to `limit` most frequent non-ASCII characters across the catalog so runtime
-    /// font atlases can pre-warm ~90% of item-name glyphs once and avoid mid-typing rebuilds.
+    /// font atlases can load every item-name glyph once and avoid rebuilds while typing.
     pub(crate) fn top_cjk_chars(&self, limit: usize) -> String {
         if limit == 0 || self.char_index.is_empty() {
             return String::new();

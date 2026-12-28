@@ -378,14 +378,45 @@ public partial class AkashicOverlaySystem : ModSystem
     }
 
     // Read back at most four textures, stopping earlier if the GPU is busy.
+    /// <summary>图片还在后台加载的图标：编号和已经等了多少帧。</summary>
+    private readonly List<(int Key, int Waited)> _loadingSprites = new();
+    private const int SpriteWaitLimit = 600;
+
+    /// <summary>
+    /// 图片一律让游戏在后台读，读好了才取像素。以前当场读盘解码，搜索出一批新物品时游戏会顿一下。
+    /// </summary>
+    private int NextLoadedSprite()
+    {
+        for (int key; _loadingSprites.Count < 16 && (key = AkashicNative.PollSpriteRequest()) != 0;)
+        {
+            _loadingSprites.Add((key, 0));
+            AkashicPortraits.Preload(key);
+        }
+
+        for (int i = 0; i < _loadingSprites.Count; i++)
+        {
+            var (key, waited) = _loadingSprites[i];
+            if (AkashicPortraits.IsReady(key) || waited >= SpriteWaitLimit)
+            {
+                _loadingSprites.RemoveAt(i);
+                return key;
+            }
+        }
+        return 0;
+    }
+
     private void DrainLiveSpriteRequests()
     {
+        for (int i = 0; i < _loadingSprites.Count; i++)
+            _loadingSprites[i] = (_loadingSprites[i].Key, _loadingSprites[i].Waited + 1);
+
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
-        for (int served = 0; served < 4; served++)
+        // 从显存读回像素要等显卡，每帧最多两张
+        for (int served = 0; served < 2; served++)
         {
             if (served > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 1)
                 break;
-            int key = AkashicNative.PollSpriteRequest();
+            int key = NextLoadedSprite();
             if (key == 0) break;
 
             try

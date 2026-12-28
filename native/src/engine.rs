@@ -45,7 +45,9 @@ pub(crate) const FRAME_H: u32 = LOGICAL_H * RENDER_SCALE;
 /// Shared RGBA8888 framebuffer owned by Rust and read by C# FNA `Texture2D.SetData`.
 pub(crate) struct FramebufferState {
     pub pixels: Vec<u8>,
-    pub dirty: Area,
+    /// Areas drawn since the last composite. Kept apart: two small changes in opposite
+    /// corners must not cost as much as the whole book.
+    pub dirty: Vec<Area>,
 }
 
 /// Pixels `x0..x1` by `y0..y1` of the framebuffer.
@@ -75,6 +77,10 @@ impl Area {
         self.x0 >= self.x1 || self.y0 >= self.y1
     }
 
+    fn contains(self, other: Self) -> bool {
+        self.x0 <= other.x0 && self.y0 <= other.y0 && self.x1 >= other.x1 && self.y1 >= other.y1
+    }
+
     fn union(self, other: Self) -> Self {
         Self {
             x0: self.x0.min(other.x0),
@@ -95,7 +101,7 @@ impl FramebufferState {
     fn new() -> Self {
         Self {
             pixels: vec![0u8; (FRAME_W * FRAME_H * 4) as usize],
-            dirty: Area::ALL,
+            dirty: vec![Area::ALL],
         }
     }
 }
@@ -165,6 +171,10 @@ impl DisplayOutput for RgbaDisplay {
         );
         // The one buffer keeps its pixels, so only what changed is drawn again.
         display.partial_refresh = true;
+        // Scrolled content is copied to its new place. Without this the renderer cannot
+        // relate the two frames and draws the whole book again.
+        display.device_frame_storage = true;
+        display.retained_move = true;
         display
     }
 
@@ -209,10 +219,44 @@ impl DisplayOutput for RgbaDisplay {
                     y1: (r.y.saturating_add(r.height)).min(FRAME_H) as usize,
                 };
                 if !area.is_empty() {
-                    fb.dirty = fb.dirty.union(area);
+                    fb.dirty.push(area);
                 }
             }
         }
+        Ok(())
+    }
+
+    fn move_pixels(&mut self, destination: Rect, dx: i32, dy: i32) -> Result<(), DisplayError> {
+        let area = Area {
+            x0: destination.x as usize,
+            y0: destination.y as usize,
+            x1: (destination.x + destination.width) as usize,
+            y1: (destination.y + destination.height) as usize,
+        };
+        let inside = |start: usize, end: usize, by: i32, limit: u32| {
+            let from = start as i64 - i64::from(by);
+            from >= 0 && end as i64 - i64::from(by) <= i64::from(limit) && end <= limit as usize
+        };
+        if !inside(area.x0, area.x1, dx, FRAME_W) || !inside(area.y0, area.y1, dy, FRAME_H) {
+            return Err(DisplayError::Unsupported);
+        }
+        let mut fb = self.fb.borrow_mut();
+        let shift = (dy as isize * FRAME_W as isize + dx as isize) * 4;
+        let mut copy = |row: std::ops::Range<usize>| {
+            let from = row.start.wrapping_add_signed(-shift);
+            fb.pixels.copy_within(from..from + row.len(), row.start);
+        };
+        // Moving down reads rows above: start at the bottom so none is overwritten first.
+        if dy > 0 {
+            area.rows()
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .for_each(&mut copy);
+        } else {
+            area.rows().for_each(&mut copy);
+        }
+        fb.dirty.push(area);
         Ok(())
     }
 
@@ -415,7 +459,7 @@ impl Guest for AkashicGuest {
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(ctx.clone(), move |limit: u32| -> String {
-                    b.borrow().catalog.top_cjk_chars(limit.min(1500) as usize)
+                    b.borrow().catalog.top_cjk_chars(limit as usize)
                 })?;
                 api.set("topGlyphChars", f)?;
             }
@@ -831,7 +875,7 @@ impl PocketEngine {
     /// Returns the changed area, or `None` on identical/idle frames.
     pub(crate) fn tick_and_composite(&mut self) -> Option<Area> {
         let _ = self.runtime.tick();
-        let drawn = std::mem::replace(&mut self.fb.borrow_mut().dirty, Area::NONE);
+        let drawn = std::mem::take(&mut self.fb.borrow_mut().dirty);
 
         {
             let mut bridge = self.bridge.borrow_mut();
@@ -842,43 +886,58 @@ impl PocketEngine {
             }
         }
 
-        let fb = self.fb.borrow();
-        let changed = if self.has_composited {
-            // Redrawn is not changed: shrink to the pixels that differ.
-            let mut changed = Area::NONE;
-            for (y, row) in (drawn.y0..drawn.y1).zip(drawn.rows()) {
-                let (new, old) = (&fb.pixels[row.clone()], &mut self.prev_raw[row]);
-                if new == old {
-                    continue;
-                }
-                let differs = |(a, b): (&[u8; 4], &[u8; 4])| a != b;
-                let (new_px, old_px) = (new.as_chunks::<4>().0, old.as_chunks::<4>().0);
-                let first = new_px.iter().zip(old_px).position(differs).unwrap_or(0);
-                let last = new_px.iter().zip(old_px).rposition(differs).unwrap_or(0);
-                old.copy_from_slice(new);
-                changed = changed.union(Area {
-                    x0: drawn.x0 + first,
-                    y0: y,
-                    x1: drawn.x0 + last + 1,
-                    y1: y + 1,
-                });
-            }
-            changed
-        } else {
-            self.prev_raw.copy_from_slice(&fb.pixels);
+        if !self.has_composited {
+            self.prev_raw.copy_from_slice(&self.fb.borrow().pixels);
             self.has_composited = true;
-            Area::ALL
-        };
-        if changed.is_empty() {
-            return None;
+            self.refresh_composite(Area::ALL);
+            return Some(Area::ALL);
         }
-        for row in changed.rows() {
+        let mut all = Area::NONE;
+        for (index, &area) in drawn.iter().enumerate() {
+            // Scrolled content usually lies inside the area drawn again around it.
+            if drawn[index + 1..].iter().any(|later| later.contains(area)) {
+                continue;
+            }
+            let changed = self.shrink_to_changed(area);
+            if !changed.is_empty() {
+                self.refresh_composite(changed);
+                all = all.union(changed);
+            }
+        }
+        (!all.is_empty()).then_some(all)
+    }
+
+    /// Redrawn is not changed: the pixels of `drawn` that differ from the last frame.
+    fn shrink_to_changed(&mut self, drawn: Area) -> Area {
+        let fb = self.fb.borrow();
+        let mut changed = Area::NONE;
+        for (y, row) in (drawn.y0..drawn.y1).zip(drawn.rows()) {
+            let (new, old) = (&fb.pixels[row.clone()], &mut self.prev_raw[row]);
+            if new == old {
+                continue;
+            }
+            let differs = |(a, b): (&[u8; 4], &[u8; 4])| a != b;
+            let (new_px, old_px) = (new.as_chunks::<4>().0, old.as_chunks::<4>().0);
+            let first = new_px.iter().zip(old_px).position(differs).unwrap_or(0);
+            let last = new_px.iter().zip(old_px).rposition(differs).unwrap_or(0);
+            old.copy_from_slice(new);
+            changed = changed.union(Area {
+                x0: drawn.x0 + first,
+                y0: y,
+                x1: drawn.x0 + last + 1,
+                y1: y + 1,
+            });
+        }
+        changed
+    }
+
+    fn refresh_composite(&mut self, area: Area) {
+        let fb = self.fb.borrow();
+        for row in area.rows() {
             self.composited[row.clone()].copy_from_slice(&fb.pixels[row]);
         }
         drop(fb);
-
-        self.composite(changed);
-        Some(changed)
+        self.composite(area);
     }
 
     fn composite(&mut self, area: Area) {

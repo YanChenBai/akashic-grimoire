@@ -275,7 +275,7 @@ export function bindSprite(image: number, key: number, fallback = 0) {
   api()?.bindSprite(image, key, fallback);
 }
 
-export function topGlyphChars(limit = 650): string {
+export function topGlyphChars(limit: number): string {
   return api()?.topGlyphChars?.(limit) ?? "";
 }
 

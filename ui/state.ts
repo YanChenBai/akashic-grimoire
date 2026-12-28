@@ -2,7 +2,7 @@
 import { batch, createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
-import type { FeedHandle, ScrollHandle } from "@pocketjs/framework/ui";
+import type { ScrollHandle } from "@pocketjs/framework/ui";
 import {
   filterPointer,
   findItemIdByName,
@@ -25,6 +25,7 @@ import {
   updatePlayerPos,
   type ItemDetail,
   type OreSummaryItem,
+  type SearchHit,
   type TrackedGoal,
   type TrackedMaterial,
   type TreeNode,
@@ -60,6 +61,8 @@ export const ALL_SOURCES = 0b11111;
 const FIRST_BATCH = 40;
 const NEXT_BATCH = 60;
 const MOST_ROWS = 1200;
+const ROWS_IN_VIEW = 16;
+const ROWS_PER_FRAME = 4;
 /** 停止打字约 150ms 后才查，免得每个键都搜一遍。 */
 const SEARCH_DELAY = 9;
 /** 占卜结束由游戏通知；一直没回应时，20 秒后恢复按钮。 */
@@ -99,7 +102,7 @@ export const app = createRoot(() => {
   const [menu, showMenu] = createSignal<FilterId | null>(null);
   let typed = "";
   let typedFrames = 0;
-  let itemFeed: FeedHandle | undefined;
+  let itemScroll: ScrollHandle | undefined;
   let detailScroll: ScrollHandle | undefined;
 
   const setMenu = (id: FilterId | null) => {
@@ -107,21 +110,37 @@ export const app = createRoot(() => {
     showMenu(id);
   };
   const results = createMemo(() => searchItems(query(), sources(), category(), 0, limit(), classFilter()));
+  /** 列表里实际显示的行。从下一帧起分几帧换完看得见的那些，免得和搜索栏挤在一帧里。 */
+  const [rows, setRows] = createSignal<readonly SearchHit[]>(results().items);
+  let filled = Infinity;
+  const fill = () => {
+    const next = results().items;
+    const scrolled = filled === 0 && (itemScroll?.offset() ?? 0) > 0;
+    filled += ROWS_PER_FRAME;
+    if (filled >= Math.min(next.length, ROWS_IN_VIEW)) filled = Infinity;
+    batch(() => {
+      setRows((old) => filled === Infinity ? next : [...next.slice(0, filled), ...(scrolled ? [] : old.slice(filled, next.length))]);
+      if (scrolled) itemScroll!.scrollTo(0, false);
+    });
+  };
   const refilter = (change: () => void) => {
     batch(() => {
       change();
       setLimit(FIRST_BATCH);
     });
-    const first = results().items[0];
-    if (first) itemFeed?.toKey(first.id, "start");
+    filled = 0;
   };
   const typeQuery = (text: string) => {
     typed = text;
     typedFrames = SEARCH_DELAY;
   };
   const loadMore = () => {
+    if (filled !== Infinity) return;
     const most = Math.min(results().total, MOST_ROWS);
-    if (limit() < most) queueMicrotask(() => setLimit((rows) => Math.min(most, Math.max(rows, results().items.length) + NEXT_BATCH)));
+    if (limit() < most) queueMicrotask(() => {
+      setLimit((count) => Math.min(most, Math.max(count, results().items.length) + NEXT_BATCH));
+      if (filled === Infinity) setRows(results().items);
+    });
   };
 
   const first = (itemRef("永夜刃") ?? itemRef("天顶剑"))?.id ?? "";
@@ -486,8 +505,8 @@ export const app = createRoot(() => {
 
   let frames = 0;
   const start = () => onFrame(() => {
-    // 覆盖约九成物品名的常用字，搜索时基本不用再重建字形表
-    if (frames === 0) prefetchBody(topGlyphChars(650));
+    // 物品名用到的字一次备齐。漏一个字，遇到时就要重装字形表并重画整本书
+    if (frames === 0) prefetchBody(topGlyphChars(4000));
     if (frames <= WARM_AT && frames++ === WARM_AT) {
       setWarm(true);
       prefetchFonts(JSON.stringify([ALL_BOSSES, FLOWS, ORE_TIERS, TOWN_NPCS, PYLONS, MOD_GUIDES, CLASS_GUIDES, CLASS_STAGES]));
@@ -496,6 +515,7 @@ export const app = createRoot(() => {
     if (menu() && filterPointer()?.length === 0) showMenu(null);
     if (toastFrames > 0 && --toastFrames === 0) setToast("");
     if (typedFrames > 0 && --typedFrames === 0 && query() !== typed) refilter(() => setQuery(typed));
+    else if (filled !== Infinity) fill();
     if (scanFrames > 0 && --scanFrames === 0 && scanning()) {
       reloadOreScan();
       setScanning(false);
@@ -506,9 +526,9 @@ export const app = createRoot(() => {
 
   return {
     start, warm, tab, switchTab, toast, say,
-    query, typeQuery, sources, setSources, category, setCategory, classFilter, setClassFilter, refilter, menu, setMenu, results, loadMore,
+    query, typeQuery, sources, setSources, category, setCategory, classFilter, setClassFilter, refilter, menu, setMenu, results, rows, loadMore,
     selectedId, history, openItem, openItemNamed, travel, detail, plan, materials,
-    setItemFeed: (handle: FeedHandle) => { itemFeed = handle; },
+    setItemScroll: (handle: ScrollHandle) => { itemScroll = handle; },
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
     defeated, worldDefeated, toggleStamp, enabledMods, presentNpcs, bestPick, events, setEvents,
     flowId, setFlowId, flowMods, setFlowMods, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,

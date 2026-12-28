@@ -1,8 +1,8 @@
 // 物品图鉴：搜索筛选、左侧列表，右侧获取来源、原材料、合成树和向上升级。
 import { batch, createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { createStore } from "solid-js/store";
-import { Feed, HStack, Scroll, Text, TextEditor, useUI, VStack, ZStack, type Instance, type ScrollHandle } from "@pocketjs/framework/ui";
-import { filterPointer, getUpgrades, playClick, type ItemSource, type TreeNode, type Upgrade } from "../bridge.ts";
+import { HStack, Scroll, Text, TextEditor, useUI, VStack, ZStack, type Instance, type ScrollHandle } from "@pocketjs/framework/ui";
+import { filterPointer, getUpgrades, playClick, type ItemSource, type SearchHit, type TreeNode, type Upgrade } from "../bridge.ts";
 import type { Requirement } from "../crafting.ts";
 import { ALL_BOSSES } from "../data/bosses.ts";
 import { F } from "../fonts.ts";
@@ -143,22 +143,41 @@ function SearchBar() {
   );
 }
 
+const ROW_PITCH = 49;
+/** 比窗口能露出的多几行，滚动时先备好 */
+const ROW_SLOTS = 16;
+
+/**
+ * 只有固定的十几行，滚出去的那行挪到另一头接着用。
+ * 新建一行要两毫秒左右，换文字和图标便宜得多，搜索和滚动都不会卡。
+ */
 function ItemList() {
+  const [scroll, setScroll] = createSignal<ScrollHandle>();
+  const top = createMemo(() => Math.max(0, Math.floor((scroll()?.offset() ?? 0) / ROW_PITCH) - 1));
+  const height = () => Math.max(0, app.rows().length * ROW_PITCH - (ROW_PITCH - 40));
+  const slot = (nth: number) => {
+    const at = createMemo(() => top() + (((nth - top()) % ROW_SLOTS) + ROW_SLOTS) % ROW_SLOTS);
+    // 空出来的行先留着原来的内容，藏起来就好
+    const item = createMemo<SearchHit | undefined>((old) => app.rows()[at()] ?? old);
+    const id = createMemo(() => item()?.id ?? "");
+    return (
+      <VStack hidden={at() >= app.rows().length} padding={[at() * ROW_PITCH, 0, 0, 0]}>
+        <Entry icon={<ItemIcon itemType={item()?.itemType ?? 0} size={28} />} title={item()?.name ?? ""} selected={id() === app.selectedId()}
+          mod={itemMod(id())} onPress={() => app.openItem(id())} />
+      </VStack>
+    );
+  };
   return (
     <ShelfFrame width={262}>
-      <Show when={app.results().total > 0} fallback={
+      <Show when={app.rows().length === 0}>
         <VStack padding={[30, 10, 0, 10]} spacing={6} align="center">
           <Label text="没有找到匹配的物品" face={F.strong} tone="bad" />
           <Label text="试试缩短关键词，或点“重置”" tone="muted" />
         </VStack>
-      }>
-        <Feed grow={1} each={app.results().items} by={(item) => item.id} spacing={9} estimate={40} handle={app.setItemFeed} onNearEnd={app.loadMore}>
-          {(item) => (
-            <Entry icon={<ItemIcon itemType={item().itemType} size={28} />} title={item().name} selected={item().id === app.selectedId()}
-              mod={itemMod(item().id)} onPress={() => app.openItem(item().id)} />
-          )}
-        </Feed>
       </Show>
+      <Scroll grow={1} hidden={app.rows().length === 0} onNearEnd={app.loadMore} handle={(handle) => { setScroll(handle); app.setItemScroll(handle); }}>
+        <ZStack height={height()}>{Array.from({ length: ROW_SLOTS }, (_, nth) => slot(nth))}</ZStack>
+      </Scroll>
     </ShelfFrame>
   );
 }

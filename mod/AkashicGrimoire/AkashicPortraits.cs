@@ -93,17 +93,41 @@ internal static class AkashicPortraits
     /// <summary>itemType 大于 0 表示这是物品贴图，可能带动画帧。</summary>
     internal static Texture2D? Find(int key, out int itemType)
     {
-        itemType = key > 0 ? key : key <= GrayItems ? GrayItems - key : 0;
+        itemType = ItemOf(key);
         if (itemType > 0)
         {
             if (itemType >= TextureAssets.Item.Length) return null;
             Main.instance.LoadItem(itemType);
             return TextureAssets.Item[itemType]?.Value;
         }
-        var head = key <= FirstNpc ? TownHead(FirstNpc - key) : BossHead((-key - 1) / 2);
+        var head = HeadOf(key);
         head?.Wait();
         return head?.Value;
     }
+
+    private static int ItemOf(int key) => key > 0 ? key : key <= GrayItems ? GrayItems - key : 0;
+
+    private static Asset<Texture2D>? HeadOf(int key) =>
+        key <= FirstNpc ? TownHead(FirstNpc - key) : BossHead((-key - 1) / 2);
+
+    private static Asset<Texture2D>? AssetOf(int key)
+    {
+        int item = ItemOf(key);
+        if (item > 0) return item < TextureAssets.Item.Length ? TextureAssets.Item[item] : null;
+        return HeadOf(key);
+    }
+
+    /// <summary>让游戏在后台开始读这张图，不等它。</summary>
+    internal static void Preload(int key)
+    {
+        // 只有原版物品是用到才读，模组物品和头像由游戏自己在加载
+        int item = ItemOf(key);
+        if (item > 0 && item < ItemID.Count && TextureAssets.Item[item] is { State: AssetState.NotLoaded } asset)
+            Main.Assets.Request<Texture2D>(asset.Name, AssetRequestMode.AsyncLoad);
+    }
+
+    /// <summary>现在取这张图不用等。没有这张图也算，取的时候会得到空。</summary>
+    internal static bool IsReady(int key) => AssetOf(key) is not { IsLoaded: false };
 
     private static Asset<Texture2D>? BossHead(int index)
     {

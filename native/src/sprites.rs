@@ -101,6 +101,16 @@ fn blit_premul(src: &[u8], sw: u32, sh: u32, dst: &mut [u8], dw: u32, dh: u32, o
 // the cache can retain at most 24 MiB of decoded icon pixels.
 const CACHE_LIMIT: usize = 384;
 const MAX_REQUESTS: usize = 8;
+const MAX_SPARE: usize = 192;
+
+/// Textures made at a time. Most item icons fit 32 or 64 pixels.
+const fn spare_batch(side: u32) -> usize {
+    match side {
+        0..=32 => 96,
+        33..=64 => 48,
+        _ => 8,
+    }
+}
 
 #[derive(Default)]
 struct Requests {
@@ -133,6 +143,9 @@ pub(crate) struct SpriteCache {
     slots: HashMap<i32, Slot>,
     textures: LruCache<i32, Option<i32>>,
     visible: HashSet<i32>,
+    /// Uploaded textures waiting for an icon, by side length. Creating a texture makes the
+    /// renderer redraw the whole book; overwriting one only redraws where it is used.
+    spare: HashMap<u32, Vec<i32>>,
 }
 
 impl SpriteCache {
@@ -142,6 +155,7 @@ impl SpriteCache {
             slots: HashMap::new(),
             textures: LruCache::new(NonZeroUsize::new(CACHE_LIMIT).unwrap()),
             visible: HashSet::new(),
+            spare: HashMap::new(),
         }
     }
 
@@ -213,21 +227,55 @@ impl SpriteCache {
                 return;
             }
             if let Some(Some(handle)) = self.textures.pop(&old) {
-                ui.free_texture(handle);
+                self.retire(ui, handle);
             }
         }
         let expected = u64::from(w) * u64::from(h);
         let texture = if expected == 0 || expected > (rgba.len() / 4) as u64 {
             None
         } else {
-            let (mut pixels, pw, ph) = pad_item_pow2(&rgba[..expected as usize * 4], w, h);
+            let (mut pixels, side) = pad_item_pow2(&rgba[..expected as usize * 4], w, h);
             if is_gray(key) {
                 desaturate_rgba(&mut pixels);
             }
-            let handle = ui.upload_texture(&pixels, pw, ph, tex_format::RGBA8);
-            (handle >= 0).then_some(handle)
+            self.take_spare(ui, side)
+                .filter(|&handle| ui.update_texture_rect(handle, 0, 0, side, side, &pixels))
         };
         self.textures.put(key, texture);
+    }
+
+    /// Puts an evicted texture back in the pool. Hidden images may still point at it, and
+    /// must not show the next icon drawn there.
+    fn retire(&mut self, ui: &mut Ui, handle: i32) {
+        for (&image, slot) in &mut self.slots {
+            if slot.handle == handle {
+                ui.set_image(image, -1);
+                slot.handle = -1;
+            }
+        }
+        if let Some(side) = ui.texture(handle).map(|texture| texture.w) {
+            self.spare.entry(side).or_default().push(handle);
+        }
+    }
+
+    fn take_spare(&mut self, ui: &mut Ui, side: u32) -> Option<i32> {
+        if let Some(handle) = self.spare.get_mut(&side).and_then(Vec::pop) {
+            return Some(handle);
+        }
+        // Sizes shifted: give back the pools nothing asks for, so memory stays bounded.
+        if self.spare.values().map(Vec::len).sum::<usize>() > MAX_SPARE {
+            for handle in self.spare.drain().flat_map(|(_, handles)| handles) {
+                ui.free_texture(handle);
+            }
+        }
+        let blank = vec![0; (side * side * 4) as usize];
+        let made: Vec<i32> = (0..spare_batch(side))
+            .map(|_| ui.upload_texture(&blank, side, side, tex_format::RGBA8))
+            .filter(|&handle| handle >= 0)
+            .collect();
+        let pool = self.spare.entry(side).or_default();
+        pool.extend(made);
+        pool.pop()
     }
 }
 
@@ -286,7 +334,7 @@ fn desaturate_rgba(rgba: &mut [u8]) {
 }
 
 /// Pads an item sprite into a centered transparent square of power-of-2 size (<= 512).
-fn pad_item_pow2(src: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
+fn pad_item_pow2(src: &[u8], w: u32, h: u32) -> (Vec<u8>, u32) {
     if w > MAX_TEX_DIM || h > MAX_TEX_DIM {
         let scale = MAX_TEX_DIM as f32 / w.max(h) as f32;
         let (small, sw, sh) = resize_bilinear_rgba8(
@@ -300,7 +348,7 @@ fn pad_item_pow2(src: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
     }
     let side = w.max(h).next_power_of_two().clamp(8, MAX_TEX_DIM);
     if w == side && h == side {
-        return (src.to_vec(), side, side);
+        return (src.to_vec(), side);
     }
     let mut dst = vec![0u8; (side * side * 4) as usize];
     let ox = (side - w) / 2;
@@ -311,7 +359,7 @@ fn pad_item_pow2(src: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
         let dst_row = (((oy + y) * side + ox) * 4) as usize;
         dst[dst_row..dst_row + row_bytes].copy_from_slice(&src[src_row..src_row + row_bytes]);
     }
-    (dst, side, side)
+    (dst, side)
 }
 
 /// Bilinearly resizes an RGBA8 image to `dst_w x dst_h` (alpha-aware to keep edges clean).
@@ -402,8 +450,8 @@ mod tests {
     #[test]
     fn icon_budget_includes_large_textures() {
         for (w, h) in [(22, 28), (512, 96), (32, 32)] {
-            let (rgba, width, height) = pad_item_pow2(&vec![255; (w * h * 4) as usize], w, h);
-            assert_eq!(width, height);
+            let (rgba, side) = pad_item_pow2(&vec![255; (w * h * 4) as usize], w, h);
+            assert_eq!(rgba.len() as u32, side * side * 4);
             assert!(rgba.len() * CACHE_LIMIT <= 24 * 1024 * 1024);
         }
     }

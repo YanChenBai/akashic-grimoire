@@ -53,8 +53,14 @@ const MOD_NAMES: Record<string, { label: string; key: ModKey }> = {
 };
 
 /** 按物品 id 得到来源标记，没收录的模组直接显示它的名字。 */
+const styles = new Map<string, ModStyle>();
+/** 同一个模组总是同一个对象，标签不会无谓重画。 */
 export function itemMod(id: string): ModStyle {
   const mod = id.slice(0, id.indexOf(":"));
-  const known = MOD_NAMES[mod];
-  return { ...MODS[known?.key ?? "other"], label: known?.label ?? mod };
+  let style = styles.get(mod);
+  if (!style) {
+    const known = MOD_NAMES[mod];
+    styles.set(mod, style = { ...MODS[known?.key ?? "other"], label: known?.label ?? mod });
+  }
+  return style;
 }
