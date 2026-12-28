@@ -166,10 +166,14 @@ interface TreeRow {
 }
 
 const ROW = 48;
-/** 每深一层往右让出的宽度，要比开关宽，子项才明显在上级里面 */
-const INDENT = 40;
 /** 开关占的宽度。没有分支的行也留着，同一层才对得齐 */
 const TOGGLE = 23;
+/** 条目左边到图标正中 */
+const ICON = 12;
+/** 竖线到下一层开关的距离 */
+const ARM = 12;
+/** 最外层没有上级图标，竖线只离面板边一点 */
+const ROOT_RAIL = 9;
 
 /** 内容没变的行沿用原对象，展开一枝时其余的条目和图标不重建。 */
 function keepRows() {
@@ -189,32 +193,36 @@ function keepRows() {
 
 function TreeLine(props: { row: TreeRow; color: string; onToggle: () => void; children: Child }) {
   const { row } = props;
-  const gutter = (line: boolean, arm: boolean) => (
-    <ZStack width={INDENT}>
-      <HStack align="stretch" padding={[0, 0, 0, 9]}>
+  // 竖线从上级图标的正中往下走
+  const gutter = (rail: number, line: boolean, arm: boolean) => (
+    <ZStack width={rail + ARM}>
+      <HStack align="stretch" padding={[0, 0, 0, rail]}>
         <Show when={line && !(arm && row.last)}><VStack width={1} background={props.color} /></Show>
         <Show when={arm && row.last}><VStack width={1} height={ROW / 2} alignSelf="start" background={props.color} /></Show>
       </HStack>
-      <Show when={arm}><VStack anchor="topLeading" padding={[ROW / 2 - 1, 0, 0, 9]}><VStack width={INDENT - 9} height={1} background={props.color} /></VStack></Show>
+      <Show when={arm}><VStack anchor="topLeading" padding={[ROW / 2 - 1, 0, 0, rail]}><VStack width={ARM} height={1} background={props.color} /></VStack></Show>
     </ZStack>
   );
   return (
     <HStack height={ROW} align="stretch">
-      <For each={row.rails}>{(line) => gutter(line, false)}</For>
-      <Show when={row.depth > 0}>{gutter(true, true)}</Show>
+      <For each={row.rails}>{(line, level) => gutter(level() ? TOGGLE + ICON : ROOT_RAIL, line, false)}</For>
+      <Show when={row.depth > 0}>{gutter(row.depth > 1 ? TOGGLE + ICON : ROOT_RAIL, true, true)}</Show>
       <Show when={row.branches} fallback={
         <VStack width={TOGGLE} padding={[ROW / 2 - 1, 0, 0, 0]}><VStack width={TOGGLE} height={1} background={props.color} /></VStack>
       }>
         <ZStack width={TOGGLE}>
-          <Show when={row.open}>
-            <HStack align="stretch" padding={[ROW / 2, 0, 0, 9]}><VStack width={1} background={props.color} /></HStack>
-          </Show>
+          <VStack anchor="topLeading" padding={[ROW / 2 - 1, 0, 0, 0]}><VStack width={TOGGLE} height={1} background={props.color} /></VStack>
           <VStack anchor="leading" part="card" variant="toggle" width={18} height={18} align="center" justify="center" onPress={props.onToggle}>
             <Label text={row.open ? "−" : "+"} />
           </VStack>
         </ZStack>
       </Show>
-      <HStack alignSelf="center">{props.children}</HStack>
+      <ZStack>
+        <Show when={row.open}>
+          <VStack anchor="topLeading" padding={[ROW / 2, 0, 0, ICON]}><VStack width={1} height={ROW / 2} background={props.color} /></VStack>
+        </Show>
+        <HStack anchor="leading">{props.children}</HStack>
+      </ZStack>
     </HStack>
   );
 }
