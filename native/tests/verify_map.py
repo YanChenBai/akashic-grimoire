@@ -24,9 +24,9 @@ TABS = {"catalog": (120, 30), "monsters": (243, 31), "flows": (312, 30), "ores":
 BIOMES = (370, 79)
 SOURCE, RESET = (595, 79), (914, 79)
 MAP = (305, 182, 697, 320)
-MINUS, PLUS, LOCATE, FIT = (793, 208), (872, 208), (917, 208), (969, 208)
+MINUS, PLUS, LOCATE, FIT = (833, 203), (895, 203), (931, 203), (975, 203)
 # "Track this one" in the selection bar; the same place cancels it.
-TRACK = (700, 208)
+TRACK = (715, 203)
 PLAYER = (0.75, 0.375)
 RED = (235, 58, 58)
 

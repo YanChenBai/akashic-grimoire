@@ -56,11 +56,11 @@ export function ModTag(props: { mod: ModStyle; dim?: boolean }) {
   );
 }
 
-export function Button(props: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; width?: number }) {
+export function Button(props: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; width?: number; small?: boolean }) {
   return (
-    <HStack part="button" variant={props.primary ? "filled" : undefined} height={26} width={props.width} padding={props.width ? 0 : [0, 9, 0, 9]} justify="center"
+    <HStack part="button" variant={props.primary ? "filled" : undefined} height={props.small ? 20 : 26} width={props.width} padding={props.width ? 0 : props.small ? [0, 6, 0, 6] : [0, 9, 0, 9]} justify="center"
       disabled={props.disabled} onPress={props.onPress}>
-      <Label text={props.label} face={props.primary ? F.strong : F.body} />
+      <Label text={props.label} face={props.small ? (props.primary ? F.smallBold : F.small) : props.primary ? F.strong : F.body} />
     </HStack>
   );
 }

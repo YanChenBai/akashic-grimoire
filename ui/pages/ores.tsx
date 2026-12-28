@@ -60,8 +60,8 @@ function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number }) 
 
 /** 地图左上角的选中条和右上角的工具栏。点在它们上面不算点地图。 */
 const PICK_WIDTH = 448;
-const TOOLS_WIDTH = 232;
-const BAR_BOTTOM = 46;
+const TOOLS_WIDTH = 184;
+const BAR_BOTTOM = 36;
 
 function OreDetail(props: { ore: OreSummaryItem }) {
   const [hint, setHint] = createSignal("");
@@ -129,26 +129,26 @@ function OreDetail(props: { ore: OreSummaryItem }) {
         <Held when={block()}>
           {(at) => (
             <VStack anchor="topLeading" padding={[8, 0, 0, 8]}>
-              <HStack part="card" variant="plate" width={PICK_WIDTH} height={36} padding={[0, 6, 0, 10]} spacing={7}>
+              <HStack part="card" variant="plate" width={PICK_WIDTH} height={28} padding={[0, 4, 0, 9]} spacing={6}>
                 <Label text={following() ? "◆ 追踪中" : "◆ 已选中"} face={F.smallBold} tone="warn" />
                 <Label grow={1} text={`${wayText(at())}${props.ore.isPointTreasure ? "" : ` · ${at().count >= 999 ? "999+" : at().count} 格`}`} face={F.small} />
                 <Show when={ref()}>
                   {following()
-                    ? <Button label="取消指定" onPress={() => { setPicked(undefined); app.untrackBlock(); }} />
-                    : <Button label="追踪这一处" primary onPress={() => { app.trackBlock(props.ore, at().x, at().y); setPicked(undefined); }} />}
+                    ? <Button small label="取消指定" onPress={() => { setPicked(undefined); app.untrackBlock(); }} />
+                    : <Button small label="追踪这一处" primary onPress={() => { app.trackBlock(props.ore, at().x, at().y); setPicked(undefined); }} />}
                 </Show>
-                <Show when={!following()}><Button label="×" width={26} onPress={() => { playClick(); setPicked(undefined); }} /></Show>
+                <Show when={!following()}><Button small label="×" width={20} onPress={() => { playClick(); setPicked(undefined); }} /></Show>
               </HStack>
             </VStack>
           )}
         </Held>
         <VStack anchor="topTrailing" padding={[8, 8, 0, 0]}>
-          <HStack part="card" variant="plate" height={36} padding={[0, 5, 0, 5]} spacing={5}>
-            <Button label="−" width={26} onPress={() => zoom(1 / 1.6)} />
-            <Label width={42} align="center" text={`${app.view().zoom.toFixed(1)}×`} />
-            <Button label="+" width={26} onPress={() => zoom(1.6)} />
-            <Button label="定位我" onPress={() => { playClick(); app.setFocused(-1); app.setView(Math.max(8, app.view().zoom), app.player().x, app.player().y); }} />
-            <Button label="复位" onPress={() => { playClick(); app.resetView(); }} />
+          <HStack part="card" variant="plate" height={28} padding={[0, 4, 0, 4]} spacing={4}>
+            <Button small label="−" width={20} onPress={() => zoom(1 / 1.6)} />
+            <Label width={34} face={F.small} align="center" text={`${app.view().zoom.toFixed(1)}×`} />
+            <Button small label="+" width={20} onPress={() => zoom(1.6)} />
+            <Button small label="定位我" onPress={() => { playClick(); app.setFocused(-1); app.setView(Math.max(8, app.view().zoom), app.player().x, app.player().y); }} />
+            <Button small label="复位" onPress={() => { playClick(); app.resetView(); }} />
           </HStack>
         </VStack>
         <VStack anchor="bottomLeading" padding={[0, 0, 8, 8]}>
