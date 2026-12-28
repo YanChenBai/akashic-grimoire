@@ -29,7 +29,7 @@ public class AkashicAutoExportSystem : ModSystem
         bool stale = !AkashicMonsterExporter.IsCurrent();
         string catalog = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "catalog.json");
         string? error = null;
-        if (stale || !File.Exists(catalog) || !AkashicDataExporter.CatalogHasSourcesV2(catalog))
+        if (stale || !File.Exists(catalog) || !AkashicDataExporter.IsCurrent(catalog))
             Try("物品", () => AkashicDataExporter.ExportFullCatalog().itemCount);
         if (stale) Try("怪物", AkashicMonsterExporter.Export);
         return error;
@@ -76,13 +76,16 @@ public static class AkashicDataExporter
 {
     private const int SourcesSchemaVersion = 6;
 
+    /// <summary>魔典版本、导出格式和游戏配方，任何一样变了，导出过的图鉴就作废。</summary>
+    private static string Stamp => $"{ModContent.GetInstance<AkashicGrimoire>().Version}-{SourcesSchemaVersion}-{AkashicRecipes.Fingerprint}";
+
     private sealed class SourceRecord
     {
         public required string kind { get; init; }
         public required string text { get; init; }
     }
 
-    public static bool CatalogHasSourcesV2(string path)
+    public static bool IsCurrent(string path)
     {
         try
         {
@@ -90,7 +93,7 @@ public static class AkashicDataExporter
             byte[] head = new byte[Math.Min(512, fs.Length)];
             int read = fs.Read(head, 0, head.Length);
             string prefix = System.Text.Encoding.UTF8.GetString(head, 0, read);
-            return prefix.Contains($"\"sourcesVersion\":{SourcesSchemaVersion}", StringComparison.Ordinal);
+            return prefix.StartsWith($"{{\"stamp\":\"{Stamp}\"", StringComparison.Ordinal);
         }
         catch
         {
@@ -260,6 +263,7 @@ public static class AkashicDataExporter
 
         var payload = new
         {
+            stamp = Stamp,
             sourcesVersion = SourcesSchemaVersion,
             exportedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
             mods = ModLoader.Mods.Select(m => m.Name).ToArray(),
