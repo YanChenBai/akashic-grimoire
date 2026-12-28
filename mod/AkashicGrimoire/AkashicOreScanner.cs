@@ -41,8 +41,8 @@ public static class AkashicOreScanner
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    // Only these two collections cross the network. Terrain and player data are local.
-    internal sealed record Snapshot(OreSpec[] Ores, OreSpec[] Structures);
+    // Only this crosses the network. Terrain and player data are local.
+    internal sealed record Snapshot(OreSpec[] Ores, OreSpec[] Structures, BiomeMap Biomes);
     internal sealed record Change(int Ore,
         [property: JsonConverter(typeof(OreTiles.Converter))] int[] Added,
         [property: JsonConverter(typeof(OreTiles.Converter))] int[] Removed);
@@ -56,6 +56,9 @@ public static class AkashicOreScanner
         private readonly OreSpec?[] structures;
         private readonly OreSpec shimmer;
         private readonly OreSpec[] landmarks;
+        private readonly AkashicBiomes.Vote[] biomeTiles = AkashicBiomes.Tiles();
+        private readonly Biome[] biomeWalls = AkashicBiomes.Walls();
+        private readonly double surface = Main.worldSurface;
         private readonly OreSpec[] ores;
 
         internal WorldIndex()
@@ -87,6 +90,7 @@ public static class AkashicOreScanner
         internal Snapshot Scan(CancellationToken token)
         {
             var found = ores.Concat(landmarks).ToDictionary(ore => ore, _ => new List<int>());
+            var biomes = new BiomeGrid(width, height, surface);
             // Column by column, so every list comes out sorted.
             for (int x = 0; x < width; x++)
             {
@@ -97,14 +101,20 @@ public static class AkashicOreScanner
                     int at = x * height + y;
                     bool lake = tile.LiquidAmount > 80 && tile.LiquidType == LiquidID.Shimmer;
                     if (lake) found[shimmer].Add(at);
+                    int wall = tile.WallType;
+                    var ground = tile.HasTile && tile.TileType < biomeTiles.Length ? biomeTiles[tile.TileType] : default;
+                    if (ground.Weight == 0 && wall < biomeWalls.Length) ground = new(biomeWalls[wall], 1);
+                    biomes.Add(y, ground.Biome, ground.Weight, tile.HasTile,
+                        tile.LiquidAmount > 100 && tile.LiquidType == LiquidID.Water, wall != WallID.None);
                     if (!tile.HasTile) continue;
                     if (tile.TileType < structures.Length && structures[tile.TileType] is { } landmark && !(lake && landmark == shimmer))
                         found[landmark].Add(at);
                     if (Lookup(tile) is { } ore) found[ore].Add(at);
                 }
+                biomes.EndColumn(x);
             }
             foreach (var (ore, list) in found) ore.Tiles = list.ToArray();
-            return new Snapshot(ores, landmarks);
+            return new Snapshot(ores, landmarks, biomes.Pack());
         }
 
         // Hooks can run before the edit commits, repeatedly, or during a full scan.
@@ -163,7 +173,7 @@ public static class AkashicOreScanner
                 terrain = ReadTerrain(maxX, maxY, isMultiplayerClient, terrainCodes, token),
                 surfaceY, rockY, hellY = (maxY - 200f) / maxY, spawnX, spawnY, playerX, playerY,
                 scannedAt = DateTime.Now.ToString("HH:mm:ss"),
-                ores, structures
+                ores, structures, biomes = snapshot.Biomes
             };
             string dir = Path.Combine(AkashicBridge.GetResourceRootDir(), "data");
             Directory.CreateDirectory(dir);

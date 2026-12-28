@@ -7,6 +7,7 @@ import base64
 import ctypes as c
 import json
 import os
+from collections import Counter
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -20,6 +21,7 @@ pkb = str(Path("ui/dist/ui.pkb").resolve()).encode()
 
 # Logical positions on the 1080x760 page; the framebuffer has two pixels per unit.
 TABS = {"catalog": (120, 30), "monsters": (243, 31), "flows": (312, 30), "ores": (535, 31), "tracker": (678, 31)}
+BIOMES = (370, 79)
 SOURCE, RESET = (595, 79), (914, 79)
 MAP = (305, 182, 697, 320)
 MINUS, PLUS, LOCATE, FIT = (793, 208), (872, 208), (917, 208), (969, 208)
@@ -289,6 +291,64 @@ def verify_pick(ore, col, row, here, size):
             goals.write_bytes(kept)
 
 
+def biome_cells(world):
+    """(column, row) of cells whose surroundings are all the same biome, by code."""
+    packed, step = base64.b64decode(world["biomes"]["cells"]), world["biomes"]["step"]
+    cells, at = [], 0
+    while at < len(packed):
+        code, value, shift = packed[at], 0, 0
+        while True:
+            at += 1
+            value |= (packed[at] & 127) << shift
+            shift += 7
+            if packed[at] < 128:
+                break
+        at += 1
+        cells += [code] * value
+    cols, rows = -(-world["maxTilesX"] // step), -(-world["maxTilesY"] // step)
+    inside = {}
+    for row in range(3, rows - 3):
+        for col in range(3, cols - 3):
+            code = cells[row * cols + col]
+            if all(cells[(row + dy) * cols + col + dx] == code for dx in (-3, 0, 3) for dy in (-3, 0, 3)):
+                inside.setdefault(code, []).append((col, row))
+    return inside, step
+
+
+def verify_biomes(world):
+    """The chosen biome is lit, and a click on another one chooses that."""
+    if "biomes" not in world:
+        return 0
+    inside, step = biome_cells(world)
+    size = (world["maxTilesX"], world["maxTilesY"])
+    left, top, right, bottom = map_area(20)
+
+    def place(cell):
+        px, py = expected(world, 1, (0.5, 0.5), tuple((v + 0.5) * step / s for v, s in zip(cell, size)))
+        return round(px), round(py)
+
+    push({"type": "player_pos", "x": 0.5, "y": 0.01})
+    click(*BIOMES)
+    shown = {code: [(x, y) for x, y in map(place, cells) if left < x < right and top < y < bottom] for code, cells in inside.items()}
+    checked = 0
+    for code, spots in sorted(shown.items()):
+        if code == 0 or not spots:
+            continue
+        x, y = spots[len(spots) // 2]
+        click(x / 2, y / 2)
+        mouse(700, 740)
+        tick(3)
+        pixels = frame("biome").load()
+        color = Counter(pixels[at][:3] for at in spots).most_common(1)[0][0]
+        others = Counter(pixels[at][:3] for other in shown if other != code for at in shown[other])
+        # Pins and the route cover a few cells.
+        assert sum(pixels[at][:3] == color for at in spots) >= len(spots) * 0.6, f"biome {code} is not lit evenly"
+        assert others[color] == 0 and max(max(rgb) for rgb, _ in others.most_common(3)) < max(color), f"biome {code} does not stand out"
+        checked += 1
+    assert checked > 3
+    return checked
+
+
 def verify():
     assert (dll.akashic_grimoire_width(), dll.akashic_grimoire_height()) == (2160, 1520)
     world = json.loads((Path(root.decode()) / "data/ore_scan.json").read_text(encoding="utf8"))
@@ -297,7 +357,8 @@ def verify():
     anchor, dragged = verify_map(world)
     ore, checked, wrong, place = verify_blocks(world)
     verify_pick(ore, *place)
-    print(f"2160x1520, player {anchor}, dragged {dragged}, {ore["name"]} {checked - wrong}/{checked} blocks match")
+    biomes = verify_biomes(world)
+    print(f"2160x1520, player {anchor}, dragged {dragged}, {ore["name"]} {checked - wrong}/{checked} blocks match, {biomes} biomes")
 
 
 if __name__ == "__main__":

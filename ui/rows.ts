@@ -21,6 +21,8 @@ export interface SearchRows<T> {
   /** 列表里实际显示的行 */
   rows: Accessor<readonly T[]>;
   type(text: string): void;
+  /** 马上搜这个词，不等停手 */
+  find(text: string, change?: () => void): void;
   /** 改筛选条件，列表回到顶部 */
   refilter(change: () => void): void;
   loadMore(): void;
@@ -62,6 +64,14 @@ export function createSearchRows<T>(search: (query: string, limit: number) => Fo
     type(text) {
       typed = text;
       typedFrames = SEARCH_DELAY;
+    },
+    find(text, change) {
+      typed = text;
+      typedFrames = 0;
+      refilter(() => {
+        change?.();
+        setQuery(text);
+      });
     },
     loadMore() {
       if (filled !== Infinity) return;

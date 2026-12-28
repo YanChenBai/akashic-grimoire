@@ -14,5 +14,6 @@
     <Compile Include="../AkashicGrimoire/SpriteCrop.cs" />
     <Compile Include="../AkashicGrimoire/BossKills.cs" />
     <Compile Include="../AkashicGrimoire/RecipeChoice.cs" />
+    <Compile Include="../AkashicGrimoire/BiomeGrid.cs" />
   </ItemGroup>
 </Project>

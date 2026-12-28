@@ -1,8 +1,9 @@
-// 地脉占卜：左边矿脉或遗迹，右边地图上直接标出每一块矿，下面是最近的几处。
+// 地脉占卜：左边矿脉、遗迹或地形，右边地图上直接标出来，下面是最近的几处。
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { HStack, VStack, ZStack } from "@pocketjs/framework/ui";
-import { itemRef, oreHoverLabel, pickOre, playClick, type OreSpot, type OreSummaryItem } from "../bridge.ts";
+import { biomeAt, itemRef, oreHoverLabel, pickOre, playClick, type OreSpot, type OreSummaryItem } from "../bridge.ts";
+import { PLACE_ICONS } from "../data/biomes.ts";
 import { F } from "../fonts.ts";
 import { Button, Entry, Gradual, Held, Label, Plate, Section, Segments, Shelf, Stars, TabBar } from "../kit.tsx";
 import { MODS, modStyle, PLAY_MODS, type PlayMod } from "../mods.ts";
@@ -11,11 +12,13 @@ import { app, ORE_MAP } from "../state.ts";
 import { wayText } from "./tracker.tsx";
 
 const MOD_FILTER = [["all", "全部"], ...PLAY_MODS.map((mod) => [mod, MODS[mod].label] as const)] as readonly (readonly ["all" | PlayMod, string])[];
+const HINTS = { ores: "滚轮缩放 · 左键拖拽 · 点矿块可单独追踪", structures: "滚轮缩放 · 左键拖拽", biomes: "滚轮缩放 · 左键拖拽 · 点别的颜色换地形" };
 const LAYERS = ["地表", "地下", "洞穴", "地狱"];
-const iconType = (ore: OreSummaryItem) => itemRef(ore.itemName)?.itemType ?? itemRef(ore.name)?.itemType ?? 0;
+const iconType = (ore: OreSummaryItem) => itemRef(PLACE_ICONS[ore.id] ?? "")?.itemType ?? itemRef(ore.itemName)?.itemType ?? itemRef(ore.name)?.itemType ?? 0;
 
 function amount(ore: OreSummaryItem): string {
   if (app.oreMode() === "structures") return "遗迹方位";
+  if (app.oreMode() === "biomes") return `约占世界的 ${ore.total}%`;
   if (ore.isPointTreasure) return `共 ${ore.total} 处`;
   return `共 ${ore.total.toLocaleString("en-US")} 格`;
 }
@@ -31,7 +34,7 @@ function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number }) 
   const vein = () => app.oreMode() === "ores" && !props.ore.isPointTreasure;
   const way = (label: string, value: number) => <HStack spacing={5}><Label text={label} tone="muted" /><Label text={Math.abs(value)} face={F.strong} /><Label text="格" /></HStack>;
   return (
-    <VStack part="card" variant="spot" selected={on()} grow={1} padding={2} onPress={() => { playClick(); app.setFocused(props.index); app.setView(vein() ? 16 : 10, props.spot.normX, props.spot.normY); }}>
+    <VStack part="card" variant="spot" selected={on()} grow={1} padding={2} onPress={() => { playClick(); app.setFocused(props.index); app.setView(vein() ? 16 : app.oreMode() === "biomes" ? 4 : 10, props.spot.normX, props.spot.normY); }}>
       <HStack part="card" variant={on() ? "spotHead.on" : "spotHead"} height={30} padding={[0, 10, 1, 7]} spacing={8}>
         <VStack width={18} height={18} align="center" justify="center" background="#d4a03a"><Label text={props.index + 1} face={F.smallBold} color="#3b2416" /></VStack>
         <Label grow={1} text={heading(props.spot)} face={F.strong} />
@@ -46,7 +49,7 @@ function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number }) 
       </HStack>
       <VStack height={1} background="#d6bd8b" />
       <HStack height={27} padding={[0, 12, 0, 12]}>
-        <Label grow={1} text={vein() ? `附近 ${props.spot.count} 格` : "直线距离"} tone="muted" />
+        <Label grow={1} text={vein() ? `附近 ${props.spot.count} 格` : app.oreMode() === "biomes" ? "到这片中心" : "直线距离"} tone="muted" />
         <Show when={vein()} fallback={<Label text={`${props.spot.distance} 格`} face={F.strong} />}>
           <Stars value={Math.min(5, Math.max(1, Math.round(Math.log2(props.spot.count + 1) - 1.5)))} />
         </Show>
@@ -77,13 +80,24 @@ function OreDetail(props: { ore: OreSummaryItem }) {
     return Boolean(now && now.x === block()?.x && now.y === block()?.y);
   });
   const focus = createMemo(() => { const at = block(); return at && [at.x, at.y]; }, undefined, { equals: (a, b) => a?.[0] === b?.[0] && a?.[1] === b?.[1] });
+  const biome = () => app.oreMode() === "biomes";
   const tap = (u: number, v: number) => {
     const x = u * ORE_MAP.width;
-    if (app.oreMode() !== "ores" || (v * ORE_MAP.height < BAR_BOTTOM && (x > ORE_MAP.width - TOOLS_WIDTH || (block() && x < PICK_WIDTH + 8)))) return;
+    if (app.oreMode() === "structures" || (v * ORE_MAP.height < BAR_BOTTOM && (x > ORE_MAP.width - TOOLS_WIDTH || (block() && x < PICK_WIDTH + 8)))) return;
+    if (biome()) {
+      const id = biomeAt(u, v);
+      if (!id || id === props.ore.id) return;
+      playClick();
+      app.setFocused(-1);
+      if (app.oreMod() !== "all") app.setOreMod("all");
+      app.setOreId(id);
+      return;
+    }
     const at = pickOre(u, v);
     if (at) playClick();
     setPicked(at && { ore: props.ore.id, ...at });
   };
+  const here = () => biome() && app.summary().here === props.ore.id;
   const ref = createMemo(() => itemRef(props.ore.itemName));
   const depth = () => props.ore.depthPcts.map((value, index) => `${LAYERS[index]} ${Math.round(value)}%`).join("　");
   const zoom = (factor: number) => {
@@ -94,7 +108,8 @@ function OreDetail(props: { ore: OreSummaryItem }) {
   return (
     <VStack grow={1} spacing={12}>
       <Plate icon={<ItemIcon itemType={iconType(props.ore)} size={46} />} title={props.ore.name} mod={modStyle(props.ore.modKey)}
-        sub={<Label text={`${amount(props.ore)}　·　${depth()}`} tone="muted" />}>
+        sub={<Label text={biome() ? `${here() ? "◆ 你就在这里　·　" : ""}${amount(props.ore)}` : `${amount(props.ore)}　·　${depth()}`} tone={here() ? "warn" : "muted"} />}>
+        <Show when={biome()}><Button label="看这里的怪物" onPress={() => app.monstersAt(props.ore.id)} /></Show>
         <Show when={ref()}>
           {(item) => (
             <>
@@ -140,12 +155,12 @@ function OreDetail(props: { ore: OreSummaryItem }) {
           <HStack part="card" variant="plate" height={24} padding={[0, 9, 0, 9]} spacing={10}>
             <HStack spacing={5}><VStack width={8} height={8} background="#e84848" borderColor="#ffffff" borderWidth={1} /><Label text="你" face={F.small} /></HStack>
             <HStack spacing={5}><VStack width={8} height={8} background={props.ore.color} /><Label text={props.ore.name} face={F.small} /></HStack>
-            <Label text={hint() || (app.oreMode() === "ores" ? "滚轮缩放 · 左键拖拽 · 点矿块可单独追踪" : "滚轮缩放 · 左键拖拽")} face={F.small} tone={hint() ? "warn" : "muted"} />
+            <Label text={hint() || HINTS[app.oreMode()]} face={F.small} tone={hint() ? "warn" : "muted"} />
           </HStack>
         </VStack>
       </ZStack>
       <Show when={props.ore.spots.length}>
-        <Section title={app.oreMode() === "structures" ? "遗迹位置" : props.ore.isPointTreasure ? `最近的 ${props.ore.spots.length} 处` : "推荐矿区"} note="点一下，地图移到那里" />
+        <Section title={app.oreMode() === "structures" ? "遗迹位置" : props.ore.isPointTreasure || biome() ? `最近的 ${props.ore.spots.length} 处` : "推荐矿区"} note="点一下，地图移到那里" />
         <HStack align="stretch" spacing={12}>
           <For each={[0, 1, 2]}>
             {(index) => <Held when={props.ore.spots[index]} fallback={<VStack grow={1} />}>{(spot) => <SpotCard ore={props.ore} spot={spot()} index={index} />}</Held>}
@@ -162,7 +177,7 @@ export function OresPage() {
   const pick = (change: () => void) => { playClick(); app.resetView(); change(); };
   return (
     <VStack grow={1} spacing={14}>
-      <TabBar options={[["ores", `矿脉分布 (${app.summary().ores.length})`], ["structures", `遗迹结构 (${app.summary().structures.length})`]] as const} value={app.oreMode()}
+      <TabBar options={[["ores", `矿脉分布 (${app.summary().ores.length})`], ["structures", `遗迹结构 (${app.summary().structures.length})`], ["biomes", `地形分布 (${app.summary().biomes.length})`]] as const} value={app.oreMode()}
         onSelect={(mode) => pick(() => { app.setOreMode(mode); })}>
         <Show when={app.summary().available}><Label text={`当前 ${app.summary().playerCoord}`} tone="muted" /></Show>
         <Button label={app.scanning() ? "占卜中…" : "重新占卜"} disabled={app.scanning()} onPress={app.divine} />
@@ -170,7 +185,7 @@ export function OresPage() {
       <Show when={app.summary().available} fallback={
         <VStack grow={1} align="center" justify="center" spacing={12}>
           <Label text={app.scanning() ? "正在占卜这个世界…" : "还没有占卜过这个世界"} face={F.h1} />
-          <Label text="占卜后，这里会直接标出每一块矿和遗迹的位置。" tone="muted" />
+          <Label text="占卜后，这里会直接标出每一块矿、遗迹和各种地形的位置。" tone="muted" />
           <Button label="开始占卜" primary disabled={app.scanning()} onPress={app.divine} />
         </VStack>
       }>
@@ -179,11 +194,11 @@ export function OresPage() {
             <Segments options={MOD_FILTER} value={app.oreMod()} onSelect={(mod) => pick(() => { app.setOreMod(mod); })} />
             <Shelf grow={1}>
               <Gradual each={list()} first={12} step={3}>
-                {(ore) => <Entry icon={<ItemIcon itemType={iconType(ore)} size={28} />} title={ore.name} mod={modStyle(ore.modKey)} selected={current() === ore} onPress={() => pick(() => { app.setOreId(ore.id); })} />}
+                {(ore) => <Entry icon={<HStack spacing={6}><Show when={app.oreMode() === "biomes"}><VStack width={6} height={28} background={ore.color} borderColor="#2b1609" borderWidth={1} /></Show><ItemIcon itemType={iconType(ore)} size={28} /></HStack>} title={ore.name} mod={modStyle(ore.modKey)} selected={current() === ore} onPress={() => pick(() => { app.setOreId(ore.id); })} />}
               </Gradual>
             </Shelf>
           </VStack>
-          <Held when={current()} fallback={<VStack grow={1} align="center" justify="center"><Label text="这个模组没有扫描到内容。" tone="muted" /></VStack>}>
+          <Held when={current()} fallback={<VStack grow={1} align="center" justify="center"><Label text={app.summary()[app.oreMode()].length ? "这个模组没有扫描到内容。" : "没有扫描到内容。点右上角“重新占卜”再试一次。"} tone="muted" /></VStack>}>
             {(ore) => <OreDetail ore={ore()} />}
           </Held>
         </HStack>

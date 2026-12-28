@@ -1,12 +1,13 @@
 // 把正文里出现的 Boss、NPC、晶塔和物品名认出来，好换成可点击的条目。
 import { itemNamesIn, monsterNamesIn } from "./bridge.ts";
+import { PLACE_NAMES } from "./data/biomes.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
 import { PYLONS, TOWN_NPCS } from "./data/npcs.ts";
 
-export type LinkKind = "item" | "boss" | "npc" | "pylon" | "monster";
+export type LinkKind = "item" | "boss" | "npc" | "pylon" | "monster" | "place";
 export interface Link {
   kind: LinkKind;
-  /** 物品名、怪物名、Boss id、NPC 名或晶塔 id */
+  /** 物品名、怪物名、Boss id、NPC 名、晶塔 id 或地名 */
   target: string;
   label: string;
 }
@@ -36,6 +37,7 @@ for (const boss of ALL_BOSSES) learn(boss.name, "boss", boss.id);
 for (const pylon of PYLONS) learn(pylon.name, "pylon", pylon.id);
 // “牧师”更常指职业
 for (const npc of TOWN_NPCS) if (npc.name !== "牧师") learn(npc.name, "npc", npc.name);
+for (const place of PLACE_NAMES) learn(place, "place", place);
 /** 名字正好是书里的 Boss 或 NPC 时返回它。 */
 export const linkOf = (name: string): Link | undefined => known.get(name);
 const LONGEST = Math.max(16, ...[...known.keys()].map((label) => label.length));

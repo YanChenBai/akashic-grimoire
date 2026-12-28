@@ -1,5 +1,6 @@
 //! The world atlas: every scanned tile, where the closest veins are, and the map texture.
 
+mod biomes;
 mod raster;
 mod tiles;
 
@@ -14,6 +15,7 @@ use pocket_spec::tex_format;
 use pocketjs_core::Ui;
 use serde::{Deserialize, Serialize};
 
+use biomes::{Biomes, KINDS, RawBiomes};
 use raster::{Beacon, Picture};
 use tiles::Tiles;
 
@@ -108,6 +110,9 @@ struct RawOreScan {
     scanned_at: String,
     ores: Vec<RawOreEntry>,
     structures: Vec<RawOreEntry>,
+    /// Missing in files written before 0.0.3.
+    #[serde(default)]
+    biomes: Option<RawBiomes>,
 }
 
 impl RawOreScan {
@@ -168,6 +173,7 @@ struct Atlas {
     scan: RawOreScan,
     terrain: Vec<u8>,
     layers: Vec<Layer>,
+    biomes: Option<Biomes>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -221,6 +227,10 @@ pub(crate) struct OreScanSummary {
     pub player_coord: String,
     pub ores: Vec<OreSummaryItem>,
     pub structures: Vec<OreSummaryItem>,
+    /// `total` is the percentage of the world.
+    pub biomes: Vec<OreSummaryItem>,
+    /// The biome the player stands in.
+    pub here: Option<&'static str>,
 }
 
 const LAYERS: [&str; 4] = ["地表", "地下", "洞穴", "地狱"];
@@ -332,10 +342,7 @@ impl OreMapStore {
                     name: layer.raw.name.clone(),
                     item_name: layer.raw.item_name.clone(),
                     mod_key: layer.raw.mod_key.clone(),
-                    color: {
-                        let [r, g, b] = layer.color;
-                        format!("#{r:02x}{g:02x}{b:02x}")
-                    },
+                    color: hex(layer.color),
                     total: layer.tiles.total,
                     is_point_treasure: layer.raw.is_point_treasure,
                     depth_pcts: layer.depth_pcts,
@@ -355,7 +362,23 @@ impl OreMapStore {
             player_coord: coord_label(scan, x, y),
             ores: list(false),
             structures: list(true),
+            biomes: atlas.biome_list(self.player),
+            here: atlas
+                .biomes
+                .as_ref()
+                .and_then(|biomes| biomes.at(x, y))
+                .map(|code| KINDS[usize::from(code)].id),
         }
+    }
+
+    /// The biome at a point given as a fraction of the map window.
+    pub(crate) fn biome_at(&self, u: f32, v: f32) -> Option<&'static str> {
+        let atlas = self.atlas.as_ref()?;
+        let (_, view) = self.drawn.as_ref()?;
+        let (x0, y0, span_x, span_y) = view.bounds();
+        let (x, y) = atlas.scan.tile_at(x0 + u * span_x, y0 + v * span_y);
+        let code = atlas.biomes.as_ref()?.at(x, y)?;
+        Some(KINDS[usize::from(code)].id)
     }
 
     /// The layer on screen and its tile at a point given as a fraction of the map window.
@@ -422,6 +445,11 @@ impl OreMapStore {
 
     /// Names the vein under the cursor.
     pub(crate) fn hover_label(&self, u: f32, v: f32) -> Option<String> {
+        if Biomes::code_of(&self.drawn.as_ref()?.0.ore).is_some() {
+            let id = self.biome_at(u, v)?;
+            let kind = KINDS.iter().find(|kind| kind.id == id)?;
+            return Some(kind.name.to_owned());
+        }
         let (atlas, index, tile) = self.tile_under(u, v)?;
         let layer = &atlas.layers[index];
         let mut label = layer.raw.name.clone();
@@ -450,7 +478,8 @@ impl OreMapStore {
         focus: Option<(u32, u32)>,
     ) -> Option<[i32; 6]> {
         let atlas = self.atlas.as_ref()?;
-        let layer = atlas.layers.iter().find(|layer| layer.raw.id == ore_id)?;
+        let biome = Biomes::code_of(ore_id);
+        let layer = atlas.layers.iter().find(|layer| layer.raw.id == ore_id);
         let key = RenderKey {
             ore: ore_id.to_owned(),
             rev: self.rev,
@@ -461,7 +490,10 @@ impl OreMapStore {
         if self.drawn.as_ref().is_some_and(|(last, _)| *last == key) {
             return Some(self.textures);
         }
-        let rgba = atlas.paint(layer, self.player, view, focus);
+        let rgba = match biome {
+            Some(code) => atlas.paint_biome(code, self.player, view)?,
+            None => atlas.paint(layer?, self.player, view, focus),
+        };
         // PocketJS accepts power-of-two textures up to 512px, so split only after
         // drawing the markers that cross tile borders.
         self.drawn = None;
@@ -509,11 +541,58 @@ impl Atlas {
             .chain(structures.into_iter().map(|raw| (raw, true)))
             .map(|(raw, is_structure)| Layer::new(&scan, raw, is_structure))
             .collect::<Option<_>>()?;
+        let biomes = scan
+            .biomes
+            .take()
+            .and_then(|raw| Biomes::new(&raw, scan.max_tiles_x, scan.max_tiles_y));
         Some(Self {
             scan,
             terrain,
             layers,
+            biomes,
         })
+    }
+
+    fn biome_list(&self, player: (f32, f32)) -> Vec<OreSummaryItem> {
+        let Some(biomes) = &self.biomes else {
+            return Vec::new();
+        };
+        let item = |code: u8| {
+            let kind = &KINDS[usize::from(code)];
+            OreSummaryItem {
+                id: kind.id.to_owned(),
+                name: kind.name.to_owned(),
+                item_name: String::new(),
+                mod_key: kind.mod_key.to_owned(),
+                color: hex(kind.color),
+                total: biomes.share(code),
+                is_point_treasure: false,
+                depth_pcts: [0; 4],
+                spots: self.biome_spots(biomes, code, player),
+            }
+        };
+        biomes.present().map(item).collect()
+    }
+
+    fn biome_spots(&self, biomes: &Biomes, code: u8, player: (f32, f32)) -> Vec<Spot> {
+        let (px, py) = self.scan.tile_at(player.0, player.1);
+        biomes
+            .nearest(code, px, py, SPOTS)
+            .into_iter()
+            .map(|(x, y, count)| self.spot((px, py), (x, y), count))
+            .collect()
+    }
+
+    fn spot(&self, (px, py): (f32, f32), (x, y): (f32, f32), count: u32) -> Spot {
+        Spot {
+            norm_x: x / self.scan.max_tiles_x as f32,
+            norm_y: y / self.scan.max_tiles_y as f32,
+            dx: (x - px).round() as i32,
+            dy: (y - py).round() as i32,
+            distance: (x - px).hypot(y - py).round() as u32,
+            layer: LAYERS[self.scan.layer(y)],
+            count,
+        }
     }
 
     /// The places to go first: close by, but a rich vein is worth a longer walk.
@@ -551,16 +630,26 @@ impl Atlas {
         }
         chosen
             .into_iter()
-            .map(|cell| Spot {
-                norm_x: cell.x / self.scan.max_tiles_x as f32,
-                norm_y: cell.y / self.scan.max_tiles_y as f32,
-                dx: (cell.x - px).round() as i32,
-                dy: (cell.y - py).round() as i32,
-                distance: distance(cell).round() as u32,
-                layer: LAYERS[self.scan.layer(cell.y)],
-                count: cell.count,
-            })
+            .map(|cell| self.spot((px, py), (cell.x, cell.y), cell.count))
             .collect()
+    }
+
+    fn paint_biome(&self, code: u8, player: (f32, f32), view: MapViewport) -> Option<Vec<u8>> {
+        let biomes = self.biomes.as_ref()?;
+        Some(raster::paint(
+            &Picture {
+                scan: &self.scan,
+                terrain: &self.terrain,
+                biome: Some((biomes, code)),
+                tiles: &Tiles::default(),
+                color: KINDS[usize::from(code)].color,
+                beacons: None,
+                spots: &self.biome_spots(biomes, code, player),
+                player,
+                focus: None,
+            },
+            view,
+        ))
     }
 
     fn paint(
@@ -574,6 +663,7 @@ impl Atlas {
             &Picture {
                 scan: &self.scan,
                 terrain: &self.terrain,
+                biome: None,
                 tiles: &layer.tiles,
                 color: layer.color,
                 beacons: layer.raw.is_point_treasure.then_some({
@@ -676,6 +766,10 @@ fn group(tiles: &Tiles, side: u32) -> Vec<Cell> {
     // HashMap order differs per run; equal scores must not swap places.
     cells.sort_unstable_by_key(|(key, _)| *key);
     cells.into_iter().map(|(_, cell)| cell).collect()
+}
+
+fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 /// The ore's own color, lifted until it stands out on dark terrain.

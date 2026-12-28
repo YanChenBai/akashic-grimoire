@@ -36,6 +36,7 @@ import {
 } from "./bridge.ts";
 import { planCraft, type CraftingRules, type Requirement } from "./crafting.ts";
 import { CLASS_GUIDES, CLASS_STAGES, type ClassStageId } from "./classes.ts";
+import { placeId, placesOf } from "./data/biomes.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
 import { FLOWS, type FlowId } from "./data/flows.ts";
 import { MOD_GUIDES } from "./data/guides.ts";
@@ -72,6 +73,7 @@ const SCAN_TIMEOUT = 1200;
 const MAX_EVENTS = 60;
 /** 书打开约半秒后再准备别的页面。启动时会先跑几帧，游戏在等，不能放在那里。 */
 const WARM_AT = 30;
+export type OreMode = "ores" | "structures" | "biomes";
 /** 地脉地图的窗口大小 */
 export const ORE_MAP = { width: 697, height: 320 };
 
@@ -231,7 +233,7 @@ export const app = createRoot(() => {
   const [scan, setScan] = createStore({ summary: getOreScanSummary() });
   const [scanRevision, bumpScan] = createSignal(0);
   const [scanning, setScanning] = createSignal(false);
-  const [oreMode, setOreMode] = createSignal<"ores" | "structures">("ores");
+  const [oreMode, setOreMode] = createSignal<OreMode>("ores");
   const [oreMod, setOreMod] = createSignal<"all" | PlayMod>("all");
   const [oreId, setOreId] = createSignal("");
   const [focused, setFocused] = createSignal(-1);
@@ -245,7 +247,7 @@ export const app = createRoot(() => {
     const next = getOreScanSummary();
     // 换了世界而新的占卜还没好，旧地图不能拿来用
     const stale = next.available && world !== undefined && next.worldId !== world;
-    setScan("summary", reconcile(stale ? { ...next, available: false, ores: [], structures: [] } : next, { key: "id" }));
+    setScan("summary", reconcile(stale ? { ...next, available: false, ores: [], structures: [], biomes: [], here: null } : next, { key: "id" }));
     bumpScan((n) => n + 1);
   });
   const divine = () => {
@@ -280,14 +282,40 @@ export const app = createRoot(() => {
   /** 材料本身是矿、锭，或直接由某种矿做成。 */
   const oreFor = (material: TrackedMaterial): OreSummaryItem | undefined =>
     oreNamed(material.name) ?? (material.id ? getItemDetail(material.id)?.tree.map((part) => oreNamed(part.name)).find(Boolean) : undefined);
-  const showOre = (id: string) => {
+  const showOnMap = (mode: OreMode, id: string) => {
     playClick();
     batch(() => {
       resetView();
-      setOreMode("ores");
+      setOreMode(mode);
       setOreMod("all");
       setOreId(id);
       setTab("ores");
+    });
+  };
+  const showOre = (id: string) => showOnMap("ores", id);
+  /** 去地图上看一个地名，见 data/biomes.ts。 */
+  const showPlace = (name: string) => {
+    const id = placeId(name);
+    if (!id) return;
+    if (!scan.summary.available) {
+      showOnMap("biomes", id);
+      if (!scanning()) divine();
+      return;
+    }
+    const mode = (["biomes", "structures", "ores"] as const).find((list) => scan.summary[list].some((one) => one.id === id));
+    if (mode) showOnMap(mode, id);
+    else if (scan.summary.biomes.length) say(`这个世界里没有「${name}」`);
+    else showOnMap("biomes", id);
+  };
+  /** 怪物图鉴里搜在这片地形出没的怪物。 */
+  const monstersAt = (id: string) => {
+    playClick();
+    batch(() => {
+      monsters.find(placesOf(id)[0] ?? "", () => {
+        setMonsterMask(ALL_SOURCES);
+        setMonsterKind("all");
+      });
+      setTab("monsters");
     });
   };
 
@@ -563,7 +591,7 @@ export const app = createRoot(() => {
     classId, setClassId, stageId, setStageId, branch, setBranch, guide, setGuide,
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,
     summary: () => scan.summary, scanRevision, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
-    view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, pin, blockOf, trackBlock, untrackBlock,
+    view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
     stock, have, goals, goalOf, goalId, setGoalId, isGathering, addGoal, trackOre, removeGoal, setActiveGoal, navigateGoal, quantityOf, setQuantity, clearGoals,
   };
 });

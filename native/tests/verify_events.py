@@ -117,11 +117,11 @@ def verify(world):
     mouse(700, 740)
     tick(10)
     full = frame("tiles-before")
-    height = world["maxTilesY"]
-    push({"type": "ore_tiles", "worldId": world["worldId"] + 1, "ores": [{**ore, "tiles": pack([(5000 * height + 900, 1)])}]})
+    height, column = world["maxTilesY"], world["maxTilesX"] * 3 // 5
+    push({"type": "ore_tiles", "worldId": world["worldId"] + 1, "ores": [{**ore, "tiles": pack([(column * height + 900, 1)])}]})
     tick(10)
     assert same(full, frame(), MAP), "Edits of another world must be ignored"
-    push({"type": "ore_tiles", "worldId": world["worldId"], "ores": [{**ore, "tiles": pack([(5000 * height + 900, 1)])}]})
+    push({"type": "ore_tiles", "worldId": world["worldId"], "ores": [{**ore, "tiles": pack([(column * height + 900, 1)])}]})
     tick(10)
     assert not same(full, frame("tiles-after"), MAP)
     push({"type": "ore_scan_ready"})

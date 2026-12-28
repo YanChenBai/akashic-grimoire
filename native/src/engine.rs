@@ -672,6 +672,15 @@ impl Guest for AkashicGuest {
                 api.set("pickOre", f)?;
             }
 
+            // biomeAt(u, v) -> id of the biome at a fraction of the map window
+            {
+                let b = Rc::clone(&bridge);
+                let f = Function::new(ctx.clone(), move |u: f32, v: f32| {
+                    b.borrow().ore_map.biome_at(u, v)
+                })?;
+                api.set("biomeAt", f)?;
+            }
+
             // oreBlock(oreId, x, y) -> JSON of that block or what is left of its vein
             {
                 let b = Rc::clone(&bridge);

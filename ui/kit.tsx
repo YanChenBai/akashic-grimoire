@@ -3,13 +3,14 @@ import { type Accessor, createMemo, createSignal, For, Show, type JSX } from "so
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { Glyph, HStack, Scroll, Text, VStack, ZStack, type Face, type GlyphName, type Instance, type ScrollHandle, type Tone } from "@pocketjs/framework/ui";
 import { itemRef, monsterNamed, type MonsterHit } from "./bridge.ts";
+import { placeId } from "./data/biomes.ts";
 import { bossOf } from "./data/bosses.ts";
 import { npcOf, PYLONS } from "./data/npcs.ts";
 import { Grid, Prose, Wrap } from "./flow.ts";
 import { F } from "./fonts.ts";
 import { linkify, type LinkKind } from "./links.ts";
 import { itemMod, modStyle, type ModStyle } from "./mods.ts";
-import { BossIcon, ItemIcon, MonsterIcon, NpcIcon } from "./sprite.tsx";
+import { BossIcon, ItemIcon, MonsterIcon, NpcIcon, PlaceIcon } from "./sprite.tsx";
 import { app } from "./state.ts";
 import type { MarkName } from "./theme.ts";
 
@@ -101,7 +102,7 @@ export function TabBar<T extends string>(props: { options: readonly (readonly [T
 export type ChipKind = LinkKind;
 export interface ChipProps {
   kind?: ChipKind;
-  /** 物品名、怪物名、Boss id、NPC 名或晶塔 id */
+  /** 物品名、怪物名、Boss id、NPC 名、晶塔 id 或地名 */
   target: string;
   /** 显示的名字，默认用正式名称 */
   label?: string;
@@ -154,6 +155,8 @@ function subjectOf(props: ChipProps): Subject {
         open: found ? () => app.openMonster(found.id) : undefined,
       };
     }
+    case "place":
+      return { label: target, icon: (size) => <PlaceIcon id={placeId(target) ?? ""} size={size} />, open: () => app.showPlace(target) };
     case "pylon": {
       const pylon = PYLONS.find((entry) => entry.id === target)!;
       return item(pylon.name, () => app.openPylon(target));

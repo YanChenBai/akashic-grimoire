@@ -1,7 +1,8 @@
 // 怪物图鉴：左边搜索列表，右边是描述、属性、出没环境和掉落。资料由游戏导出，装了什么模组就有什么怪物。
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { HStack, Scroll, TextEditor, useUI, VStack } from "@pocketjs/framework/ui";
-import { playClick, type MonsterKind } from "../bridge.ts";
+import { getMonster, playClick, type MonsterKind } from "../bridge.ts";
+import { placeId } from "../data/biomes.ts";
 import { F } from "../fonts.ts";
 import { Button, Chip, Label, Panel, Plate, Rich, Wrap } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
@@ -72,7 +73,9 @@ function Detail() {
                     <Show when={now.places.length} fallback={<VStack padding={[3, 0, 0, 0]}><Label text="图鉴没有记载，多半由事件或其他怪物召唤" tone="muted" /></VStack>}>
                       <Wrap gap={8}>
                         <For each={now.places}>
-                          {(place) => <HStack height={24} padding={[0, 9, 0, 9]} background="#e6d2a6" borderColor="#b99763" borderWidth={1}><Label text={place} /></HStack>}
+                          {(place) => placeId(place)
+                            ? <Chip kind="place" target={place} />
+                            : <HStack height={25} padding={[0, 9, 0, 9]} background="#e6d2a6" borderColor="#b99763" borderWidth={1}><Label text={place} /></HStack>}
                         </For>
                       </Wrap>
                     </Show>
@@ -107,15 +110,31 @@ function Detail() {
 }
 
 const MOST = 12;
+const MOST_PLACES = 8;
 
 /** 物品页的“掉落怪物”，按概率从高到低。 */
 export function Droppers(props: { panel: Parameters<typeof Panel>[0]["ref"] }) {
   const [all, setAll] = createSignal("");
   const open = () => all() === app.selectedId();
   const list = () => app.droppers();
+  /** 掉率高的怪物在哪出没，同一片地形只列一次 */
+  const places = createMemo(() => {
+    const found = new Map<string, string>();
+    for (const { id } of list().slice(0, MOST)) for (const place of getMonster(id)?.places ?? []) {
+      const at = placeId(place);
+      if (at && !found.has(at)) found.set(at, place);
+    }
+    return [...found.values()].slice(0, MOST_PLACES);
+  });
   return (
     <Panel ref={props.panel} title="掉落怪物" meta={<Label text={`共 ${new Set(list().map((entry) => entry.id)).size} 种，概率从高到低`} tone="muted" />}
       action={<Show when={list().length > MOST}><Button label={open() ? "收起" : "展开全部"} onPress={() => { playClick(); setAll(open() ? "" : app.selectedId()); }} /></Show>}>
+      <Show when={places().length}>
+        <HStack align="start" spacing={12} padding={[13, 12, 0, 12]}>
+          <VStack padding={[3, 0, 0, 0]}><Label text="去哪找" tone="muted" /></VStack>
+          <VStack grow={1}><Wrap gap={8}><For each={places()}>{(place) => <Chip kind="place" target={place} />}</For></Wrap></VStack>
+        </HStack>
+      </Show>
       <DropGroups drops={open() ? list() : list().slice(0, MOST)} first={0}>
         {(entry) => <Chip kind="monster" wide height={34} target={entry.name} id={entry.id} itemType={entry.npcType}><Odds drop={entry} /></Chip>}
       </DropGroups>

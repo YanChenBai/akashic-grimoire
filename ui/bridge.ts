@@ -188,6 +188,10 @@ export interface OreScanSummary {
   playerCoord: string;
   ores: OreSummaryItem[];
   structures: OreSummaryItem[];
+  /** total 是占整个世界的百分比。旧版的占卜结果里没有 */
+  biomes: OreSummaryItem[];
+  /** 玩家所在的地形 */
+  here: string | null;
 }
 
 interface NativeAkashicApi {
@@ -225,6 +229,7 @@ interface NativeAkashicApi {
   oreScanSummary(): string;
   renderOreMapInfo(oreId: string, zoom?: number, centerX?: number, centerY?: number, wide?: number, focus?: number[]): number[];
   pickOre?(u: number, v: number): number[];
+  biomeAt?(u: number, v: number): string | null;
   oreBlock?(oreId: string, x: number, y: number): string | null;
   oreHoverLabel?(): string | null;
   pollMapGesture?(imageId: number, width: number, height: number): number[];
@@ -445,6 +450,8 @@ const NO_SCAN: OreScanSummary = {
   playerCoord: "",
   ores: [],
   structures: [],
+  biomes: [],
+  here: null,
 };
 
 export function getOreScanSummary(): OreScanSummary {
@@ -480,6 +487,9 @@ export function pickOre(u: number, v: number): { x: number; y: number } | undefi
   const [x, y] = api()?.pickOre?.(u, v) ?? [];
   return x === undefined || y === undefined ? undefined : { x, y };
 }
+
+/** 地图窗口里 (u, v) 处的地形 id。 */
+export const biomeAt = (u: number, v: number): string | undefined => api()?.biomeAt?.(u, v) ?? undefined;
 
 /** 那一块已经挖掉时，返回同一片里剩下最近的；挖完了返回 undefined。 */
 export function oreBlock(oreId: string, x: number, y: number): OreBlock | undefined {

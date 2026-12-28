@@ -1,6 +1,10 @@
 //! Paints explored terrain, every tile of one ore and the map markers.
 
-use super::{MAP_H, MAP_W, MapViewport, RawOreScan, Spot, tiles::Tiles};
+use super::{
+    MAP_H, MAP_W, MapViewport, RawOreScan, Spot,
+    biomes::{Biomes, KINDS, SKY},
+    tiles::Tiles,
+};
 
 type Rgb = [u8; 3];
 
@@ -44,6 +48,8 @@ impl Canvas {
 pub(super) struct Picture<'a> {
     pub scan: &'a RawOreScan,
     pub terrain: &'a [u8],
+    /// Draw the biomes with this one lit up, instead of the terrain.
+    pub biome: Option<(&'a Biomes, u8)>,
     pub tiles: &'a Tiles,
     pub color: Rgb,
     /// Two-by-two treasures get a beacon instead of tile squares.
@@ -67,7 +73,10 @@ pub(super) fn paint(picture: &Picture<'_>, view: MapViewport) -> Vec<u8> {
         h: MAP_H as i32,
     };
     let scan = picture.scan;
-    paint_terrain(&mut canvas, scan, picture.terrain, view);
+    match picture.biome {
+        Some((biomes, code)) => paint_biomes(&mut canvas, scan, biomes, code, view),
+        None => paint_terrain(&mut canvas, scan, picture.terrain, view),
+    }
     if let Some(beacon) = picture.beacons {
         paint_beacons(&mut canvas, picture, view, beacon);
     } else {
@@ -220,6 +229,82 @@ fn paint_terrain(canvas: &mut Canvas, scan: &RawOreScan, terrain: &[u8], view: M
             });
         }
         above = row;
+    }
+}
+
+/// Every biome in a dim shade of its color, the chosen one bright with a pale rim.
+fn paint_biomes(
+    canvas: &mut Canvas,
+    scan: &RawOreScan,
+    biomes: &Biomes,
+    chosen: u8,
+    view: MapViewport,
+) {
+    const VOID: Rgb = [0, 0, 0];
+    const RIM: Rgb = [255, 246, 214];
+    let (x0, y0, span_x, span_y) = view.bounds();
+    let index = |norm: f32, tiles: u32| {
+        (0.0..1.0)
+            .contains(&norm)
+            .then(|| (norm * tiles as f32) as usize / biomes.step as usize)
+    };
+    let dim: [Rgb; KINDS.len()] = std::array::from_fn(|code| {
+        let rgb = KINDS[code].color;
+        if code == usize::from(SKY) {
+            return [24, 33, 50];
+        }
+        // Towards a dark grey, so neighbours stay apart but the chosen one leads.
+        rgb.map(|v| (f32::from(v) * 0.3 + 24.0) as u8)
+    });
+    let columns: Vec<_> = (0..MAP_W)
+        .map(|px| {
+            let x = x0 + (px as f32 + 0.5) / MAP_W as f32 * span_x;
+            index(x, scan.max_tiles_x).filter(|&col| col < biomes.cols)
+        })
+        .collect();
+    let code_at =
+        |row: Option<usize>, col: Option<usize>| Some(biomes.cells[row? * biomes.cols + col?]);
+    let row_at = |py: i32| {
+        let y = y0 + (py as f32 + 0.5) / MAP_H as f32 * span_y;
+        index(y, scan.max_tiles_y).filter(|&row| row < biomes.rows)
+    };
+    for py in 0..canvas.h {
+        let row = row_at(py);
+        let (above, below) = (row_at(py - 2), row_at(py + 2));
+        for px in 0..canvas.w {
+            let at = |px: i32| columns.get(px as usize).copied().flatten();
+            let col = at(px);
+            let Some(code) = code_at(row, col) else {
+                canvas.put(px, py, VOID);
+                continue;
+            };
+            let edge = code == chosen
+                && [
+                    code_at(above, col),
+                    code_at(below, col),
+                    code_at(row, at(px - 2)),
+                    code_at(row, at(px + 2)),
+                ]
+                .iter()
+                .any(|near| near.is_some_and(|near| near != chosen));
+            canvas.put(
+                px,
+                py,
+                if edge {
+                    RIM
+                } else if code == chosen {
+                    KINDS[usize::from(code)].color
+                } else {
+                    dim[usize::from(code)]
+                },
+            );
+        }
+    }
+    for depth in [scan.surface_y, scan.rock_y, scan.hell_y] {
+        let y = view.to_px(0.5, depth).1;
+        for px in (0..canvas.w).step_by(12) {
+            canvas.fill(px, y, px + 6, y + 1, [150, 140, 120]);
+        }
     }
 }
 

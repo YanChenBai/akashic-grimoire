@@ -5,9 +5,11 @@ import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { VStack, type Instance } from "@pocketjs/framework/ui";
 import {
   bindSprite,
+  itemRef,
   pollMapGesture,
   renderOreMapInfo,
 } from "./bridge.ts";
+import { PLACE_ICONS } from "./data/biomes.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
 import { TOWN_NPCS } from "./data/npcs.ts";
 
@@ -181,6 +183,9 @@ export function BossIcon(props: { bossId: string; size: number; gray?: boolean }
   };
   return <Slot spriteKey={key()} size={props.size} {...slotFrame(props.size)} />;
 }
+
+/** 地形、空岛这类地方，用代表它的物品。 */
+export const PlaceIcon = (props: { id: string; size: number }) => <ItemIcon itemType={itemRef(PLACE_ICONS[props.id] ?? "")?.itemType ?? 0} size={props.size} />;
 
 /** 怪物贴图的第一帧。 */
 export function MonsterIcon(props: { npcType: number; size: number }) {
