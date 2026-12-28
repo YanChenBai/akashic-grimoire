@@ -1,6 +1,6 @@
 // 追踪清单：左边目标和进度，右边材料缺口和下一步。
-import { createMemo, createSignal, For, mapArray, Show } from "solid-js";
-import { HStack, Scroll, TextEditor, useUI, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
+import { createMemo, For, mapArray, Show } from "solid-js";
+import { HStack, Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { getItemDetail, itemRef, playClick, type OreSummaryItem, type TrackedGoal, type TrackedMaterial, type TrackedPlace } from "../bridge.ts";
 import { F } from "../fonts.ts";
 import { Button, Chip, Entry, Label, Meter, Need, Plate, Section, Shelf, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
@@ -26,27 +26,13 @@ export function wayText(spot: { dx: number; dy: number; layer: string }): string
   return `${spot.dx < 0 ? "西" : "东"} ${Math.abs(spot.dx)} 格 · ${spot.dy > 0 ? "下" : "上"} ${Math.abs(spot.dy)} 格 · ${spot.layer}`;
 }
 
-/** 数量：加减各一，点数字可直接输入。 */
+/** 数量：只用加减，各一。 */
 function Quantity(props: { goal: TrackedGoal }) {
-  const ui = useUI();
-  const [typing, setTyping] = createSignal(false);
-  let draft = "";
   const value = () => app.quantityOf(props.goal);
-  const submit = () => {
-    setTyping(false);
-    if (draft.trim()) app.setQuantity(props.goal, Number(draft));
-  };
   return (
     <HStack spacing={7}>
       <Button label="−" width={26} disabled={value() <= 1} onPress={() => app.setQuantity(props.goal, value() - 1)} />
-      <Show when={typing()} fallback={
-        <HStack part="well" width={56} height={26} justify="center" onPress={() => { draft = ""; setTyping(true); }}><Label text={value()} face={F.strong} /></HStack>
-      }>
-        <VStack part="well" width={56} height={26} padding={[0, 6, 0, 6]} justify="center">
-          <TextEditor ui={ui} singleLine maxLength={4} placeholder={String(value())} handle={(editor) => editor.focus()} onChange={(snapshot) => { draft = snapshot.text; }} onSubmit={submit} />
-        </VStack>
-        <Button label="确定" primary onPress={submit} />
-      </Show>
+      <HStack part="well" width={56} height={26} justify="center"><Label text={value()} face={F.strong} /></HStack>
       <Button label="+" width={26} disabled={value() >= 9999} onPress={() => app.setQuantity(props.goal, value() + 1)} />
     </HStack>
   );

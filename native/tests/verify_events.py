@@ -161,6 +161,26 @@ def verify(world):
     click(*TABS["catalog"])
     mouse(700, 740)
 
+    # The arrow keys move the caret: "ac", left, "b" is the same search as "abc".
+    dll.akashic_grimoire_key_down.argtypes = [ctypes.c_uint32]
+    click(350, 79)
+    dll.akashic_grimoire_text(b"iron", 4)
+    tick(40)
+    whole = frame("arrow-whole").crop((160, 230, 660, 1390))
+    dll.akashic_grimoire_key_down(0x141)
+    dll.akashic_grimoire_key_down(8)
+    dll.akashic_grimoire_text(b"irn", 3)
+    tick(40)
+    area = (0, 0, *whole.size)
+    assert not same(whole, frame().crop((160, 230, 660, 1390)), area)
+    dll.akashic_grimoire_key_down(37)
+    dll.akashic_grimoire_text(b"o", 1)
+    tick(40)
+    assert same(whole, frame("arrow-fixed").crop((160, 230, 660, 1390)), area), "The arrow key must move the caret"
+    dll.akashic_grimoire_key_down(0x141)
+    dll.akashic_grimoire_key_down(8)
+    tick(30)
+
     # Control+A selects what was typed, and one Backspace clears it all.
     dll.akashic_grimoire_key_down.argtypes = [ctypes.c_uint32]
     click(350, 79)
