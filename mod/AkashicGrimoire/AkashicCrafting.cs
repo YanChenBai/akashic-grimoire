@@ -3,13 +3,13 @@ using System;
 using System.Linq;
 using System.Text.Json;
 using Terraria;
-using Terraria.DataStructures;
+using Terraria.ModLoader;
 
 namespace AkashicGrimoire;
 
 /// <summary>
 /// 书里的“合成”按钮。能不能做、扣哪些材料全由游戏决定，和背包左边那一列用同一套方法，
-/// 所以工作站、环境、模组条件和打开的箱子都照原版算。成品放进背包，不碰鼠标上拿着的东西。
+/// 所以工作站、环境、模组条件和打开的箱子都照原版算。成品也和原版一样拿在鼠标上，连点会叠起来。
 /// </summary>
 internal sealed class AkashicCrafting
 {
@@ -53,6 +53,11 @@ internal sealed class AkashicCrafting
     }
 
     /// <summary>向导的格子里放着东西时，游戏列出的是它的用途，不是能做的配方。</summary>
+    /// <summary>规则同 Main.TryAllowingToCraftRecipe：手上空着，或者叠得进同一种东西。</summary>
+    private static bool CanHold(Item held, Item result) =>
+        held.IsAir || (!(held.maxStack > 1 && held.AllowReforgeForStackableItem && held.prefix > 0)
+            && held.type == result.type && held.stack + result.stack <= held.maxStack && ItemLoader.CanStack(held, result));
+
     private static int[] Available() =>
         Main.guideItem.IsAir ? Main.availableRecipe[..Main.numAvailableRecipes] : Array.Empty<int>();
 
@@ -74,27 +79,17 @@ internal sealed class AkashicCrafting
         // 有几条都能做时，用书里展开的那条
         int chosen = stock.Shown.TryGetValue(type, out int shown) && usable.Contains(shown) ? shown : usable[0];
         var recipe = Main.recipe[chosen];
-        if (!player.ItemSpace(recipe.createItem).CanTakeItemToPersonalInventory)
+        var result = recipe.createItem;
+        if (!CanHold(Main.mouseItem, result))
         {
-            text = "背包放不下了";
+            text = "先放下手上的东西";
             return false;
         }
 
-        Item held = Main.mouseItem, made;
-        Main.mouseItem = new Item();
-        try
-        {
-            Main.CraftItem(recipe);
-            made = Main.mouseItem;
-        }
-        finally
-        {
-            Main.mouseItem = held;
-        }
-        text = $"已合成：{made.Name}" + (made.stack > 1 ? $" ×{made.stack}" : "");
-        made = player.GetItem(Main.myPlayer, made, GetItemSettings.InventoryUIToInventorySettingsShowAsNew);
-        // 模组可能把成品改多了，放不下的掉在脚边
-        if (!made.IsAir) player.QuickSpawnItem(new EntitySource_OverfullInventory(player), made, made.stack);
+        // 背包关着时，游戏会马上把手上的东西收进背包
+        Main.playerInventory = true;
+        Main.CraftItem(recipe);
+        text = $"已合成：{result.Name}" + (result.stack > 1 ? $" ×{result.stack}" : "");
         return true;
     }
 }

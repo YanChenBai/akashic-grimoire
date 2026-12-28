@@ -117,13 +117,15 @@ def verify(world):
     changed = ImageChops.difference(without.crop(PLATE).convert("RGB"), ready.crop(PLATE).convert("RGB")).getbbox()
     x, y = (PLATE[0] + (changed[0] + changed[2]) / 2) / 2, (PLATE[1] + (changed[1] + changed[3]) / 2) / 2
     click(x, y)
-    assert dll.akashic_grimoire_take_craft_request() == kind
+    assert dll.akashic_grimoire_take_craft_request() == kind, "The button must ask for the item"
     assert dll.akashic_grimoire_take_craft_request() == 0, "One click crafts once"
     push({"type": "crafted", "text": "已合成"})
     push({"type": "craftable", "items": []})
     mouse(700, 740)
     tick(150)
-    assert same(without, frame(), PLATE), "Without materials the button must go"
+    assert same(without, frame(), PLATE), "Without materials the button must be gray again"
+    click(x, y)
+    assert dll.akashic_grimoire_take_craft_request() == 0, "The gray button must do nothing"
     push({"type": "crafting_stock", "counts": {"154": 999, "331": 999, "209": 999}})
     tick(12)
 

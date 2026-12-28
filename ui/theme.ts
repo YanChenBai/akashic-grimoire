@@ -167,6 +167,7 @@ const LOOKS: Record<string, Look> = {
 function button(s: PartState): Paint {
   const under: Layer[] = s.pressed || s.disabled ? [] : [{ l: 1, r: -1, b: -1, h: 1, fill: "#00000033" }];
   if (s.variant === "filled") {
+    if (s.disabled) return { fill: "#8d8578", bevel: RAISED, ink: { text: "#d9d2c4" } };
     return { fill: s.pressed ? "#661a1a" : s.hovered ? "#9e2a2b" : "#8b2323", bevel: RED_RAISED, under, ink: { text: "#fff8eb" }, ...nudged(s) };
   }
   // 下拉按钮：打开、已筛选两种强调
