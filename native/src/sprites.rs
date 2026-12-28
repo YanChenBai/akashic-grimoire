@@ -20,9 +20,9 @@ const EMBEDDED_BOOK_PAPER: &[u8] = include_bytes!("../assets/4k/book-paper-4k.pn
 
 /// Canvas-aligned 4K book layers (premultiplied RGBA8888 for direct FNA `BlendState.AlphaBlend`).
 pub(crate) struct BookBackdrop4k {
-    /// Leather cover + brass corners placed at `offset_y` on the `canvas_w x canvas_h` canvas.
+    /// Leather cover + brass corners, only the rows behind the bookmark tabs.
     pub cover: Vec<u8>,
-    /// Parchment sheet placed at `offset_y` (overlaps bookmark tab bottoms cleanly).
+    /// Parchment sheet of the same rows (overlaps bookmark tab bottoms cleanly).
     pub paper: Vec<u8>,
     /// Pre-composited `paper over cover` for single-lookup body compositing.
     pub combined: Vec<u8>,
@@ -30,7 +30,12 @@ pub(crate) struct BookBackdrop4k {
 
 impl BookBackdrop4k {
     /// Decodes the embedded 2160x1488 4K cover & paper PNGs into canvas-sized premultiplied buffers.
-    pub(crate) fn load_embedded(canvas_w: u32, canvas_h: u32, offset_y: u32) -> Option<Self> {
+    pub(crate) fn load_embedded(
+        canvas_w: u32,
+        canvas_h: u32,
+        offset_y: u32,
+        tab_rows: u32,
+    ) -> Option<Self> {
         let (cover_raw, cw, ch) = decode_png_bytes_rgba8(EMBEDDED_BOOK_COVER)?;
         let (paper_raw, pw, ph) = decode_png_bytes_rgba8(EMBEDDED_BOOK_PAPER)?;
         let total = (canvas_w * canvas_h * 4) as usize;
@@ -48,6 +53,11 @@ impl BookBackdrop4k {
             .zip(paper.as_chunks::<4>().0)
         {
             alpha_over_premul(dst, *src);
+        }
+        // Below the tabs only `combined` is read; whole sheets would hold another 23 MB.
+        for sheet in [&mut cover, &mut paper] {
+            sheet.truncate((canvas_w * tab_rows * 4) as usize);
+            sheet.shrink_to_fit();
         }
 
         Some(Self {

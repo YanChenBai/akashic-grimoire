@@ -107,6 +107,9 @@ impl FramebufferState {
     }
 }
 
+/// Rows at the top where the bookmark tabs stick out of the paper.
+const TAB_ROWS: u32 = 56 * RENDER_SCALE;
+
 /// Shared input state queued from tModLoader C# between ticks.
 #[derive(Default)]
 pub(crate) struct PendingInput {
@@ -853,8 +856,9 @@ impl PocketEngine {
         let t0 = std::time::Instant::now();
         let (catalog, monsters, fonts, backdrop_4k) = thread::scope(|s| {
             let font_handle = s.spawn(RuntimeFontProvider::load_system);
-            let backdrop_handle =
-                s.spawn(|| BookBackdrop4k::load_embedded(FRAME_W, FRAME_H, 16 * RENDER_SCALE));
+            let backdrop_handle = s.spawn(|| {
+                BookBackdrop4k::load_embedded(FRAME_W, FRAME_H, 16 * RENDER_SCALE, TAB_ROWS)
+            });
             let monsters_handle = s.spawn(|| Monsters::load_from_resource_root(&resource_root));
             let catalog = Catalog::load_from_resource_root(&resource_root);
             let fonts = font_handle
@@ -1006,7 +1010,7 @@ impl PocketEngine {
             return;
         };
 
-        let tab_split_y = (56 * RENDER_SCALE) as usize;
+        let tab_split_y = TAB_ROWS as usize;
         let safe_x0 = (77 * RENDER_SCALE) as usize;
         let safe_x1 = ((LOGICAL_W - 76) * RENDER_SCALE) as usize;
         let safe_y1 = ((LOGICAL_H - 74) * RENDER_SCALE) as usize;
