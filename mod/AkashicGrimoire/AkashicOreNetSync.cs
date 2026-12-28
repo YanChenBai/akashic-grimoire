@@ -62,6 +62,7 @@ public sealed class AkashicOreNetSync : ModSystem
         bool Skeletron, bool Destroyer, bool Twins, bool Prime, bool Plantera, bool Golem, bool MoonLord);
 
     private Progress stage;
+    private bool wasDay;
 
     private static Progress Stage() =>
         new(Main.hardMode, WorldGen.altarCount, NPC.downedBoss1, NPC.downedBoss2, NPC.downedBoss3,
@@ -80,6 +81,7 @@ public sealed class AkashicOreNetSync : ModSystem
     public override void PostWorldLoad()
     {
         stage = Stage();
+        wasDay = Main.dayTime;
         if (Main.dedServ) StartScan();
     }
 
@@ -144,6 +146,11 @@ public sealed class AkashicOreNetSync : ModSystem
             stage = Stage();
             Schedule();
         }
+        // 腐化、猩红和神圣会慢慢蔓延，有的模组还会半夜改地形，每天清晨重看一遍
+        if (Main.dayTime && !wasDay) Schedule();
+        wasDay = Main.dayTime;
+        // 打完血肉墙，新的地形由另一个线程铺上好一会儿，铺完才算数
+        if (WorldGen.IsGeneratingHardMode) rescanIn = 120;
         if (rescanIn > 0 && --rescanIn == 0) StartScan();
         if (--flushIn > 0) return;
         flushIn = 120;
