@@ -61,7 +61,7 @@
 <details>
 <summary>手动安装</summary>
 
-把三个文件放到“文档”下的 `My Games/Terraria/tModLoader/`，再到模组管理里启用 **阿卡西魔典**。更新时三个文件要一起换，只换一部分会报入口点错误。
+安装包里的 `tModLoader` 与游戏的数据目录结构相同。把它拖进“文档”下的 `My Games/Terraria/`，合并并替换同名文件，再到模组管理里启用 **阿卡西魔典**。三个文件要一起换，只换一部分会报入口点错误。
 
 ```text
 tModLoader/
@@ -123,41 +123,29 @@ flowchart LR
 - [`mod/tests`](mod/tests)：悬浮窗排版、点击位置和矿块编码的测试，不需要启动游戏
 - [`native`](native)：Rust 渲染、搜索索引、矿脉地图和图标缓存
 - [`ui`](ui)：书页界面，`pages` 是各个页面，`data` 是 Boss、NPC、矿物和流程资料
-- [`tools/install`](tools/install)：安装脚本
+- [`tools`](tools)：打包脚本 `package.ps1`，以及随安装包分发的 `install`
 
-### 构建
-
-```powershell
-cd ui
-bun install --frozen-lockfile
-bun run build                  # ui/dist/ui.pkb
-
-cd ../native
-cargo build --release          # native/target/release/akashic_grimoire_native.dll
-```
-
-`.tmod` 可以把 `mod/AkashicGrimoire` 放进 `ModSources/`，在游戏的「模组开发」菜单里编译。也可以在仓库根目录用命令行构建：
+### 构建与打包
 
 ```powershell
-$game = "C:\Program Files (x86)\Steam\steamapps\common\tModLoader"   # 按实际位置修改
-$stage = Join-Path $env:TEMP "AkashicGrimoire-$([guid]::NewGuid())"
-$src = "$stage\ModSources\AkashicGrimoire"
-New-Item -ItemType Directory $src -Force | Out-Null
-Copy-Item mod\AkashicGrimoire\* $src -Recurse
-Push-Location $game
-dotnet tModLoader.dll -build $src -savedirectory $stage
-Pop-Location
+./tools/package.ps1              # 构建全部，生成 dist/AkashicGrimoire.zip
+./tools/package.ps1 -SkipBuild   # 沿用已构建的界面和原生库，只编译模组并打包
 ```
 
-### 安装与打包
+tModLoader 不在 Steam 默认位置时，用 `-Game "路径"` 指定。打包后运行 [`tools/install/Install.bat`](tools/install/Install.bat) 就能装到本机，压缩包可以直接发给别人：
 
-把三个产物放进 `dist/`，运行 [`tools/install/Install.bat`](tools/install/Install.bat) 就能装到本机。要发给别人，把它们和 `tools/install` 里的两个脚本打成一个压缩包：
-
-```powershell
-New-Item -ItemType Directory dist -Force | Out-Null
-Copy-Item "$stage\tModLoader\Mods\AkashicGrimoire.tmod", ui\dist\ui.pkb, native\target\release\akashic_grimoire_native.dll dist
-Compress-Archive -Force -DestinationPath dist\AkashicGrimoire.zip -Path tools\install\*, dist\AkashicGrimoire.tmod, dist\ui.pkb, dist\akashic_grimoire_native.dll
+```text
+AkashicGrimoire.zip
+├── Install.bat
+├── Install-AkashicGrimoire.ps1
+└── tModLoader/
+    ├── Mods/AkashicGrimoire.tmod
+    └── AkashicGrimoireHost/pocket/
+        ├── akashic_grimoire_native.dll
+        └── ui.pkb
 ```
+
+只构建其中一部分时，在 `ui` 运行 `bun run build`，或在 `native` 运行 `cargo build --release`。
 
 ### 检查
 

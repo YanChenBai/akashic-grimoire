@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [string]$TmlDir = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'My Games\Terraria\tModLoader'),
-    # 新版文件所在目录。默认先找脚本旁边（安装包），再找仓库的 dist。
+    # 新版文件所在的 tModLoader 目录。默认先找脚本旁边（安装包），再找仓库的 dist。
     [string]$Source,
     # 只列出要做的事
     [switch]$DryRun
@@ -22,14 +22,14 @@ $files = [ordered]@{
 function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 
 function Find-Source {
-    $places = if ($Source) { @($Source) } else { @($PSScriptRoot, (Join-Path $PSScriptRoot '..\..\dist')) }
+    $places = if ($Source) { @($Source) } else { @((Join-Path $PSScriptRoot 'tModLoader'), (Join-Path $PSScriptRoot '..\..\dist\tModLoader')) }
     foreach ($place in $places) {
-        $missing = @($files.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $place $_) -PathType Leaf) })
+        $missing = @($files.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $place $files[$_]) -PathType Leaf) })
         if (-not $missing) { return (Resolve-Path -LiteralPath $place).ProviderPath }
         # 有一部分说明就是这里，但包不完整
         if ($missing.Count -lt $files.Count) { throw "安装包不完整，$place 缺少 $($missing -join '、')" }
     }
-    throw "没有找到新版文件。请把 $($files.Keys -join '、') 放在安装脚本旁边。"
+    throw "没有找到新版文件。请先完整解压安装包，再运行里面的 Install.bat。"
 }
 
 function Test-Header([string]$Path, [string]$Magic) {
@@ -64,9 +64,9 @@ function Enable-Mod {
 function Install-Grimoire {
     Write-Host '阿卡西魔典 | 安装' -ForegroundColor Cyan
     $from = Find-Source
-    if (-not (Test-Header (Join-Path $from 'AkashicGrimoire.tmod') 'TMOD')) { throw 'AkashicGrimoire.tmod 已损坏，请重新下载。' }
-    if (-not (Test-Header (Join-Path $from 'akashic_grimoire_native.dll') 'MZ')) { throw 'akashic_grimoire_native.dll 已损坏，请重新下载。' }
-    if ((Get-Item -LiteralPath (Join-Path $from 'ui.pkb')).Length -eq 0) { throw 'ui.pkb 已损坏，请重新下载。' }
+    if (-not (Test-Header (Join-Path $from $files['AkashicGrimoire.tmod']) 'TMOD')) { throw 'AkashicGrimoire.tmod 已损坏，请重新下载。' }
+    if (-not (Test-Header (Join-Path $from $files['akashic_grimoire_native.dll']) 'MZ')) { throw 'akashic_grimoire_native.dll 已损坏，请重新下载。' }
+    if ((Get-Item -LiteralPath (Join-Path $from $files['ui.pkb'])).Length -eq 0) { throw 'ui.pkb 已损坏，请重新下载。' }
     if (-not (Test-Path -LiteralPath $TmlDir -PathType Container)) { throw "没有找到 $TmlDir`n请先启动一次 tModLoader，再运行安装。" }
     $script:TmlDir = (Resolve-Path -LiteralPath $TmlDir).ProviderPath
     Write-Host "新版文件  $from"
@@ -88,8 +88,8 @@ function Install-Grimoire {
             $target = Join-Path $TmlDir $files[$name]
             $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
             $added += "$target.new"
-            Copy-Item -LiteralPath (Join-Path $from $name) -Destination "$target.new" -Force
-            if ((Get-Sha "$target.new") -ne (Get-Sha (Join-Path $from $name))) { throw "拷贝 $name 时出错。" }
+            Copy-Item -LiteralPath (Join-Path $from $files[$name]) -Destination "$target.new" -Force
+            if ((Get-Sha "$target.new") -ne (Get-Sha (Join-Path $from $files[$name]))) { throw "拷贝 $name 时出错。" }
             # 下载来的文件带有“来自网络”标记，去掉后系统才不会拦截 DLL
             Unblock-File -LiteralPath "$target.new"
         }
