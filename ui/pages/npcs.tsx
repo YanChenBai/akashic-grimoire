@@ -6,11 +6,11 @@ import { bossOf } from "../data/bosses.ts";
 import { NO_PYLON_SHOP, npcOf, PYLONS, TOWN_NPCS, type Pylon, type PylonGroup, type TownNpc } from "../data/npcs.ts";
 import { F } from "../fonts.ts";
 import { Button, Chip, Chips, Entry, Gradual, Label, ModTag, Panel, Plate, Rich, Section, Segments, Shelf, Steps, TabBar, Wrap, type Child, type Step } from "../kit.tsx";
-import { MODS, PLAY_MODS, type PlayMod } from "../mods.ts";
+import { MODS, NPC_MODS, type NpcMod } from "../mods.ts";
 import { ItemIcon, NpcIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
 
-const MOD_FILTER = [["all", "全部"], ...PLAY_MODS.map((mod) => [mod, MODS[mod].label] as const)] as readonly (readonly ["all" | PlayMod, string])[];
+const MOD_FILTER = [["all", "全部"], ...NPC_MODS.map((mod) => [mod, MODS[mod].label] as const)] as readonly (readonly ["all" | NpcMod, string])[];
 const home = (name: string) => Boolean(app.presentNpcs()[name]);
 const percent = (price: number) => `${Math.round(price * 100)}%`;
 const PylonIcon = (props: { pylon: Pylon; size: number }) => <ItemIcon itemType={itemRef(props.pylon.name)?.itemType ?? 0} size={props.size} />;

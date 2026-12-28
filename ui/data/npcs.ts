@@ -984,6 +984,19 @@ export const TOWN_NPCS: readonly TownNpc[] = [
     biomes: ["洞穴"],
     avoid: ["神圣"],
   },
+  {
+    name: "自动机",
+    modKey: "magicstorage",
+    condition: "有空房",
+    detail: "一直没搬来的话，看看模组配置「魔法存储服务器配置」里的“自动机入住”是不是关了。它不卖东西，和它对话点“帮助”，可以学魔法存储怎么用。",
+    goods: [],
+    love: ["机械师"],
+    like: ["巫医"],
+    dislike: ["巫师"],
+    hate: ["税官"],
+    biomes: ["雪原", "森林"],
+    avoid: ["沙漠", "神圣"],
+  },
 ];
 
 export const npcOf = (name: string): TownNpc | undefined => TOWN_NPCS.find((npc) => npc.name === name);

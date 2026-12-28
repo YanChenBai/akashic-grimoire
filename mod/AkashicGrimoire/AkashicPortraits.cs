@@ -91,6 +91,7 @@ internal static class AkashicPortraits
         ("厨师", "ThoriumMod/Cook"), ("荒漠侍僧", "ThoriumMod/DesertAcolyte"), ("潜水员", "ThoriumMod/Diverman"),
         ("德鲁伊", "ThoriumMod/Druid"), ("牧师", "ThoriumMod/Spiritualist"), ("赏金猎人", "ThoriumMod/Tracker"),
         ("武器大师", "ThoriumMod/WeaponMaster"),
+        ("自动机", "MagicStorage/Golem"),
     };
 
     /// <summary>找到原图；frame 是要用的那一帧，物品和怪物的贴图常有好几帧叠在一起。</summary>

@@ -50,7 +50,7 @@ import { prefetchBody, prefetchFonts } from "./fonts.ts";
 import { linkOf } from "./links.ts";
 import { createSearchRows, createTrail } from "./rows.ts";
 import { mapCenter, mapZoomLevel } from "./mapGesture.ts";
-import type { PlayMod } from "./mods.ts";
+import type { NpcMod, PlayMod } from "./mods.ts";
 
 export type TabId = "items" | "monsters" | "flows" | "classes" | "guides" | "ores" | "npcs" | "tracker" | "events";
 export type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
@@ -239,7 +239,7 @@ export const app = createRoot(() => {
   const [pylonId, setPylonId] = createSignal(PYLONS[0]!.id);
   const [combo, setCombo] = createSignal(0);
   const [npcName, setNpcName] = createSignal("");
-  const [npcMod, setNpcMod] = createSignal<"all" | PlayMod>("all");
+  const [npcMod, setNpcMod] = createSignal<"all" | NpcMod>("all");
   const openPylon = (id: string, group = 0) => {
     playClick();
     batch(() => {

@@ -22,6 +22,9 @@ export const modStyle = (key: string): ModStyle => MODS[key as ModKey] ?? MODS.o
 /** 流程、地脉和 NPC 页能单独开关的三个来源。 */
 export const PLAY_MODS = ["vanilla", "calamity", "thorium"] as const;
 export type PlayMod = (typeof PLAY_MODS)[number];
+/** 有城镇 NPC 的模组。 */
+export const NPC_MODS = [...PLAY_MODS, "magicstorage"] as const;
+export type NpcMod = (typeof NPC_MODS)[number];
 
 /** 收到游戏状态之前按全部启用处理。 */
 export function modEnabled(key: string, enabled: readonly string[] | undefined): boolean {
