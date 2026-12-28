@@ -4,9 +4,9 @@ using System.Linq;
 
 namespace AkashicGrimoire;
 
-/// <summary>选配方要看的几点。FromBuilt 是墙或平台拆回来，Ore 是材料里有矿石。</summary>
+/// <summary>选配方要看的几点。FromBuilt 是墙或平台拆回来，Smelt 是用矿石炼锭。</summary>
 internal readonly record struct RecipeFacts(
-    int Result, int[] Parts, bool Added, bool Limited = false, bool FromBuilt = false, bool Ore = false);
+    int Result, int[] Parts, bool Added, bool Limited = false, bool FromBuilt = false, bool Smelt = false);
 
 /// <summary>选中的配方在前，其余按可用程度排在后面。Convert 表示它只是换一种来路，材料拆到这里为止。</summary>
 internal readonly record struct RecipePick(int[] Order, bool Convert);
@@ -40,7 +40,7 @@ internal static class RecipeChoice
                 .ThenBy(index => active[index].Limited).ToArray();
             var best = active[order[0]];
             var (material, ore) = foundInWorld(group.Key);
-            bool convert = Converts(best) || ore || material && best.Added && !best.Ore && !hasVanillaRecipe(group.Key);
+            bool convert = Converts(best) || ore || material && best.Added && !best.Smelt && !hasVanillaRecipe(group.Key);
             picks[group.Key] = new RecipePick(order, convert);
         }
         return picks;

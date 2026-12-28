@@ -30,7 +30,8 @@ internal static class AkashicRecipes
             return new RecipeFacts(recipe.createItem.type, parts.Select(item => item.type).Distinct().ToArray(),
                 recipe.Mod != null, recipe.Conditions.Count > 0,
                 parts.Any(item => item.createWall > 0 || Has(TileID.Sets.Platforms, item.createTile)),
-                parts.Any(item => Has(TileID.Sets.Ore, item.createTile)));
+                // 有的模组把煤也算作矿，只有炼成锭才是真的冶炼
+                recipe.createItem.createTile == TileID.MetalBars && parts.Any(item => Has(TileID.Sets.Ore, item.createTile)));
         }).ToList();
 
         var picks = RecipeChoice.Pick(facts, vanilla.Contains, type =>

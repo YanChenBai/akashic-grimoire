@@ -13,7 +13,7 @@ static class RecipeTests
         List<RecipeFacts> recipes =
         [
             new(Bar, [Fence], false),
-            new(Bar, [Ore], false, Ore: true),
+            new(Bar, [Ore], false, Smelt: true),
             new(Fence, [Bar], false),
             new(Star, [Soot], true),
             new(Solar, [Vortex, Nebula], false),
@@ -21,7 +21,7 @@ static class RecipeTests
             new(Nebula, [Solar, Vortex], false),
             new(Silver, [Copper], false),
             new(Copper, [Silver], false),
-            new(HallowedBar, [HallowedOre], true, Ore: true),
+            new(HallowedBar, [HallowedOre], true, Smelt: true),
             new(Stone, [OldWall], false, FromBuilt: true),
             new(ModOre, [Soul], true),
             new(Leather, [Soul], true),
