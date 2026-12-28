@@ -201,7 +201,7 @@ export function NpcsPage() {
   const npc = () => list().find((entry) => entry.name === app.npcName()) ?? list()[0]!;
   return (
     <VStack grow={1} spacing={14}>
-      <TabBar options={[["pylons", "晶塔最佳室友"], ["list", `全部 NPC (${TOWN_NPCS.length})`]] as const} value={app.npcMode()} onSelect={(mode) => { playClick(); app.setNpcMode(mode); }}>
+      <TabBar options={[["list", `全部 NPC (${TOWN_NPCS.length})`], ["pylons", "晶塔最佳室友"]] as const} value={app.npcMode()} onSelect={(mode) => { playClick(); app.setNpcMode(mode); }}>
         <Label text={`已入住 ${TOWN_NPCS.filter((entry) => home(entry.name)).length} / ${TOWN_NPCS.length}`} />
       </TabBar>
       <Show when={app.npcMode() === "pylons"} fallback={

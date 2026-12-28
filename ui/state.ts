@@ -232,7 +232,7 @@ export const app = createRoot(() => {
   const [stageId, setStageId] = createSignal<ClassStageId | null>(null);
   const [branch, setBranch] = createSignal(0);
   const [guide, setGuide] = createSignal(0);
-  const [npcMode, setNpcMode] = createSignal<"pylons" | "list">("pylons");
+  const [npcMode, setNpcMode] = createSignal<"pylons" | "list">("list");
   const [pylonId, setPylonId] = createSignal(PYLONS[0]!.id);
   const [combo, setCombo] = createSignal(0);
   const [npcName, setNpcName] = createSignal("");
