@@ -166,6 +166,10 @@ interface TreeRow {
 }
 
 const ROW = 48;
+/** 每深一层往右让出的宽度，要比开关宽，子项才明显在上级里面 */
+const INDENT = 40;
+/** 开关占的宽度。没有分支的行也留着，同一层才对得齐 */
+const TOGGLE = 23;
 
 /** 内容没变的行沿用原对象，展开一枝时其余的条目和图标不重建。 */
 function keepRows() {
@@ -186,20 +190,22 @@ function keepRows() {
 function TreeLine(props: { row: TreeRow; color: string; onToggle: () => void; children: Child }) {
   const { row } = props;
   const gutter = (line: boolean, arm: boolean) => (
-    <ZStack width={24}>
+    <ZStack width={INDENT}>
       <HStack align="stretch" padding={[0, 0, 0, 9]}>
         <Show when={line && !(arm && row.last)}><VStack width={1} background={props.color} /></Show>
         <Show when={arm && row.last}><VStack width={1} height={ROW / 2} alignSelf="start" background={props.color} /></Show>
       </HStack>
-      <Show when={arm}><VStack anchor="topLeading" padding={[ROW / 2 - 1, 0, 0, 9]}><VStack width={15} height={1} background={props.color} /></VStack></Show>
+      <Show when={arm}><VStack anchor="topLeading" padding={[ROW / 2 - 1, 0, 0, 9]}><VStack width={INDENT - 9} height={1} background={props.color} /></VStack></Show>
     </ZStack>
   );
   return (
     <HStack height={ROW} align="stretch">
       <For each={row.rails}>{(line) => gutter(line, false)}</For>
       <Show when={row.depth > 0}>{gutter(true, true)}</Show>
-      <Show when={row.branches}>
-        <ZStack width={23}>
+      <Show when={row.branches} fallback={
+        <VStack width={TOGGLE} padding={[ROW / 2 - 1, 0, 0, 0]}><VStack width={TOGGLE} height={1} background={props.color} /></VStack>
+      }>
+        <ZStack width={TOGGLE}>
           <Show when={row.open}>
             <HStack align="stretch" padding={[ROW / 2, 0, 0, 9]}><VStack width={1} background={props.color} /></HStack>
           </Show>
