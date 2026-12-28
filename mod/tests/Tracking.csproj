@@ -11,5 +11,6 @@
     <Compile Include="../AkashicGrimoire/TrackerCard.cs" />
     <Compile Include="../AkashicGrimoire/BookViewport.cs" />
     <Compile Include="../AkashicGrimoire/BookKeys.cs" />
+    <Compile Include="../AkashicGrimoire/SpriteCrop.cs" />
   </ItemGroup>
 </Project>

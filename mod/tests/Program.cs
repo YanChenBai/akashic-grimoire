@@ -46,3 +46,4 @@ OreTests.Run(Check);
 HudTests.Run(Check);
 BookTests.Run(Check);
 KeyTests.Run(Check);
+CropTests.Run(Check);

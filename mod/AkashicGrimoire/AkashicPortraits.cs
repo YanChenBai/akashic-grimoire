@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Linq;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using ReLogic.Content;
 using Terraria;
@@ -18,6 +19,8 @@ internal static class AkashicPortraits
 {
     private const int FirstNpc = -10_001;
     private const int GrayItems = -1_000_000;
+    /// <summary>怪物是 Monsters 减去 NPC 编号，一直到 GrayItems 为止。</summary>
+    private const int Monsters = -40_000;
 
     // 顺序与 ui/data/bosses.ts 的 ALL_BOSSES 一致。一个条目写了多个名字时用第一张找得到的头像。
     private static readonly (string Id, string[] Npcs)[] Bosses =
@@ -90,15 +93,33 @@ internal static class AkashicPortraits
         ("武器大师", "ThoriumMod/WeaponMaster"),
     };
 
-    /// <summary>itemType 大于 0 表示这是物品贴图，可能带动画帧。</summary>
-    internal static Texture2D? Find(int key, out int itemType)
+    /// <summary>找到原图；frame 是要用的那一帧，物品和怪物的贴图常有好几帧叠在一起。</summary>
+    internal static Texture2D? Find(int key, out Rectangle frame)
     {
-        itemType = ItemOf(key);
-        if (itemType > 0)
+        var texture = Find(key);
+        frame = texture?.Bounds ?? default;
+        if (texture == null) return null;
+        int item = ItemOf(key), npc = MonsterOf(key);
+        if (item > 0 && Main.itemAnimations[item] is { } animation) frame = animation.GetFrame(texture, 0);
+        if (npc > 0) frame = new Rectangle(0, 0, texture.Width, texture.Height / Math.Max(1, Main.npcFrameCount[npc]));
+        return texture;
+    }
+
+    private static Texture2D? Find(int key)
+    {
+        int item = ItemOf(key);
+        if (item > 0)
         {
-            if (itemType >= TextureAssets.Item.Length) return null;
-            Main.instance.LoadItem(itemType);
-            return TextureAssets.Item[itemType]?.Value;
+            if (item >= TextureAssets.Item.Length) return null;
+            Main.instance.LoadItem(item);
+            return TextureAssets.Item[item]?.Value;
+        }
+        int npc = MonsterOf(key);
+        if (npc > 0)
+        {
+            if (npc >= TextureAssets.Npc.Length) return null;
+            Main.instance.LoadNPC(npc);
+            return TextureAssets.Npc[npc]?.Value;
         }
         var head = HeadOf(key);
         head?.Wait();
@@ -107,6 +128,8 @@ internal static class AkashicPortraits
 
     private static int ItemOf(int key) => key > 0 ? key : key <= GrayItems ? GrayItems - key : 0;
 
+    internal static int MonsterOf(int key) => key < Monsters && key > GrayItems ? Monsters - key : 0;
+
     private static Asset<Texture2D>? HeadOf(int key) =>
         key <= FirstNpc ? TownHead(FirstNpc - key) : BossHead((-key - 1) / 2);
 
@@ -114,15 +137,18 @@ internal static class AkashicPortraits
     {
         int item = ItemOf(key);
         if (item > 0) return item < TextureAssets.Item.Length ? TextureAssets.Item[item] : null;
+        int npc = MonsterOf(key);
+        if (npc > 0) return npc < TextureAssets.Npc.Length ? TextureAssets.Npc[npc] : null;
         return HeadOf(key);
     }
 
     /// <summary>让游戏在后台开始读这张图，不等它。</summary>
     internal static void Preload(int key)
     {
-        // 只有原版物品是用到才读，模组物品和头像由游戏自己在加载
-        int item = ItemOf(key);
-        if (item > 0 && item < ItemID.Count && TextureAssets.Item[item] is { State: AssetState.NotLoaded } asset)
+        // 原版物品和怪物是用到才读，模组的和头像由游戏自己在加载
+        int item = ItemOf(key), npc = MonsterOf(key);
+        bool vanilla = item > 0 && item < ItemID.Count || npc > 0 && npc < NPCID.Count;
+        if (vanilla && AssetOf(key) is { State: AssetState.NotLoaded } asset)
             Main.Assets.Request<Texture2D>(asset.Name, AssetRequestMode.AsyncLoad);
     }
 

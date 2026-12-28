@@ -6,6 +6,7 @@ mod compass;
 mod engine;
 pub mod ffi;
 mod font;
+mod monsters;
 mod ore_map;
 #[allow(dead_code, clippy::all)]
 #[path = "generated/pocket_profile.rs"]

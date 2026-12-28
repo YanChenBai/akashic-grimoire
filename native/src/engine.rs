@@ -3,7 +3,7 @@
 
 use std::{
     cell::RefCell,
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     fs,
     path::PathBuf,
     rc::Rc,
@@ -31,6 +31,7 @@ use rquickjs::Function;
 use crate::{
     catalog::Catalog,
     font::RuntimeFontProvider,
+    monsters::Monsters,
     ore_map::{MapViewport, OreMapStore},
     pocket_profile,
     sprites::{BookBackdrop4k, SpriteCache, alpha_over_premul},
@@ -123,6 +124,7 @@ pub(crate) struct PendingInput {
 struct HostBridge {
     resource_root: PathBuf,
     catalog: Catalog,
+    monsters: Monsters,
     fonts: RuntimeFontProvider,
     sprites: SpriteCache,
     ore_map: OreMapStore,
@@ -312,6 +314,10 @@ impl AkashicGuest {
     }
 }
 
+fn to_json(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
+}
+
 fn make_raster_atlas_fn<'js>(
     ctx: rquickjs::Ctx<'js>,
     bridge: Rc<RefCell<HostBridge>>,
@@ -459,9 +465,50 @@ impl Guest for AkashicGuest {
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(ctx.clone(), move |limit: u32| -> String {
-                    b.borrow().catalog.top_cjk_chars(limit as usize)
+                    let b = b.borrow();
+                    let mut chars = b.catalog.top_cjk_chars(limit as usize);
+                    let mut seen: HashSet<char> = chars.chars().collect();
+                    let more = b.monsters.name_chars();
+                    chars.extend(more.filter(|ch| !ch.is_ascii() && seen.insert(*ch)));
+                    chars
                 })?;
                 api.set("topGlyphChars", f)?;
+            }
+
+            // monsterSearch(query, modsMask, kind, limit), monster(id), droppers(itemType) -> JSON
+            {
+                let b = Rc::clone(&bridge);
+                let search = move |query: String, mask: u32, kind: String, limit: u32| -> String {
+                    let b = b.borrow();
+                    to_json(&b.monsters.search(&query, mask, &kind, limit as usize))
+                };
+                api.set("monsterSearch", Function::new(ctx.clone(), search)?)?;
+                let b = Rc::clone(&bridge);
+                let detail = move |id: String| -> String {
+                    let b = b.borrow();
+                    to_json(&b.monsters.detail(&id, &b.catalog))
+                };
+                api.set("monster", Function::new(ctx.clone(), detail)?)?;
+                let b = Rc::clone(&bridge);
+                let droppers =
+                    move |item: i32| -> String { to_json(&b.borrow().monsters.droppers(item)) };
+                api.set("droppers", Function::new(ctx.clone(), droppers)?)?;
+            }
+
+            // monsterNamed(name) -> JSON for an exact display name; monstersIn(text) like namesIn
+            {
+                let b = Rc::clone(&bridge);
+                let named =
+                    move |name: String| -> String { to_json(&b.borrow().monsters.exact(&name)) };
+                api.set("monsterNamed", Function::new(ctx.clone(), named)?)?;
+                let b = Rc::clone(&bridge);
+                let of_boss =
+                    move |id: String| -> String { to_json(&b.borrow().monsters.of_boss(&id)) };
+                api.set("monsterOfBoss", Function::new(ctx.clone(), of_boss)?)?;
+                let b = Rc::clone(&bridge);
+                let within =
+                    move |text: String| -> Vec<u32> { b.borrow().monsters.names_in(&text) };
+                api.set("monstersIn", Function::new(ctx.clone(), within)?)?;
             }
 
             {
@@ -798,21 +845,26 @@ impl PocketEngine {
         let fb = Rc::new(RefCell::new(FramebufferState::new()));
         let input = Rc::new(RefCell::new(PendingInput::default()));
         let t0 = std::time::Instant::now();
-        let (catalog, fonts, backdrop_4k) = thread::scope(|s| {
+        let (catalog, monsters, fonts, backdrop_4k) = thread::scope(|s| {
             let font_handle = s.spawn(RuntimeFontProvider::load_system);
             let backdrop_handle =
                 s.spawn(|| BookBackdrop4k::load_embedded(FRAME_W, FRAME_H, 16 * RENDER_SCALE));
+            let monsters_handle = s.spawn(|| Monsters::load_from_resource_root(&resource_root));
             let catalog = Catalog::load_from_resource_root(&resource_root);
             let fonts = font_handle
                 .join()
                 .expect("font loader thread panicked during startup");
             let backdrop_4k = backdrop_handle.join().ok().flatten();
-            (catalog, fonts, backdrop_4k)
+            let monsters = monsters_handle
+                .join()
+                .expect("monster loader thread panicked during startup");
+            (catalog, monsters, fonts, backdrop_4k)
         });
         let t_load = t0.elapsed();
         let bridge = Rc::new(RefCell::new(HostBridge {
             resource_root: resource_root.clone(),
             catalog,
+            monsters,
             fonts,
             sprites: SpriteCache::new(),
             ore_map: OreMapStore::new(resource_root),

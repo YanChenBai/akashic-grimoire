@@ -11,6 +11,7 @@ use std::{
 };
 
 mod lookup;
+pub(crate) use lookup::spans_in;
 
 use pinyin::ToPinyin;
 use serde::{Deserialize, Serialize};
@@ -168,6 +169,8 @@ pub(crate) struct Catalog {
     by_id: HashMap<String, usize>,
     /// Display name -> first item with it, built on the first lookup.
     by_name: OnceLock<HashMap<String, usize>>,
+    /// Game item type -> item, built on the first lookup.
+    by_type: OnceLock<HashMap<i32, usize>>,
     recipes: HashMap<String, RawRecipe>,
     used_in: HashMap<String, Vec<usize>>,
     /// Inverted index: CJK/Unicode character -> sorted item indices containing that character.
@@ -276,6 +279,7 @@ impl Catalog {
             items,
             by_id,
             by_name: OnceLock::new(),
+            by_type: OnceLock::new(),
             recipes: raw.recipes,
             used_in,
             char_index,
@@ -543,6 +547,7 @@ impl Catalog {
             items,
             by_id,
             by_name: OnceLock::new(),
+            by_type: OnceLock::new(),
             recipes,
             used_in,
             char_index,
@@ -558,6 +563,7 @@ impl Catalog {
             items: Vec::new(),
             by_id: HashMap::new(),
             by_name: OnceLock::new(),
+            by_type: OnceLock::new(),
             recipes: HashMap::new(),
             used_in: HashMap::new(),
             char_index: HashMap::new(),
@@ -989,7 +995,7 @@ fn matches_item(it: &CatalogItem, q: &str, q_nospace: &str) -> bool {
             && (it.py_full.contains(q_nospace) || it.py_initials.contains(q_nospace)))
 }
 
-fn compute_pinyin(text: &str) -> (String, String) {
+pub(crate) fn compute_pinyin(text: &str) -> (String, String) {
     let mut full = String::with_capacity(text.len() * 2);
     let mut initials = String::with_capacity(text.len());
     for ch in text.chars() {
@@ -1008,7 +1014,7 @@ fn compute_pinyin(text: &str) -> (String, String) {
     (full, initials)
 }
 
-fn mod_bit(mod_key: &str) -> u32 {
+pub(crate) fn mod_bit(mod_key: &str) -> u32 {
     match mod_key {
         "vanilla" => 1 << 0,
         "calamity" => 1 << 1,
@@ -1018,7 +1024,7 @@ fn mod_bit(mod_key: &str) -> u32 {
     }
 }
 
-fn normalize_mod(m: &str, mod_name: &str) -> (&'static str, &'static str) {
+pub(crate) fn normalize_mod(m: &str, mod_name: &str) -> (&'static str, &'static str) {
     let mn = mod_name.to_ascii_lowercase();
     if mn == "magicstorage" || m == "magicstorage" {
         return ("magicstorage", "魔储");
@@ -1558,6 +1564,7 @@ mod tests {
             items,
             by_id,
             by_name: OnceLock::new(),
+            by_type: OnceLock::new(),
             recipes,
             used_in: HashMap::new(),
             char_index,

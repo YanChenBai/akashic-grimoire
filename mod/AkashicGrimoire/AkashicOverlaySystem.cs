@@ -421,7 +421,7 @@ public partial class AkashicOverlaySystem : ModSystem
 
             try
             {
-                var tex = AkashicPortraits.Find(key, out int itemType);
+                var tex = AkashicPortraits.Find(key, out var frame);
 
                 if (tex == null || tex.IsDisposed || tex.Width <= 0 || tex.Height <= 0)
                 {
@@ -429,8 +429,6 @@ public partial class AkashicOverlaySystem : ModSystem
                     continue;
                 }
 
-                var anim = itemType > 0 ? Main.itemAnimations[itemType] : null;
-                Rectangle frame = anim != null ? anim.GetFrame(tex, 0) : tex.Bounds;
                 int fw = Math.Clamp(frame.Width, 1, tex.Width);
                 int fh = Math.Clamp(frame.Height, 1, tex.Height);
                 int fx = Math.Clamp(frame.X, 0, tex.Width - fw);
@@ -445,22 +443,29 @@ public partial class AkashicOverlaySystem : ModSystem
                     _spriteByteScratch = new byte[byteCount];
 
                 tex.GetData(0, safeRect, _spriteColorScratch, 0, pixelCount);
-                for (int i = 0; i < pixelCount; i++)
+                // 怪物的帧四周常留很宽的空，裁掉才看得清
+                var used = AkashicPortraits.MonsterOf(key) > 0
+                    ? SpriteCrop.Opaque(_spriteColorScratch, fw, fh)
+                    : new Rectangle(0, 0, fw, fh);
+                int off = 0;
+                for (int y = used.Top; y < used.Bottom; y++)
                 {
-                    Color c = _spriteColorScratch[i];
-                    int off = i * 4;
-                    _spriteByteScratch[off] = c.R;
-                    _spriteByteScratch[off + 1] = c.G;
-                    _spriteByteScratch[off + 2] = c.B;
-                    _spriteByteScratch[off + 3] = c.A;
+                    for (int x = used.Left; x < used.Right; x++)
+                    {
+                        Color c = _spriteColorScratch[y * fw + x];
+                        _spriteByteScratch[off++] = c.R;
+                        _spriteByteScratch[off++] = c.G;
+                        _spriteByteScratch[off++] = c.B;
+                        _spriteByteScratch[off++] = c.A;
+                    }
                 }
 
                 AkashicNative.UploadSpriteRgba(
                     key,
                     _spriteByteScratch,
-                    (nuint)byteCount,
-                    (uint)fw,
-                    (uint)fh);
+                    (nuint)off,
+                    (uint)used.Width,
+                    (uint)used.Height);
             }
             catch
             {

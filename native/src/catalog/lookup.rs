@@ -37,6 +37,25 @@ pub(crate) struct Pickaxe {
     pub ores: Vec<String>,
 }
 
+/// Every part of `text` that `known` accepts, as flat `[start, length]` pairs in UTF-16 units.
+pub(crate) fn spans_in(text: &str, most_chars: usize, known: impl Fn(&str) -> bool) -> Vec<u32> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut found = Vec::new();
+    let mut utf16 = 0u32;
+    for (at, &(start, ch)) in chars.iter().enumerate() {
+        let longest = most_chars.min(chars.len() - at);
+        for len in (2..=longest).rev() {
+            let end = chars.get(at + len).map_or(text.len(), |&(index, _)| index);
+            let name = &text[start..end];
+            if known(name) {
+                found.extend([utf16, name.encode_utf16().count() as u32]);
+            }
+        }
+        utf16 += ch.len_utf16() as u32;
+    }
+    found
+}
+
 impl Catalog {
     fn item(&self, id: &str) -> Option<&CatalogItem> {
         self.by_id.get(id).map(|&index| &self.items[index])
@@ -57,21 +76,15 @@ impl Catalog {
     /// Every item name inside `text` as flat `[start, length]` pairs, longest first per position.
     /// Offsets are UTF-16 units so the caller can slice its own string.
     pub(crate) fn names_in(&self, text: &str) -> Vec<u32> {
-        let chars: Vec<(usize, char)> = text.char_indices().collect();
-        let mut found = Vec::new();
-        let mut utf16 = 0u32;
-        for (at, &(start, ch)) in chars.iter().enumerate() {
-            let longest = MAX_LINK_CHARS.min(chars.len() - at);
-            for len in (2..=longest).rev() {
-                let end = chars.get(at + len).map_or(text.len(), |&(index, _)| index);
-                let name = &text[start..end];
-                if self.exact(name).is_some() {
-                    found.extend([utf16, name.encode_utf16().count() as u32]);
-                }
-            }
-            utf16 += ch.len_utf16() as u32;
-        }
-        found
+        spans_in(text, MAX_LINK_CHARS, |name| self.exact(name).is_some())
+    }
+
+    pub(crate) fn by_type(&self, item_type: i32) -> Option<&CatalogItem> {
+        let index = self.by_type.get_or_init(|| {
+            let items = self.items.iter().enumerate();
+            items.map(|(index, item)| (item.item_type, index)).collect()
+        });
+        index.get(&item_type).map(|&index| &self.items[index])
     }
 
     /// The recipe used for crafting trees. Recipes that only undo another one

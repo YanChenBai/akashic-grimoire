@@ -280,7 +280,7 @@ impl SpriteCache {
 }
 
 /// Positive keys are item types. Below zero: `-1..-9999` Boss heads (even values the
-/// gray variant), `-10_001..` town NPC heads, `-20_001..` compasses drawn here, `-1_000_000 - type` gray items.
+/// gray variant), `-10_001..` town NPC heads, `-20_001..` compasses drawn here, `-40_000 - type` monsters, `-1_000_000 - type` gray items.
 fn is_gray(key: i32) -> bool {
     key <= -1_000_000 || (key > -10_000 && key < 0 && key % 2 == 0)
 }

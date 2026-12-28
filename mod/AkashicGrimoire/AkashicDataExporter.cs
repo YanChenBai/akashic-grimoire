@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.GameContent;
 using Terraria.GameContent.ItemDropRules;
@@ -23,14 +23,21 @@ public class AkashicAutoExportSystem : ModSystem
         try
         {
             string primaryPath = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "catalog.json");
-            if (!File.Exists(primaryPath) || !AkashicDataExporter.CatalogHasSourcesV2(primaryPath))
+            // 换了模组，物品编号会跟着变，物品和怪物要一起重新导出才对得上
+            bool stale = !AkashicMonsterExporter.IsCurrent();
+            if (stale || !File.Exists(primaryPath) || !AkashicDataExporter.CatalogHasSourcesV2(primaryPath))
             {
                 AkashicDataExporter.ExportFullCatalog();
+            }
+            if (stale)
+            {
+                int count = AkashicMonsterExporter.Export();
+                Mod.Logger.Info($"导出 {count} 种怪物的资料");
             }
         }
         catch (Exception ex)
         {
-            Mod.Logger.Warn("魔典物品数据导出失败", ex);
+            Mod.Logger.Warn("魔典图鉴数据导出失败", ex);
         }
     }
 }
@@ -39,18 +46,20 @@ public class AkashicExportCommand : ModCommand
 {
     public override string Command => "akashicexport";
     public override CommandType Type => CommandType.Chat;
-    public override string Description => "导出当前已加载的所有原版与 Mod 物品和合成配方到阿卡西魔典图鉴库";
+    public override string Description => "导出当前已加载的所有原版与 Mod 物品、合成配方和怪物资料到阿卡西魔典图鉴库";
 
     public override void Action(CommandCaller caller, string input, string[] args)
     {
         try
         {
             var (itemCount, recipeCount, outPath) = AkashicDataExporter.ExportFullCatalog();
-            Main.NewText($"[阿卡西魔典] 全量导出成功！共 {itemCount} 件物品、{recipeCount} 条配方 -> {outPath}", 120, 255, 160);
+            int monsterCount = AkashicMonsterExporter.Export();
+            caller.Reply($"[阿卡西魔典] 全量导出成功！共 {itemCount} 件物品、{recipeCount} 条配方、{monsterCount} 种怪物 -> {outPath}", new Color(120, 255, 160));
         }
         catch (Exception ex)
         {
-            Main.NewText($"[阿卡西魔典] 导出失败: {ex.Message}", 255, 100, 100);
+            Mod.Logger.Warn("魔典数据导出失败", ex);
+            caller.Reply($"[阿卡西魔典] 导出失败: {ex.Message}", new Color(255, 100, 100));
         }
     }
 }
@@ -595,7 +604,7 @@ public static class AkashicDataExporter
         return "<0.01%";
     }
 
-    private static string FormatCoinPrice(int copper)
+    internal static string FormatCoinPrice(int copper)
     {
         int plat = copper / 1_000_000;
         int gold = (copper / 10_000) % 100;
