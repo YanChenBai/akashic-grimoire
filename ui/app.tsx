@@ -2,7 +2,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { HStack, VStack, ZStack } from "@pocketjs/framework/ui";
-import { searchItems } from "./bridge.ts";
+import { searchItems, searchMonsters } from "./bridge.ts";
 import { CLASS_GUIDES } from "./classes.ts";
 import { MOD_GUIDES } from "./data/guides.ts";
 import { F } from "./fonts.ts";
@@ -13,12 +13,14 @@ import { BAR, Stud } from "./pages/flowchart.tsx";
 import { FlowsPage } from "./pages/flows.tsx";
 import { GuidesPage } from "./pages/guides.tsx";
 import { FilterMenu, ItemsPage } from "./pages/items.tsx";
+import { MonstersPage } from "./pages/monsters.tsx";
 import { NpcsPage } from "./pages/npcs.tsx";
 import { OresPage } from "./pages/ores.tsx";
 import { TrackerPage } from "./pages/tracker.tsx";
 import { ALL_SOURCES, app, type TabId } from "./state.ts";
 
 const TOTAL_ITEMS = searchItems("", ALL_SOURCES, "all", 0, 1).total;
+const TOTAL_MONSTERS = searchMonsters("", ALL_SOURCES, "all", 0).total;
 
 interface Tab {
   id: TabId;
@@ -30,6 +32,7 @@ interface Tab {
 
 const TABS: readonly Tab[] = [
   { id: "items", label: "物品图鉴", color: "#2a628f", count: () => TOTAL_ITEMS, page: ItemsPage },
+  { id: "monsters", label: "怪物图鉴", color: "#5b3a6e", count: () => TOTAL_MONSTERS, page: MonstersPage },
   { id: "flows", label: "流程", color: "#9e2a2b", page: FlowsPage },
   { id: "classes", label: "职业流派", color: "#216e75", count: () => CLASS_GUIDES.length, page: ClassesPage },
   { id: "guides", label: "模组手册", color: "#2f6e49", count: () => MOD_GUIDES.length, page: GuidesPage },

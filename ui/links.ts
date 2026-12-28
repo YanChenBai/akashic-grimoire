@@ -3,7 +3,7 @@ import { itemNamesIn } from "./bridge.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
 import { PYLONS, TOWN_NPCS } from "./data/npcs.ts";
 
-export type LinkKind = "item" | "boss" | "npc" | "pylon";
+export type LinkKind = "item" | "boss" | "npc" | "pylon" | "monster";
 export interface Link {
   kind: LinkKind;
   /** 物品名、Boss id、NPC 名或晶塔 id */

@@ -160,6 +160,7 @@ const slotFrame = (size: number) => size >= 28 ? { frame: 2, pad: size >= 40 ? 4
 const GRAY_ITEMS = -1_000_000;
 const NPC_HEADS = -10_001;
 const COMPASSES = -20_001;
+const MONSTERS = -40_000;
 
 /** 罗盘，红针指向 angle（正东为 0，顺时针）。原生端按 5° 一档画好；贴图四周留了 9 的空边。 */
 export function Compass(props: { angle: number }) {
@@ -177,6 +178,11 @@ export function BossIcon(props: { bossId: string; size: number; gray?: boolean }
     return index < 0 ? 0 : -(index * 2 + (props.gray ? 2 : 1));
   };
   return <Slot spriteKey={key()} size={props.size} {...slotFrame(props.size)} />;
+}
+
+/** 怪物贴图的第一帧。 */
+export function MonsterIcon(props: { npcType: number; size: number }) {
+  return <Slot spriteKey={props.npcType > 0 ? MONSTERS - props.npcType : 0} size={props.size} {...slotFrame(props.size)} />;
 }
 
 export function NpcIcon(props: { name: string; size: number }) {

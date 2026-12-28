@@ -2,11 +2,12 @@
 import { batch, createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { HStack, Scroll, Text, TextEditor, useUI, VStack, ZStack, type Instance, type ScrollHandle } from "@pocketjs/framework/ui";
-import { filterPointer, getUpgrades, playClick, type ItemSource, type SearchHit, type TreeNode, type Upgrade } from "../bridge.ts";
+import { filterPointer, getUpgrades, playClick, type ItemSource, type TreeNode, type Upgrade } from "../bridge.ts";
 import type { Requirement } from "../crafting.ts";
 import { ALL_BOSSES } from "../data/bosses.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, contentTop, Entry, Grid, Label, ListButton, Mark, Panel, Plate, Rich, ShelfFrame, TabBar, type Child } from "../kit.tsx";
+import { Button, Chip, contentTop, Grid, Label, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
+import { SearchShelf } from "../list.tsx";
 import { itemMod, MODS, type ModKey } from "../mods.ts";
 import { ItemIcon } from "../sprite.tsx";
 import { ALL_SOURCES, app, type CatId, type ClassFilterId, type FilterId } from "../state.ts";
@@ -79,7 +80,7 @@ export function FilterMenu() {
     </HStack>
   );
   const close = (change: () => void) => {
-    app.refilter(change);
+    app.items.refilter(change);
     app.setMenu(null);
   };
   return (
@@ -97,7 +98,7 @@ export function FilterMenu() {
                       const bit = 1 << index();
                       // “全部”是不限来源，第一次点直接只看那一个
                       return row(MODS[key].label, () => app.sources() !== ALL_SOURCES && (app.sources() & bit) !== 0,
-                        () => app.refilter(() => app.setSources((mask) => mask === ALL_SOURCES ? bit : (mask ^ bit) || ALL_SOURCES)), true);
+                        () => app.items.refilter(() => app.setSources((mask) => mask === ALL_SOURCES ? bit : (mask ^ bit) || ALL_SOURCES)), true);
                     }}
                   </For>
                 </Show>
@@ -121,64 +122,25 @@ function SearchBar() {
   let editor: { clear(): void } | undefined;
   return (
     <HStack part="card" variant="well" height={38} padding={[0, 6, 0, 6]} spacing={6}>
-      <Button label="←" disabled={app.history().at === 0} onPress={() => app.travel(-1)} />
-      <Button label="→" disabled={app.history().at >= app.history().ids.length - 1} onPress={() => app.travel(1)} />
+      <Button label="←" disabled={!app.trail.canGo(-1)} onPress={() => app.travel(-1)} />
+      <Button label="→" disabled={!app.trail.canGo(1)} onPress={() => app.travel(1)} />
       <VStack part="well" grow={1} height={26} justify="center" padding={[0, 9, 0, 9]}>
-        <TextEditor ui={ui} singleLine handle={(handle) => { editor = handle; }} initial={{ text: app.query() }}
-          placeholder="搜索物品名、拼音、英文名或描述" onChange={(snapshot) => app.typeQuery(snapshot.text)} />
+        <TextEditor ui={ui} singleLine handle={(handle) => { editor = handle; }} initial={{ text: app.items.query() }}
+          placeholder="搜索物品名、拼音、英文名或描述" onChange={(snapshot) => app.items.type(snapshot.text)} />
       </VStack>
-      <Show when={app.query()}><Button label="清空" onPress={() => { playClick(); editor?.clear(); }} /></Show>
+      <Show when={app.items.query()}><Button label="清空" onPress={() => { playClick(); editor?.clear(); }} /></Show>
       <For each={FILTERS}>{([id, label]) => <FilterButton id={id} label={label} />}</For>
       <Button label="重置" onPress={() => {
         playClick();
         editor?.clear();
-        app.refilter(() => {
+        app.items.refilter(() => {
           app.setSources(ALL_SOURCES);
           app.setCategory("all");
           app.setClassFilter("all");
         });
       }} />
-      <Label text={`${app.results().total} 件`} tone="muted" width={56} align="right" />
+      <Label text={`${app.items.results().total} 件`} tone="muted" width={56} align="right" />
     </HStack>
-  );
-}
-
-const ROW_PITCH = 49;
-/** 比窗口能露出的多几行，滚动时先备好 */
-const ROW_SLOTS = 16;
-
-/**
- * 只有固定的十几行，滚出去的那行挪到另一头接着用。
- * 新建一行要两毫秒左右，换文字和图标便宜得多，搜索和滚动都不会卡。
- */
-function ItemList() {
-  const [scroll, setScroll] = createSignal<ScrollHandle>();
-  const top = createMemo(() => Math.max(0, Math.floor((scroll()?.offset() ?? 0) / ROW_PITCH) - 1));
-  const height = () => Math.max(0, app.rows().length * ROW_PITCH - (ROW_PITCH - 40));
-  const slot = (nth: number) => {
-    const at = createMemo(() => top() + (((nth - top()) % ROW_SLOTS) + ROW_SLOTS) % ROW_SLOTS);
-    // 空出来的行先留着原来的内容，藏起来就好
-    const item = createMemo<SearchHit | undefined>((old) => app.rows()[at()] ?? old);
-    const id = createMemo(() => item()?.id ?? "");
-    return (
-      <VStack hidden={at() >= app.rows().length} padding={[at() * ROW_PITCH, 0, 0, 0]}>
-        <Entry icon={<ItemIcon itemType={item()?.itemType ?? 0} size={28} />} title={item()?.name ?? ""} selected={id() === app.selectedId()}
-          mod={itemMod(id())} onPress={() => app.openItem(id())} />
-      </VStack>
-    );
-  };
-  return (
-    <ShelfFrame width={262}>
-      <Show when={app.rows().length === 0}>
-        <VStack padding={[30, 10, 0, 10]} spacing={6} align="center">
-          <Label text="没有找到匹配的物品" face={F.strong} tone="bad" />
-          <Label text="试试缩短关键词，或点“重置”" tone="muted" />
-        </VStack>
-      </Show>
-      <Scroll grow={1} hidden={app.rows().length === 0} onNearEnd={app.loadMore} handle={(handle) => { setScroll(handle); app.setItemScroll(handle); }}>
-        <ZStack height={height()}>{Array.from({ length: ROW_SLOTS }, (_, nth) => slot(nth))}</ZStack>
-      </Scroll>
-    </ShelfFrame>
   );
 }
 
@@ -465,7 +427,8 @@ function Detail() {
   const crafted = () => (item()?.tree.length ?? 0) > 0;
   const sections = createMemo<(readonly [SectionId, string])[]>(() => [
     ["sources", "获取来源"],
-    ...(crafted() ? [["materials", `原材料 ${app.materials().length}`], ["tree", "合成树"]] as const : []),
+    ...(crafted() ? [["materials", `原材料 ${app.materials().length}`]] as const : []),
+    ...(crafted() ? [["tree", "合成树"]] as const : []),
     ...(upgrades() ? [["upgrades", `向上升级 ${upgrades()}`]] as const : []),
   ]);
   createEffect(on(app.selectedId, () => {
@@ -514,6 +477,8 @@ function Detail() {
           <Sources panel={keep("sources")} />
           <Show when={crafted()}>
             <Materials panel={keep("materials")} />
+          </Show>
+          <Show when={crafted()}>
             <Panel ref={keep("tree")} title="完整合成树" meta={<Label text={`在 ${item()!.station || "徒手"} 合成`} tone="muted" />}
               action={<HStack spacing={8}><Button label="全部展开" onPress={() => expandCraft(true)} /><Button label="全部收起" onPress={() => expandCraft(false)} /></HStack>}>
               <VStack padding={[6, 14, 8, 6]}><CraftTree /></VStack>
@@ -536,7 +501,8 @@ export function ItemsPage() {
     <VStack grow={1} spacing={10}>
       <SearchBar />
       <HStack grow={1} spacing={14} align="stretch">
-        <ItemList />
+        <SearchShelf source={app.items} selected={app.selectedId()} empty="没有找到匹配的物品" hint="试试缩短关键词，或点“重置”" onOpen={app.openItem}
+          icon={(item) => <ItemIcon itemType={item()?.itemType ?? 0} size={28} />} />
         <Detail />
       </HStack>
     </VStack>

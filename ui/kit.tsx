@@ -2,14 +2,14 @@
 import { type Accessor, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { Glyph, HStack, Scroll, Text, VStack, ZStack, type Face, type GlyphName, type Instance, type ScrollHandle, type Tone } from "@pocketjs/framework/ui";
-import { itemRef } from "./bridge.ts";
+import { itemRef, monsterNamed, type MonsterHit } from "./bridge.ts";
 import { bossOf } from "./data/bosses.ts";
 import { npcOf, PYLONS } from "./data/npcs.ts";
 import { Grid, Prose, Wrap } from "./flow.ts";
 import { F } from "./fonts.ts";
 import { linkify, type LinkKind } from "./links.ts";
 import { itemMod, modStyle, type ModStyle } from "./mods.ts";
-import { BossIcon, ItemIcon, NpcIcon } from "./sprite.tsx";
+import { BossIcon, ItemIcon, MonsterIcon, NpcIcon } from "./sprite.tsx";
 import { app } from "./state.ts";
 import type { MarkName } from "./theme.ts";
 
@@ -99,11 +99,11 @@ export function TabBar<T extends string>(props: { options: readonly (readonly [T
 export type ChipKind = LinkKind;
 export interface ChipProps {
   kind?: ChipKind;
-  /** 物品名、Boss id、NPC 名或晶塔 id */
+  /** 物品名、怪物名、Boss id、NPC 名或晶塔 id */
   target: string;
   /** 显示的名字，默认用正式名称 */
   label?: string;
-  /** 已知物品编号时直接给，省一次按名字查找 */
+  /** 已知物品或怪物编号时直接给，省一次按名字查找 */
   id?: string;
   itemType?: number;
   form?: "row" | "stack" | "inline";
@@ -142,6 +142,15 @@ function subjectOf(props: ChipProps): Subject {
     case "npc": {
       const npc = npcOf(target);
       return { label: target, mod: npc && modStyle(npc.modKey), icon: (size) => <NpcIcon name={target} size={size} />, open: () => app.openNpc(target) };
+    }
+    case "monster": {
+      const found = props.id ? { id: props.id, npcType: props.itemType ?? 0 } : monsterNamed(target);
+      return {
+        label: target,
+        mod: found ? itemMod(found.id) : undefined,
+        icon: (size) => <MonsterIcon npcType={found?.npcType ?? 0} size={size} />,
+        open: found ? () => app.openMonster(found.id) : undefined,
+      };
     }
     case "pylon": {
       const pylon = PYLONS.find((entry) => entry.id === target)!;
@@ -190,11 +199,13 @@ export const ChipStacks = (props: { names: readonly string[] }) => (
   <Wrap gap={9}><For each={props.names}>{(name) => <Chip target={name} form="stack" />}</For></Wrap>
 );
 
-/** 正文。提到的物品、Boss、NPC、晶塔自动变成条目。 */
-export function Rich(props: { text: string; face?: Face; tone?: Tone; leading?: number; self?: string; grow?: number }) {
-  const parts = createMemo(() => linkify(props.text, props.self).map((part) => typeof part === "string"
-    ? part
-    : (<Chip kind={part.kind} target={part.target} label={part.label} form="inline" />) as unknown as ReturnType<typeof Prose>));
+/** 正文。提到的物品、怪物、Boss、NPC、晶塔自动变成条目。`monsters` 是已知会提到的怪物，不同模组有同名怪时以它为准。 */
+export function Rich(props: { text: string; face?: Face; tone?: Tone; leading?: number; self?: string; grow?: number; monsters?: readonly MonsterHit[] }) {
+  const parts = createMemo(() => linkify(props.text, props.self).map((part) => {
+    if (typeof part === "string") return part;
+    const monster = part.kind === "monster" ? props.monsters?.find((one) => one.name === part.target) : undefined;
+    return (<Chip kind={part.kind} target={part.target} label={part.label} id={monster?.id} itemType={monster?.npcType} form="inline" />) as unknown as ReturnType<typeof Prose>;
+  }));
   return <Prose parts={parts()} face={props.face} tone={props.tone} leading={props.leading} grow={props.grow} />;
 }
 

@@ -6,7 +6,9 @@ import type { ScrollHandle } from "@pocketjs/framework/ui";
 import {
   filterPointer,
   findItemIdByName,
+  getDroppers,
   getItemDetail,
+  getMonster,
   getOreScanSummary,
   itemRef,
   loadTrackedGoals,
@@ -19,13 +21,14 @@ import {
   requestOreScan,
   saveTrackedGoals,
   searchItems,
+  searchMonsters,
   setFilterOpen,
   topGlyphChars,
   updateOres,
   updatePlayerPos,
   type ItemDetail,
   type OreSummaryItem,
-  type SearchHit,
+  type MonsterKind,
   type TrackedGoal,
   type TrackedMaterial,
   type TreeNode,
@@ -39,10 +42,11 @@ import { npcOf, PYLONS, TOWN_NPCS } from "./data/npcs.ts";
 import { ORE_TIERS } from "./data/ores.ts";
 import { prefetchBody, prefetchFonts } from "./fonts.ts";
 import { linkOf } from "./links.ts";
+import { createSearchRows, createTrail } from "./rows.ts";
 import { mapCenter, mapZoomLevel } from "./mapGesture.ts";
 import type { PlayMod } from "./mods.ts";
 
-export type TabId = "items" | "flows" | "classes" | "guides" | "ores" | "npcs" | "tracker" | "events";
+export type TabId = "items" | "monsters" | "flows" | "classes" | "guides" | "ores" | "npcs" | "tracker" | "events";
 export type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
 export type ClassFilterId = "all" | "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
 export type FilterId = "source" | "category" | "class";
@@ -58,13 +62,6 @@ export interface EventRecord {
 }
 
 export const ALL_SOURCES = 0b11111;
-const FIRST_BATCH = 40;
-const NEXT_BATCH = 60;
-const MOST_ROWS = 1200;
-const ROWS_IN_VIEW = 16;
-const ROWS_PER_FRAME = 4;
-/** 停止打字约 150ms 后才查，免得每个键都搜一遍。 */
-const SEARCH_DELAY = 9;
 /** 占卜结束由游戏通知；一直没回应时，20 秒后恢复按钮。 */
 const SCAN_TIMEOUT = 1200;
 const MAX_EVENTS = 60;
@@ -94,79 +91,58 @@ export const app = createRoot(() => {
   };
 
   // ---------- 图鉴 ----------
-  const [query, setQuery] = createSignal("");
   const [sources, setSources] = createSignal(ALL_SOURCES);
   const [category, setCategory] = createSignal<CatId>("all");
   const [classFilter, setClassFilter] = createSignal<ClassFilterId>("all");
-  const [limit, setLimit] = createSignal(FIRST_BATCH);
   const [menu, showMenu] = createSignal<FilterId | null>(null);
-  let typed = "";
-  let typedFrames = 0;
-  let itemScroll: ScrollHandle | undefined;
   let detailScroll: ScrollHandle | undefined;
 
   const setMenu = (id: FilterId | null) => {
     setFilterOpen(id !== null);
     showMenu(id);
   };
-  const results = createMemo(() => searchItems(query(), sources(), category(), 0, limit(), classFilter()));
-  /** 列表里实际显示的行。从下一帧起分几帧换完看得见的那些，免得和搜索栏挤在一帧里。 */
-  const [rows, setRows] = createSignal<readonly SearchHit[]>(results().items);
-  let filled = Infinity;
-  const fill = () => {
-    const next = results().items;
-    const scrolled = filled === 0 && (itemScroll?.offset() ?? 0) > 0;
-    filled += ROWS_PER_FRAME;
-    if (filled >= Math.min(next.length, ROWS_IN_VIEW)) filled = Infinity;
-    batch(() => {
-      setRows((old) => filled === Infinity ? next : [...next.slice(0, filled), ...(scrolled ? [] : old.slice(filled, next.length))]);
-      if (scrolled) itemScroll!.scrollTo(0, false);
-    });
-  };
-  const refilter = (change: () => void) => {
-    batch(() => {
-      change();
-      setLimit(FIRST_BATCH);
-    });
-    filled = 0;
-  };
-  const typeQuery = (text: string) => {
-    typed = text;
-    typedFrames = SEARCH_DELAY;
-  };
-  const loadMore = () => {
-    if (filled !== Infinity) return;
-    const most = Math.min(results().total, MOST_ROWS);
-    if (limit() < most) queueMicrotask(() => {
-      setLimit((count) => Math.min(most, Math.max(count, results().items.length) + NEXT_BATCH));
-      if (filled === Infinity) setRows(results().items);
-    });
-  };
+  const items = createSearchRows((query, limit) => searchItems(query, sources(), category(), 0, limit, classFilter()));
 
   const first = (itemRef("永夜刃") ?? itemRef("天顶剑"))?.id ?? "";
-  const [history, setHistory] = createSignal({ ids: [first], at: 0 });
-  const selectedId = () => history().ids[history().at] ?? "";
+  const trail = createTrail(first);
+  const selectedId = trail.current;
   const openItem = (id: string | undefined | null) => {
     if (!id) return say("图鉴里没有这件物品");
     playClick();
     batch(() => {
       setTab("items");
-      if (id === selectedId()) return;
-      const { ids, at } = history();
-      const next = [...ids.slice(0, at + 1), id].slice(-25);
-      setHistory({ ids: next, at: next.length - 1 });
+      trail.push(id);
     });
     detailScroll?.scrollTo(0, false);
   };
   const openItemNamed = (name: string) => openItem(itemRef(name)?.id);
   const travel = (step: -1 | 1) => {
-    const { ids, at } = history();
-    if (!ids[at + step]) return;
+    if (!trail.canGo(step)) return;
     playClick();
-    setHistory({ ids, at: at + step });
+    trail.go(step);
     detailScroll?.scrollTo(0, false);
   };
   const detail = createMemo<ItemDetail | null>(() => getItemDetail(selectedId()));
+  const droppers = createMemo(() => getDroppers(detail()?.itemType ?? 0));
+
+  // ---------- 怪物 ----------
+  const [monsterMask, setMonsterMask] = createSignal(ALL_SOURCES);
+  const [monsterKind, setMonsterKind] = createSignal<MonsterKind>("all");
+  const monsters = createSearchRows((query, limit) => searchMonsters(query, monsterMask(), monsterKind(), limit));
+  /** 真的有怪物的来源，没装或没加怪物的模组不占位置 */
+  const monsterMods = createMemo(() => (["vanilla", "calamity", "thorium", "magicstorage", "other"] as const)
+    .map((key, index) => [key, 1 << index] as const)
+    .filter(([, bit]) => searchMonsters("", bit, "all", 0).total > 0));
+  const monsterTrail = createTrail(monsters.rows()[0]?.id ?? "");
+  const monster = createMemo(() => getMonster(monsterTrail.current()));
+  const openMonster = (id: string | undefined | null) => {
+    if (!id) return say("图鉴里没有这种怪物");
+    playClick();
+    batch(() => {
+      setTab("monsters");
+      monsterTrail.push(id);
+    });
+  };
 
   // ---------- 世界进度 ----------
   const [worldDefeated, setWorldDefeated] = createSignal<Record<string, boolean>>({});
@@ -514,8 +490,8 @@ export const app = createRoot(() => {
     // 按 Esc 时由游戏关掉下拉框
     if (menu() && filterPointer()?.length === 0) showMenu(null);
     if (toastFrames > 0 && --toastFrames === 0) setToast("");
-    if (typedFrames > 0 && --typedFrames === 0 && query() !== typed) refilter(() => setQuery(typed));
-    else if (filled !== Infinity) fill();
+    items.tick();
+    monsters.tick();
     if (scanFrames > 0 && --scanFrames === 0 && scanning()) {
       reloadOreScan();
       setScanning(false);
@@ -526,9 +502,9 @@ export const app = createRoot(() => {
 
   return {
     start, warm, tab, switchTab, toast, say,
-    query, typeQuery, sources, setSources, category, setCategory, classFilter, setClassFilter, refilter, menu, setMenu, results, rows, loadMore,
-    selectedId, history, openItem, openItemNamed, travel, detail, plan, materials,
-    setItemScroll: (handle: ScrollHandle) => { itemScroll = handle; },
+    items, sources, setSources, category, setCategory, classFilter, setClassFilter, menu, setMenu,
+    selectedId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
+    monsters, monsterMods, monsterMask, setMonsterMask, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
     defeated, worldDefeated, toggleStamp, enabledMods, presentNpcs, bestPick, events, setEvents,
     flowId, setFlowId, flowMods, setFlowMods, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,

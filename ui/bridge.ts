@@ -16,6 +16,41 @@ export interface SearchResponse {
   items: SearchHit[];
 }
 
+export type MonsterKind = "all" | "normal" | "boss";
+
+export interface MonsterHit {
+  /** “模组名:内部名”，原版是“Vanilla:编号” */
+  id: string;
+  npcType: number;
+  name: string;
+  boss: boolean;
+}
+
+export interface DropTerms {
+  rate: number;
+  min: number;
+  max: number;
+  condition: string;
+  /** 只有部分变种会掉 */
+  some: boolean;
+}
+
+export interface MonsterDetail extends MonsterHit {
+  enName: string;
+  bossId: string | null;
+  rare: boolean;
+  /** 一个值，或变种里的最低和最高 */
+  life: number[];
+  damage: number[];
+  defense: number[];
+  knockback: number;
+  coins: string;
+  text: string;
+  places: string[];
+  variants: number;
+  drops: (DropTerms & { id: string; itemType: number; name: string })[];
+}
+
 export interface TreeNode {
   id?: string | null;
   itemType: number;
@@ -170,6 +205,12 @@ interface NativeAkashicApi {
   pickaxes(ores: string[]): string;
   bindSprite(image: number, key: number, fallback: number): void;
   rasterAtlas(chars: string, sizePx: number, bold: boolean, density: number, slot: number): Uint8Array | number[];
+  monsterSearch?(query: string, modsMask: number, kind: MonsterKind, limit: number): string;
+  monster?(id: string): string;
+  droppers?(itemType: number): string;
+  monsterNamed?(name: string): string;
+  monsterOfBoss?(bossId: string): string;
+  monstersIn?(text: string): number[];
   topGlyphChars?(limit: number): string;
   setFilterOpen(open: boolean): void;
   filterPointer(): number[];
@@ -253,7 +294,13 @@ export function itemRef(name: string): ItemRef | null {
 
 /** 一段文字里出现的所有物品名：起点到各种长度的集合。 */
 export function itemNamesIn(text: string): Map<number, Set<number>> {
-  const flat = api()?.namesIn(text) ?? [];
+  return spans(api()?.namesIn(text) ?? []);
+}
+
+/** 同上，找怪物名。 */
+export const monsterNamesIn = (text: string) => spans(api()?.monstersIn?.(text) ?? []);
+
+function spans(flat: readonly number[]): Map<number, Set<number>> {
   const found = new Map<number, Set<number>>();
   for (let i = 0; i + 1 < flat.length; i += 2) {
     const lengths = found.get(flat[i]!) ?? new Set();
@@ -262,6 +309,15 @@ export function itemNamesIn(text: string): Map<number, Set<number>> {
   }
   return found;
 }
+
+export const searchMonsters = (query: string, modsMask: number, kind: MonsterKind, limit: number) =>
+  JSON.parse(api()?.monsterSearch?.(query, modsMask, kind, limit) ?? '{"total":0,"items":[]}') as { total: number; items: MonsterHit[] };
+export const getMonster = (id: string) => JSON.parse(api()?.monster?.(id) ?? "null") as MonsterDetail | null;
+export const getDroppers = (itemType: number) => JSON.parse(api()?.droppers?.(itemType) ?? "[]") as (MonsterHit & DropTerms)[];
+/** 按完整名字找怪物。 */
+export const monsterNamed = (name: string) => JSON.parse(api()?.monsterNamed?.(name) ?? "null") as MonsterHit | null;
+/** 流程里的 Boss 对应的怪物。 */
+export const monsterOfBoss = (bossId: string) => JSON.parse(api()?.monsterOfBoss?.(bossId) ?? "null") as MonsterHit | null;
 
 export function getUpgrades(id: string): Upgrade[] {
   return JSON.parse(api()?.upgrades(id) ?? "[]") as Upgrade[];
@@ -309,7 +365,7 @@ export type GameEvent =
     /** 背包里镐力最高的镐 */
     bestPick?: { itemType: number; name: string; power: number };
     /** NPC 在书里有条目时带上 Boss id 或城镇 NPC 名 */
-    target?: { kind?: string; name?: string; itemType?: number; boss?: string | null; town?: string | null };
+    target?: { kind?: string; name?: string; itemType?: number; mod?: string; boss?: string | null; town?: string | null };
   };
 
 export function pollGameEvent(): GameEvent | null {

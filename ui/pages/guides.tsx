@@ -18,7 +18,7 @@ function Guide(props: { guide: ModGuide }) {
   const showAll = () => {
     playClick();
     batch(() => {
-      app.refilter(() => {
+      app.items.refilter(() => {
         app.setSources(guide.modBit);
         app.setCategory("all");
         app.setClassFilter("all");
