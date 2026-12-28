@@ -12,7 +12,7 @@ static class KeyTests
         void Frame(bool down, bool otherInput = false)
         {
             bool bound = !(writing || otherInput) && last && !before;
-            if (key.Take(down || last, bound, open)) { open = !open; presses++; }
+            if (key.Take(down, last, bound, open)) { open = !open; presses++; }
             writing = open;
             (before, last) = (last, down);
         }
@@ -40,13 +40,25 @@ static class KeyTests
         last = false;
         foreach (bool down in new[] { true, true, true, false, false, false })
         {
-            bool held = down || last;
-            if (escape.Take(held, false, book)) book = false;
+            if (escape.Take(down, last, false, book)) book = false;
             bool game = last;
             leaked |= game && !escape.Used;
             last = down;
         }
         check(!book && !leaked && !escape.Used, "Esc closes the book without reaching the inventory");
-        check(!escape.Take(true, false, false) && !escape.Used, "the next Esc belongs to the game");
+
+        // 掉帧时连按两次：中间只有一帧是松开的，第二次仍要交给游戏
+        escape = default;
+        (book, last) = (true, false);
+        bool passed = false;
+        foreach (bool down in new[] { true, false, true, true, false, false })
+        {
+            if (escape.Take(down, last, false, book)) book = false;
+            passed |= last && !escape.Used;
+            last = down;
+        }
+        check(!book && passed, "a second Esc right after closing the book reaches the game");
+        escape = default;
+        check(!escape.Take(true, false, false, false) && !escape.Used, "the next Esc belongs to the game");
     }
 }

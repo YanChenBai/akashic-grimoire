@@ -101,13 +101,16 @@ public partial class AkashicOverlaySystem : ModSystem
     private void HandleToggle(KeyboardState keyboard)
     {
         var binding = AkashicGrimoire.ToggleGrimoireKey;
-        bool held = binding.Current;
+        bool down = false, seen = binding.Current;
         foreach (string name in binding.GetAssignedKeys())
             // 会打出字的键在书里留给搜索框，这时用 Esc 关书
             if (Enum.TryParse(name, out Keys key) && !TypesText(key))
-                held |= keyboard.IsKeyDown(key) || Main.keyState.IsKeyDown(key);
+            {
+                down |= keyboard.IsKeyDown(key);
+                seen |= Main.keyState.IsKeyDown(key);
+            }
         bool chatting = Main.drawingPlayerChat || Main.editSign || Main.editChest;
-        if (!_toggleKey.Take(held, binding.JustPressed && !chatting, AkashicBridge.IsOpen) || BookHidden) return;
+        if (!_toggleKey.Take(down, seen, binding.JustPressed && !chatting, AkashicBridge.IsOpen) || BookHidden) return;
         AkashicBridge.Toggle();
         Main.LocalPlayer.GetModPlayer<AkashicPlayer>().SyncGameState();
     }
@@ -118,12 +121,34 @@ public partial class AkashicOverlaySystem : ModSystem
     /// <summary>先收起筛选菜单，再关书。同一次按键不再交给游戏，否则下一帧又会开关背包。</summary>
     private void HandleEscape(KeyboardState keyboard)
     {
-        bool held = keyboard.IsKeyDown(Keys.Escape) || Main.keyState.IsKeyDown(Keys.Escape);
-        if (_escapeKey.Take(held, false, AkashicBridge.IsOpen) && !AkashicBridge.DismissFilter())
+        if (_escapeKey.Take(keyboard.IsKeyDown(Keys.Escape), Main.keyState.IsKeyDown(Keys.Escape), false, AkashicBridge.IsOpen) && !AkashicBridge.DismissFilter())
             AkashicBridge.Close();
+        WatchInventoryEscape();
         if (!_escapeKey.Used) return;
         PlayerInput.Triggers.Current.Inventory = false;
         PlayerInput.Triggers.JustPressed.Inventory = false;
+    }
+
+    private (int Frames, string State)? _escapeWatch;
+
+    /// <summary>
+    /// 有玩家偶尔要按两次 Esc 才能关掉背包，还没找到原因。书关着、按了 Esc 而背包几帧后仍开着时，
+    /// 把当时的状态写进日志，下次碰到就能看出是谁接走了这次按键。
+    /// </summary>
+    private void WatchInventoryEscape()
+    {
+        if (_escapeWatch is { } watch)
+        {
+            _escapeWatch = watch.Frames > 1 ? (watch.Frames - 1, watch.State) : null;
+            if (_escapeWatch == null && Main.playerInventory) Mod.Logger.Info($"按了 Esc 但背包仍开着：{watch.State}");
+            return;
+        }
+        if (!Main.playerInventory || Main.gameMenu || !Main.keyState.IsKeyDown(Keys.Escape) || Main.oldKeyState.IsKeyDown(Keys.Escape)) return;
+        var player = Main.LocalPlayer;
+        _escapeWatch = (4, $"书开着={AkashicBridge.IsOpen} 书用掉了={_escapeKey.Used} 游戏收到={PlayerInput.Triggers.Current.Inventory} "
+            + $"可触发={player.releaseInventory} 对话={player.talkNPC} 告示牌={player.sign} 商店={Main.npcShop} 箱子={player.chest} "
+            + $"聊天={Main.drawingPlayerChat} 屏蔽输入={Main.blockInput} 屏蔽键={Main.blockKey} 全屏地图={Main.mapFullscreen} "
+            + $"设置={Main.ingameOptionsWindow} 其他界面={Main.InGameUI.IsVisible} 输入框={Main.CurrentInputTextTakerOverride?.GetType().FullName}");
     }
 
     public override void PostUpdateInput()
