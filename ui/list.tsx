@@ -2,7 +2,7 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import { Scroll, VStack, ZStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { F } from "./fonts.ts";
-import { Entry, Label, ShelfFrame, type Child } from "./kit.tsx";
+import { Entry, Label, SHELF_GAP, ShelfFrame, type Child } from "./kit.tsx";
 import { itemMod } from "./mods.ts";
 import type { SearchRows } from "./rows.ts";
 
@@ -45,7 +45,7 @@ export function SearchShelf<T extends { id: string; name: string }>(props: {
           <Label text={props.hint} tone="muted" />
         </VStack>
       </Show>
-      <Scroll grow={1} hidden={source.rows().length === 0} onNearEnd={source.loadMore} handle={(handle) => { setScroll(handle); source.attach(handle); }}>
+      <Scroll grow={1} padding={SHELF_GAP} hidden={source.rows().length === 0} onNearEnd={source.loadMore} handle={(handle) => { setScroll(handle); source.attach(handle); }}>
         <ZStack height={height()}>{Array.from({ length: ROW_SLOTS }, (_, nth) => slot(nth))}</ZStack>
       </Scroll>
     </ShelfFrame>

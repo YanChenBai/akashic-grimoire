@@ -259,14 +259,17 @@ export const Section = (props: { title: string; note?: string; children?: Child 
   </HStack>
 );
 
+/** 条目和滚动条之间留的空，和条目左边一样宽。 */
+export const SHELF_GAP = [0, 8, 0, 0] as const;
+
 /** 侧栏木框。 */
 export const Shelf = (props: { width?: number; grow?: number; children: Child }) => (
   <ShelfFrame width={props.width} grow={props.grow}>
-    <Scroll grow={1} spacing={9}>{props.children}</Scroll>
+    <Scroll grow={1} spacing={9} padding={SHELF_GAP}>{props.children}</Scroll>
   </ShelfFrame>
 );
 export const ShelfFrame = (props: { width?: number; grow?: number; children: Child }) => (
-  <VStack part="card" variant="shelf" width={props.width} grow={props.grow} padding={[12, 7, 12, 8]}>{props.children}</VStack>
+  <VStack part="card" variant="shelf" width={props.width} grow={props.grow} padding={[12, 5, 12, 8]}>{props.children}</VStack>
 );
 
 export function Entry(props: { icon?: Child; title: string; selected: boolean; dim?: boolean; /** 上下多留一些空，给带进度的条目用 */ roomy?: boolean; mod?: ModStyle; sub?: Child; trailing?: Child; onPress: () => void }) {

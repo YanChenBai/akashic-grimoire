@@ -447,7 +447,7 @@ public static class AkashicOreScanner
         var dungeon = NewSpec("struct_dungeon", "地牢", "蓝砖", "vanilla", "#818cf8", 4);
         var skyIslands = NewSpec("struct_sky_islands", "漂浮空岛", "日盘块", "vanilla", "#38bdf8", 5);
         var beeHives = NewSpec("struct_bee_hive", "地下蜂巢", "蜂巢", "vanilla", "#facc15", 6);
-        var abyss = NewSpec("struct_abyss", "灾厄深渊 / 硫磺海", "深渊战锤", "calamity", "#2dd4bf", 7);
+        var abyss = NewSpec("struct_abyss", "深渊 / 硫磺海", "深渊战锤", "calamity", "#2dd4bf", 7);
         var aquaticDepths = NewSpec("struct_aquatic_depths", "瑟银水生深渊", "海洋矿", "thorium", "#0ea5e9", 8);
 
         Bind(TileID.LihzahrdBrick, temple);
