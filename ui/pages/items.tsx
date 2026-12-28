@@ -228,7 +228,10 @@ const EXPAND_ROWS = 160;
 const CRAFT_LINE = "#9c7446";
 const UPGRADE_LINE = "#4f7f96";
 
-const craftIsOpen = (root: string, path: string) => craftOpen[`${root}/${path}`] ?? path.split(".").length < 2;
+const craftIsOpen = (root: string, path: string, gathered?: boolean) => craftOpen[`${root}/${path}`] ?? (!gathered && path.split(".").length < 2);
+/** 平时直接找来的材料，下面只是另一种来路，要说清楚 */
+const craftStation = ({ station, gathered }: TreeNode) => !gathered ? station ?? undefined
+  : !station || station === "徒手合成" ? "也能徒手合成" : `也能在「${station}」合成`;
 
 function craftRows(root: string, nodes: readonly TreeNode[]): TreeRow[] {
   const out: TreeRow[] = [];
@@ -236,8 +239,8 @@ function craftRows(root: string, nodes: readonly TreeNode[]): TreeRow[] {
     const path = parent ? `${parent}.${index}` : String(index);
     const last = index === list.length - 1;
     const branches = node.children.length > 0;
-    const open = branches && craftIsOpen(root, path);
-    out.push({ path, rails, depth, last, open, branches, id: node.id ?? undefined, itemType: node.itemType, name: node.name, count: node.count, station: branches ? node.station ?? undefined : undefined });
+    const open = branches && craftIsOpen(root, path, node.gathered);
+    out.push({ path, rails, depth, last, open, branches, id: node.id ?? undefined, itemType: node.itemType, name: node.name, count: node.count, station: branches ? craftStation(node) : undefined });
     if (open) walk(node.children, path, [...rails, !last], depth + 1);
   });
   walk(nodes, "", [], 1);

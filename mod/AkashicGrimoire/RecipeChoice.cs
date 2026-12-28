@@ -8,7 +8,7 @@ namespace AkashicGrimoire;
 internal readonly record struct RecipeFacts(
     int Result, int[] Parts, bool Added, bool Limited = false, bool FromBuilt = false, bool Smelt = false);
 
-/// <summary>选中的配方在前，其余按可用程度排在后面。Convert 表示它只是换一种来路，材料拆到这里为止。</summary>
+/// <summary>选中的配方在前，其余按可用程度排在后面。Convert 表示它只是换一种来路，算材料时到这里为止。</summary>
 internal readonly record struct RecipePick(int[] Order, bool Convert);
 
 /// <summary>
@@ -25,12 +25,15 @@ internal static class RecipeChoice
         System.Func<int, bool> hasVanillaRecipe, System.Func<int, (bool Material, bool Ore)> foundInWorld)
     {
         var made = new HashSet<(int Result, int Part)>();
-        foreach (var recipe in active)
+        // 拆回来的不算，不然木材做平台也成了来回转换
+        foreach (var recipe in active.Where(recipe => !Undoes(recipe)))
             foreach (int part in recipe.Parts) made.Add((recipe.Result, part));
 
         // 材料本身又能由成品做出来，就是来回转换
-        bool Converts(RecipeFacts recipe) => recipe.Parts.Length == 1 && recipe.FromBuilt
+        bool Converts(RecipeFacts recipe) => Undoes(recipe)
             || recipe.Parts.Any(part => part == recipe.Result || made.Contains((part, recipe.Result)));
+
+        static bool Undoes(RecipeFacts recipe) => recipe.Parts.Length == 1 && recipe.FromBuilt;
 
         var picks = new Dictionary<int, RecipePick>();
         foreach (var group in Enumerable.Range(0, active.Count).GroupBy(index => active[index].Result))

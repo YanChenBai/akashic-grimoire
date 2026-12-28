@@ -60,7 +60,7 @@ export function planCraft(
     available += take(spare, itemType, count - available);
     const requirement = { id, itemType, name, count, available: available + (stock[itemType] ?? 0) };
     branches.set(node, requirement);
-    if (id && depth < 7 && !ancestors.has(id)) {
+    if (id && !node.gathered && depth < 7 && !ancestors.has(id)) {
       // 原生详情树只下发五层，原材料汇总则继续展开到第八层。
       const children = depth === 4 ? lookup(id) : node.children;
       if (children.length) {

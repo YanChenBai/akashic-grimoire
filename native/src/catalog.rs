@@ -127,6 +127,8 @@ pub(crate) struct TreeNode {
     pub name: String,
     pub count: u32,
     pub station: Option<String>,
+    /// Usually picked up. The branch is only another way to get it, so totals stop here.
+    pub gathered: bool,
     pub children: Vec<TreeNode>,
 }
 
@@ -945,12 +947,14 @@ impl Catalog {
 
         let mut children = Vec::new();
         let mut station = None;
+        let mut gathered = false;
 
         if let Some(item) = linked
             && depth < 4
             && !ancestors.contains(&item.id)
-            && let Some(rec) = self.ingredient_recipe(&item.id)
+            && let Some(rec) = self.branch_recipe(&item.id, ancestors)
         {
+            gathered = self.is_gathered(&item.id, rec);
             station = Some(rec.station.clone());
             let mut next = ancestors.clone();
             next.insert(item.id.clone());
@@ -965,6 +969,7 @@ impl Catalog {
             name: linked.map_or_else(|| ing.name.clone(), |l| l.name.clone()),
             count: ing.count,
             station,
+            gathered,
             children,
         }
     }

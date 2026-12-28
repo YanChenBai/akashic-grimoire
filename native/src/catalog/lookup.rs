@@ -103,7 +103,24 @@ impl Catalog {
         Some(recipe)
     }
 
-    /// The recipe that breaks an ingredient down further.
+    /// The recipe shown below an ingredient in the tree. Swaps that lead back to something
+    /// already being made are left out.
+    pub(super) fn branch_recipe(
+        &self,
+        id: &str,
+        ancestors: &HashSet<String>,
+    ) -> Option<&RawRecipe> {
+        self.forward_recipe(id).filter(|recipe| {
+            !self.is_gathered(id, recipe)
+                || !recipe.ingredients.iter().any(|part| {
+                    part.item_id
+                        .as_deref()
+                        .is_some_and(|part| part == id || ancestors.contains(part))
+                })
+        })
+    }
+
+    /// The recipe that breaks an ingredient down further when adding up materials.
     pub(super) fn ingredient_recipe(&self, id: &str) -> Option<&RawRecipe> {
         self.forward_recipe(id)
             .filter(|recipe| !self.is_gathered(id, recipe))
@@ -329,9 +346,13 @@ mod tests {
             let catalog = Catalog::load_from_resource_root(&root);
 
             let flare = catalog.detail("Flare").unwrap();
-            assert!(flare.tree[0].children.is_empty());
+            // The branch is there, but the star itself stays the material to look for.
+            assert!(flare.tree[0].gathered);
+            assert_eq!(flare.tree[0].children[0].name, "凋星微尘");
+            assert_eq!(flare.total_materials.len(), 1);
             assert_eq!(flare.total_materials[0].name, "坠落之星");
             let blade = catalog.detail("Blade").unwrap();
+            assert!(!blade.tree[0].gathered);
             assert_eq!(blade.total_materials[0].name, "神圣矿");
             // Its own page still shows the conversion, after the usual way to get it.
             let star = catalog.detail("FallenStar").unwrap();
@@ -340,6 +361,37 @@ mod tests {
             assert!(star.sources[0].text.contains("天上"));
             assert_eq!(star.sources.last().unwrap().kind, "craft");
         }
+    }
+
+    #[test]
+    fn swaps_do_not_lead_back_to_what_is_being_made() {
+        let root = std::env::temp_dir().join("akashic_lookup_swaps");
+        fs::create_dir_all(root.join("data")).unwrap();
+        let _ = fs::remove_file(root.join("data/catalog.cache.bin"));
+        let item = |id: &str, kind: i32| {
+            serde_json::json!({"id": id, "type": kind, "name": id, "enName": id,
+                "mod": "vanilla", "modName": "Vanilla"})
+        };
+        let from = |id: &str, convert: bool| {
+            serde_json::json!({"station": "", "convert": convert,
+                "ingredients": [{"itemId": id, "name": id, "count": 1}]})
+        };
+        let json = serde_json::json!({
+            "items": [item("Ichor", 1332), item("Flame", 522), item("Sword", 5005)],
+            "recipes": {
+                "Ichor": from("Flame", true),
+                "Flame": from("Ichor", true),
+                "Sword": from("Ichor", false),
+            }
+        });
+        fs::write(root.join("data/catalog.json"), json.to_string()).unwrap();
+        let catalog = Catalog::load_from_resource_root(&root);
+
+        let sword = catalog.detail("Sword").unwrap();
+        assert_eq!(sword.total_materials[0].name, "Ichor");
+        assert_eq!(sword.tree[0].children[0].name, "Flame");
+        assert!(sword.tree[0].children[0].children.is_empty());
+        assert!(catalog.detail("Ichor").unwrap().tree[0].children.is_empty());
     }
 
     #[test]

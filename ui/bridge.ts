@@ -57,6 +57,8 @@ export interface TreeNode {
   name: string;
   count: number;
   station?: string | null;
+  /** 平时直接找来，下面的分支只是另一种来路，算材料到此为止 */
+  gathered?: boolean;
   children: TreeNode[];
 }
 

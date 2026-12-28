@@ -75,7 +75,7 @@ public class AkashicExportCommand : ModCommand
 
 public static class AkashicDataExporter
 {
-    private const int SourcesSchemaVersion = 6;
+    private const int SourcesSchemaVersion = 7;
 
     /// <summary>魔典版本、导出格式和游戏配方，任何一样变了，导出过的图鉴就作废。</summary>
     private static string Stamp => $"{ModContent.GetInstance<AkashicGrimoire>().Version}-{SourcesSchemaVersion}-{AkashicRecipes.Fingerprint}";

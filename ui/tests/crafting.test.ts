@@ -21,6 +21,11 @@ test("shared ingredients are consumed once and surplus is visible", () => {
   expect(planCraft(recipe, { 1: 42 }, rules, () => []).materials[0]?.available).toBe(42);
 });
 
+test("materials found in the world are not broken down", () => {
+  const star = { ...item(2, 3, [item(1, 5)]), gathered: true };
+  expect(planCraft(target([star]), {}, rules, () => []).materials.map((need) => [need.itemType, need.count])).toEqual([[2, 3]]);
+});
+
 test("owned intermediates are listed instead of their branch and batches share leftovers", () => {
   const recipe = target([item(2, 3, [item(1, 4)]), item(2, 1, [item(1, 4)])]);
   const batches = { ...rules, yields: { 2: 3 } };
