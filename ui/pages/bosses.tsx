@@ -1,7 +1,7 @@
 // Boss 流程：左边流程图，右边选中 Boss 的召唤、掉落和盖章。
 import { createMemo, For, Show } from "solid-js";
 import { HStack, Scroll, VStack, type Instance, type ScrollHandle } from "@pocketjs/framework/ui";
-import { getItemDetail, itemRef, playClick } from "../bridge.ts";
+import { getItemDetail, itemRef, monsterOfBoss, playClick } from "../bridge.ts";
 import { bossOf, BOSS_STAGES, type BossEntry } from "../data/bosses.ts";
 import { bossProgress, isGate, visibleRows } from "../data/progress.ts";
 import { Button, Chip, Chips, contentTop, Fact, Gradual, Label, ListButton, ModTag, Need, Plate, Rich, Wrap, type Progress } from "../kit.tsx";
@@ -100,7 +100,9 @@ function BossDetail(props: { boss: BossEntry; state: Progress; rows: readonly Bo
   return (
     <VStack part="card" variant="sheet" grow={1}>
       <Plate icon={<BossIcon bossId={boss.id} size={46} />} title={boss.name}
-        sub={<><ModTag mod={MODS[boss.modKey]} /><Label text={{ past: "已讨伐", now: "可以挑战", later: "还没到" }[props.state]} tone="muted" /></>} />
+        sub={<><ModTag mod={MODS[boss.modKey]} /><Label text={{ past: "已讨伐", now: "可以挑战", later: "还没到" }[props.state]} tone="muted" /></>}>
+        <Show when={monsterOfBoss(boss.id)}>{(found) => <Button label="怪物资料" onPress={() => app.openMonster(found().id)} />}</Show>
+      </Plate>
       <Scroll grow={1} padding={[8, 8, 18, 14]} spacing={6}>
         <Show when={boss.desc}><Rich text={boss.desc!} self={boss.name} /></Show>
         <Fact name="召唤方式"><Rich text={boss.summon} self={boss.name} /></Fact>

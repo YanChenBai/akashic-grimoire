@@ -19,7 +19,7 @@ root = os.environ.get("AKASHIC_RESOURCES", str(resources)).encode()
 pkb = str(Path("ui/dist/ui.pkb").resolve()).encode()
 
 # Logical positions on the 1080x760 page; the framebuffer has two pixels per unit.
-TABS = {"catalog": (120, 30), "flows": (215, 30), "ores": (433, 31), "tracker": (578, 31)}
+TABS = {"catalog": (120, 30), "monsters": (243, 31), "flows": (312, 30), "ores": (535, 31), "tracker": (678, 31)}
 SOURCE, RESET = (595, 79), (914, 79)
 MAP = (305, 182, 697, 320)
 MINUS, PLUS, LOCATE, FIT = (793, 208), (872, 208), (917, 208), (969, 208)

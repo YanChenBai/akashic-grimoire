@@ -12,6 +12,7 @@ import {
   getOreScanSummary,
   itemRef,
   loadTrackedGoals,
+  monsterNamed,
   oreBlock,
   playClick,
   playDivined,
@@ -442,12 +443,18 @@ export const app = createRoot(() => {
     } else if (event?.type === "crafting_stock") {
       setStock(event.counts);
     } else if (event?.type === "lookup" && event.target?.name) {
-      const { name, kind, boss, town } = event.target;
+      const { name, kind, mod, boss, town } = event.target;
       if (kind === "npc") {
         const link = linkOf(name);
         if (boss || link?.kind === "boss") openBoss(boss || link!.target);
         else if (town || link?.kind === "npc") openNpc(town || link!.target);
-        else say(`书里没有「${name}」的条目`);
+        else {
+          // 不同模组有同名怪，先找它自己模组的
+          const same = searchMonsters(name, ALL_SOURCES, "all", 40).items.find((one) => one.name === name && one.id.startsWith(`${mod}:`));
+          const found = same ?? monsterNamed(name);
+          if (found) openMonster(found.id);
+          else say(`书里没有「${name}」的条目`);
+        }
         return;
       }
       const id = itemRef(name)?.id ?? findItemIdByName(name);

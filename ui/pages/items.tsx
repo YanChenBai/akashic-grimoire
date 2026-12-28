@@ -11,6 +11,7 @@ import { SearchShelf } from "../list.tsx";
 import { itemMod, MODS, type ModKey } from "../mods.ts";
 import { ItemIcon } from "../sprite.tsx";
 import { ALL_SOURCES, app, type CatId, type ClassFilterId, type FilterId } from "../state.ts";
+import { Droppers } from "./monsters.tsx";
 
 const SOURCE_BITS: readonly ModKey[] = ["vanilla", "calamity", "thorium", "magicstorage", "other"];
 const CATEGORIES: readonly (readonly [CatId, string])[] = [["all", "全部"], ["weapon", "武器"], ["accessory", "饰品"], ["tool", "工具"], ["material", "材料"]];
@@ -366,7 +367,7 @@ function Sources(props: { panel: (instance: Instance) => void }) {
           return (
             <HStack minHeight={42} padding={[6, 12, 6, 12]} spacing={14} background={index() % 2 ? "#f3e4c2" : "#fbf1d9"}>
               <VStack width={76} height={24} align="center" justify="center" background={color} borderColor="#00000055" borderWidth={1}><Label text={label} color="#fff8eb" /></VStack>
-              <Rich grow={1} text={source.text} self={app.detail()?.name} />
+              <Rich grow={1} text={source.text} self={app.detail()?.name} monsters={app.droppers()} />
             </HStack>
           );
         }}
@@ -413,7 +414,7 @@ function Materials(props: { panel: (instance: Instance) => void }) {
   );
 }
 
-type SectionId = "sources" | "materials" | "tree" | "upgrades";
+type SectionId = "sources" | "materials" | "droppers" | "tree" | "upgrades";
 
 function Detail() {
   const item = app.detail;
@@ -428,6 +429,7 @@ function Detail() {
   const sections = createMemo<(readonly [SectionId, string])[]>(() => [
     ["sources", "获取来源"],
     ...(crafted() ? [["materials", `原材料 ${app.materials().length}`]] as const : []),
+    ...(app.droppers().length ? [["droppers", `掉落怪物 ${new Set(app.droppers().map((entry) => entry.id)).size}`]] as const : []),
     ...(crafted() ? [["tree", "合成树"]] as const : []),
     ...(upgrades() ? [["upgrades", `向上升级 ${upgrades()}`]] as const : []),
   ]);
@@ -478,6 +480,7 @@ function Detail() {
           <Show when={crafted()}>
             <Materials panel={keep("materials")} />
           </Show>
+          <Show when={app.droppers().length}><Droppers panel={keep("droppers")} /></Show>
           <Show when={crafted()}>
             <Panel ref={keep("tree")} title="完整合成树" meta={<Label text={`在 ${item()!.station || "徒手"} 合成`} tone="muted" />}
               action={<HStack spacing={8}><Button label="全部展开" onPress={() => expandCraft(true)} /><Button label="全部收起" onPress={() => expandCraft(false)} /></HStack>}>

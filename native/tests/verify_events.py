@@ -11,7 +11,7 @@ from pathlib import Path
 
 from verify_map import TABS, click, dll, frame, mouse, pkb, push, root, same, tick
 
-TABS["npcs"] = (500, 31)
+TABS["npcs"] = (601, 31)
 PAGE = (154, 120, 2008, 1390)
 MAP = (610, 470, 2000, 900)
 
@@ -70,6 +70,14 @@ def verify(world):
     push({"type": "lookup", "target": {"kind": "npc", "name": "克苏鲁之脑"}})
     tick(12)
     assert tab_is(frame(), "flows")
+    # An ordinary enemy opens its page, the one of its own mod when names collide.
+    push({"type": "lookup", "target": {"kind": "npc", "name": "僵尸", "mod": "Vanilla"}})
+    tick(12)
+    vanilla = frame("lookup-monster")
+    assert tab_is(vanilla, "monsters")
+    push({"type": "lookup", "target": {"kind": "npc", "name": "僵尸", "mod": "CalamityMod"}})
+    tick(12)
+    assert not same(vanilla, frame("lookup-monster-mod"), PAGE)
 
     # Walking with the map open stays smooth although every compass turns.
     click(*TABS["ores"])
