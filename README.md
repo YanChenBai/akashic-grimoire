@@ -177,8 +177,8 @@ AkashicGrimoireHost/
     ├── monsters.json       从游戏导出的怪物资料
     ├── catalog.cache.bin   图鉴的索引缓存
     ├── ore_scan.json       最近一次占卜的结果
-    ├── tracked_goals.json  追踪清单
-    └── hud_pos.json        悬浮窗位置
+    ├── hud_pos.json        悬浮窗位置
+    └── saves/              每个角色在每个世界的追踪清单，每个世界的事件记录
 ```
 
 ## 致谢

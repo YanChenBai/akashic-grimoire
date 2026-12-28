@@ -233,8 +233,8 @@ interface NativeAkashicApi {
   oreBlock?(oreId: string, x: number, y: number): string | null;
   oreHoverLabel?(): string | null;
   pollMapGesture?(imageId: number, width: number, height: number): number[];
-  loadTrackedGoals?(): string;
-  saveTrackedGoals?(json: string): void;
+  readSave?(name: string): string;
+  writeSave?(name: string, json: string): void;
 }
 
 function api(): NativeAkashicApi | undefined {
@@ -370,7 +370,9 @@ export type GameEvent =
     modVersion?: string;
     defeatedBosses?: string[];
     /** 上次同步后打完的 Boss；一个编号下有几个分开打的 Boss 时，part 是打的那个 */
-    bossKills?: { boss: string; part?: string | null; time: string }[];
+    bossKills?: { boss: string; part?: string | null; time: string; day?: string }[];
+    /** 这个角色在这个世界的清单、这个世界的记录各存在哪 */
+    saves?: { goals: string; records: string };
     enabledMods?: string[];
     presentTownNpcs?: string[];
     /** 背包里镐力最高的镐 */
@@ -414,8 +416,11 @@ export function updateOres(event: GameEvent): boolean {
   return Boolean(api()?.updateOres(JSON.stringify(event)));
 }
 
-export function loadTrackedGoals(): TrackedGoal[] {
-  const raw = api()?.loadTrackedGoals?.();
+/** 没有对应的角色和世界时（还没进世界，或模组较旧）用的清单。 */
+export const SHARED_GOALS = "tracked_goals";
+
+export function loadTrackedGoals(file: string): TrackedGoal[] {
+  const raw = api()?.readSave?.(file);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
@@ -428,11 +433,16 @@ export function loadTrackedGoals(): TrackedGoal[] {
   }
 }
 
-export function saveTrackedGoals(goals: readonly TrackedGoal[]): void {
+/** 把一份数据写进存档文件，悬浮窗也从这里读清单。 */
+export function writeSave(file: string, data: unknown): void {
+  api()?.writeSave?.(file, JSON.stringify(data));
+}
+
+export function readSave<T>(file: string): Partial<T> {
   try {
-    api()?.saveTrackedGoals?.(JSON.stringify(goals));
+    return JSON.parse(api()?.readSave?.(file) || "{}") as Partial<T>;
   } catch {
-    // Ignore persistence errors
+    return {};
   }
 }
 

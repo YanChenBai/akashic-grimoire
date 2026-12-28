@@ -37,10 +37,11 @@ public class AkashicPlayer : ModPlayer
         // Usually done while loading. The book reads the files once, so this comes first.
         if (AkashicAutoExportSystem.Ensure() is { } problem) Main.NewText($"[阿卡西魔典] {problem}", 255, 110, 110);
 
+        AkashicSaves.EnterWorld();
         // Pre-warm PocketJS runtime, catalog binary cache, CJK fonts, and first frame in background
         AkashicBridge.PrewarmAsync();
         _lastState = null;
-        AkashicBossKills.Clear();
+        AkashicBossKills.EnterWorld();
         AkashicOreNetSync.EnterWorld();
     }
 
@@ -91,6 +92,7 @@ public class AkashicPlayer : ModPlayer
             type = "state",
             modVersion = Mod.Version.ToString(),
             worldId = Main.worldID,
+            saves = new { goals = AkashicSaves.Goals, records = AkashicSaves.Records },
             worldName = Main.worldName ?? "",
             isHardmode = Main.hardMode,
             enabledMods = ModLoader.Mods.Select(m => m.Name).ToArray(),

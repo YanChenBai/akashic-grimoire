@@ -19,14 +19,16 @@ import {
   playVictory,
   pollGameEvent,
   reloadOreScan,
+  readSave,
   requestOreScan,
-  saveTrackedGoals,
   searchItems,
   searchMonsters,
   setFilterOpen,
+  SHARED_GOALS,
   topGlyphChars,
   updateOres,
   updatePlayerPos,
+  writeSave,
   type ItemDetail,
   type OreSummaryItem,
   type MonsterKind,
@@ -56,6 +58,8 @@ export type EventKind = "look" | "boss" | "home" | "scan";
 
 export interface EventRecord {
   key: number;
+  /** 月/日，旧记录没有 */
+  day?: string;
   time: string;
   kind: EventKind;
   /** 物品名、Boss id 或 NPC 名 */
@@ -77,9 +81,14 @@ export type OreMode = "ores" | "structures" | "biomes";
 /** 地脉地图的窗口大小 */
 export const ORE_MAP = { width: 697, height: 320 };
 
+const two = (n: number) => String(n).padStart(2, "0");
 const clock = (): string => {
   const now = new Date();
-  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  return `${two(now.getHours())}:${two(now.getMinutes())}`;
+};
+export const today = (): string => {
+  const now = new Date();
+  return `${two(now.getMonth() + 1)}/${two(now.getDate())}`;
 };
 
 export const app = createRoot(() => {
@@ -162,12 +171,30 @@ export const app = createRoot(() => {
   const [bestPick, setBestPick] = createSignal<{ itemType: number; name: string; power: number }>();
   let world: number | undefined;
 
+  // 事件和手动盖的章按世界存盘
   const [events, setEvents] = createSignal<EventRecord[]>([]);
   let eventKey = 0;
+  let recordsFile = "";
+  let kept = "";
+  const keepRecords = () => {
+    if (!recordsFile) return;
+    const next = JSON.stringify([events(), stamps()]);
+    if (next === kept) return;
+    kept = next;
+    writeSave(recordsFile, { events: events(), stamps: stamps() });
+  };
+  const loadRecords = (file: string) => {
+    recordsFile = file;
+    const saved = file ? readSave<{ events: EventRecord[]; stamps: Record<string, boolean> }>(file) : {};
+    setEvents(saved.events ?? []);
+    setStamps(saved.stamps ?? {});
+    eventKey = Math.max(0, ...events().map((event) => event.key));
+    kept = JSON.stringify([events(), stamps()]);
+  };
   /** 反复查同一件物品、打同一个 Boss 只占一条，写明次数。 */
-  const record = (kind: EventKind, subject: string, extra: { time?: string; part?: string; rank?: number } = {}) => setEvents((list) => {
+  const record = (kind: EventKind, subject: string, extra: { time?: string; day?: string; part?: string; rank?: number } = {}) => setEvents((list) => {
     const again = kind === "look" || kind === "boss" ? list.find((event) => event.kind === kind && event.subject === subject && event.part === extra.part) : undefined;
-    const next = { key: ++eventKey, kind, subject, count: (again?.count ?? 0) + 1, part: extra.part, rank: extra.rank ?? again?.rank, time: extra.time ?? clock() };
+    const next = { key: ++eventKey, kind, subject, count: (again?.count ?? 0) + 1, part: extra.part, rank: extra.rank ?? again?.rank, time: extra.time ?? clock(), day: extra.day ?? today() };
     return [next, ...list.filter((event) => event !== again)].slice(0, MAX_EVENTS);
   });
 
@@ -341,12 +368,20 @@ export const app = createRoot(() => {
   const materials = createMemo<Requirement[]>(() => plan()?.materials ?? detail()?.totalMaterials ?? []);
 
   // 按 id 合并，改数量只更新变了的数字，整列和图标不重建。
-  const [tracked, writeGoals] = createStore({ goals: loadTrackedGoals() });
+  let goalsFile = SHARED_GOALS;
+  const [tracked, writeGoals] = createStore({ goals: loadTrackedGoals(goalsFile) });
   const goals = () => tracked.goals;
   const [goalId, setGoalId] = createSignal("");
   const saveGoals = (next: TrackedGoal[]) => {
-    saveTrackedGoals(next);
+    writeSave(goalsFile, next);
     writeGoals("goals", reconcile(next, { key: "id" }));
+  };
+  const loadGoals = (file: string) => {
+    if (file === goalsFile) return;
+    goalsFile = file;
+    writeGoals("goals", reconcile(loadTrackedGoals(file), { key: "id" }));
+    setGoalId("");
+    staleGoals = stock() ? goals().map((goal) => goal.id) : [];
   };
   const goalOf = (id: string) => goals().find((goal) => goal.id === id);
   const isGathering = (goal: TrackedGoal) => goal.materials.length === 1 && goal.materials[0]!.itemType === goal.itemType;
@@ -479,12 +514,14 @@ export const app = createRoot(() => {
     const event = pollGameEvent();
     if (event?.type === "state") {
       batch(() => {
-        const joined = world !== event.worldId;
+        const goalsNow = event.saves?.goals ?? SHARED_GOALS;
+        const joined = world !== event.worldId || goalsNow !== goalsFile;
         world = event.worldId;
         setModVersion(event.modVersion ?? "旧版");
         if (joined) {
-          setStamps({});
-          setEvents([]);
+          keepRecords();
+          loadRecords(event.saves?.records ?? "");
+          loadGoals(goalsNow);
         }
         if (event.enabledMods) setEnabledMods(event.enabledMods);
         if (event.defeatedBosses) {
@@ -494,7 +531,7 @@ export const app = createRoot(() => {
           // 进世界时的进度是旧事，那时分不出哪个是第一次打
           const first = joined ? [] : event.defeatedBosses.filter((id) => !before[id]);
           const ranks = new Map(first.map((id) => [id, ++rank]));
-          for (const { boss, part, time } of kills) record("boss", boss, { time, part: part ?? undefined, rank: ranks.get(boss) });
+          for (const { boss, part, time, day } of kills) record("boss", boss, { time, day, part: part ?? undefined, rank: ranks.get(boss) });
           // 进度变了却没收到击杀：几个都打完才算的，或者击杀发生在别处
           for (const id of first) if (!events().some((one) => one.kind === "boss" && one.subject === id)) record("boss", id, { rank: ranks.get(id) });
           setWorldDefeated(Object.fromEntries(event.defeatedBosses.map((id) => [id, true])));
@@ -578,6 +615,7 @@ export const app = createRoot(() => {
     const stale = staleGoals.shift();
     if (stale) refreshGoal(stale);
     receive();
+    keepRecords();
   });
 
   return {

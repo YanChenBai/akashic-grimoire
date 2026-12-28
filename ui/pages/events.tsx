@@ -8,7 +8,7 @@ import { F } from "../fonts.ts";
 import { At, Box, Button, Label, ListButton, Mark, ModTag, TabBar, type Child } from "../kit.tsx";
 import { itemMod, modStyle, type ModStyle } from "../mods.ts";
 import { BossIcon, ItemIcon, NpcIcon } from "../sprite.tsx";
-import { app, type EventKind, type EventRecord } from "../state.ts";
+import { app, today, type EventKind, type EventRecord } from "../state.ts";
 
 const KINDS: Record<EventKind, { mark: string; label: string; fill: string; edge: string }> = {
   look: { mark: "查", label: "查询", fill: "#2f6690", edge: "#1a3f5c" },
@@ -51,7 +51,7 @@ function tell(event: EventRecord): Told {
       name: event.part ?? boss?.name ?? name,
       mod: boss && modStyle(boss.modKey),
       note: (event.rank ? `第 ${event.rank} 个讨伐的 Boss，共 ${ALL_BOSSES.length} 个` : `已讨伐 ${total} / ${ALL_BOSSES.length} 个 Boss`)
-        + (event.count > 1 ? ` · 这次进世界后打过 ${event.count} 次` : ""),
+        + (event.count > 1 ? ` · 在这个世界打过 ${event.count} 次` : ""),
       actions: <Button label="看 Boss 流程" onPress={() => app.openBoss(name)} />,
     };
   }
@@ -107,6 +107,7 @@ export function EventsPage() {
           <For each={list()}>
             {(event, index) => {
               const kind = KINDS[event.kind];
+              const past = () => event.day !== undefined && event.day !== today();
               const latest = () => index() === 0;
               const middle = () => latest() ? 17 : 31;
               const last = () => index() === list().length - 1;
@@ -117,13 +118,13 @@ export function EventsPage() {
                   </HStack>
                   <VStack padding={[0, 2, latest() ? 24 : 14, 56]}>
                     <Show when={latest()} fallback={
-                      <HStack part="card" variant="event" height={62} padding={[0, 14, 0, 12]} spacing={14}><Label width={40} text={event.time} tone="muted" /><Row event={event} /></HStack>
+                      <HStack part="card" variant="event" height={62} padding={[0, 14, 0, 12]} spacing={14}><Label width={40} text={past() ? event.day! : event.time} tone="muted" /><Row event={event} /></HStack>
                     }>
                       <VStack part="card" variant="card" padding={2}>
                         <HStack part="card" variant="head.now" height={34} padding={[0, 13, 2, 13]} spacing={8}>
                           <Mark name="diamond" size={8} tone="accent" />
                           <Label text={`最近一次${kind.label}`} face={F.h2} />
-                          <Label text={event.time} tone="muted" />
+                          <Label text={past() ? `${event.day} ${event.time}` : event.time} tone="muted" />
                         </HStack>
                         <HStack padding={[14, 14, 16, 14]}><Row event={event} /></HStack>
                       </VStack>

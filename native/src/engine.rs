@@ -5,7 +5,7 @@ use std::{
     cell::RefCell,
     collections::{HashSet, VecDeque},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc, Mutex,
@@ -600,37 +600,26 @@ impl Guest for AkashicGuest {
                 api.set("setPlayerPos", f)?;
             }
 
-            // loadTrackedGoals() -> JSON array string from `resources/data/tracked_goals.json`
+            // readSave(name) -> text of `resources/data/{name}.json`, or ""
             {
                 let b = Rc::clone(&bridge);
-                let f = Function::new(ctx.clone(), move || -> String {
-                    let path = b
-                        .borrow()
-                        .resource_root
-                        .join("data")
-                        .join("tracked_goals.json");
-                    fs::read_to_string(path).unwrap_or_else(|_| "[]".to_owned())
+                let f = Function::new(ctx.clone(), move |name: String| -> String {
+                    save_path(&b.borrow().resource_root, &name)
+                        .and_then(|path| fs::read_to_string(path).ok())
+                        .unwrap_or_default()
                 })?;
-                api.set("loadTrackedGoals", f)?;
+                api.set("readSave", f)?;
             }
 
-            // saveTrackedGoals(json) -> atomically writes `resources/data/tracked_goals.json` for C# HUD
+            // writeSave(name, json) -> atomically replaces that file; the HUD reads the goals from it
             {
                 let b = Rc::clone(&bridge);
-                let f = Function::new(ctx.clone(), move |json: String| {
-                    let data_dir = b.borrow().resource_root.join("data");
-                    if fs::create_dir_all(&data_dir).is_ok() {
-                        let out = data_dir.join("tracked_goals.json");
-                        let tmp = data_dir.join("tracked_goals.json.tmp");
-                        if fs::write(&tmp, json.as_bytes()).is_ok()
-                            && fs::rename(&tmp, &out).is_err()
-                        {
-                            let _ = fs::write(&out, json.as_bytes());
-                            let _ = fs::remove_file(&tmp);
-                        }
+                let f = Function::new(ctx.clone(), move |name: String, json: String| {
+                    if let Some(path) = save_path(&b.borrow().resource_root, &name) {
+                        write_save(&path, &json);
                     }
                 })?;
-                api.set("saveTrackedGoals", f)?;
+                api.set("writeSave", f)?;
             }
 
             // oreScanSummary() -> JSON summary of discovered ores and top fuzzy regions
@@ -1197,6 +1186,30 @@ fn key_chroma_slice(bytes: &mut [u8]) {
 
 pub(crate) fn take_pending_sfx() -> u32 {
     PENDING_SFX.swap(0, Ordering::AcqRel)
+}
+
+/// Saves live in `data`, or in `data/saves` for one character or world. Other names are refused.
+fn save_path(root: &Path, name: &str) -> Option<PathBuf> {
+    let stem = name.strip_prefix("saves/").unwrap_or(name);
+    let plain = !stem.is_empty()
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    plain.then(|| root.join("data").join(format!("{name}.json")))
+}
+
+fn write_save(path: &Path, json: &str) {
+    if path
+        .parent()
+        .is_none_or(|dir| fs::create_dir_all(dir).is_err())
+    {
+        return;
+    }
+    let tmp = path.with_extension("json.tmp");
+    if fs::write(&tmp, json).is_ok() && fs::rename(&tmp, path).is_err() {
+        let _ = fs::write(path, json);
+        let _ = fs::remove_file(&tmp);
+    }
 }
 
 pub(crate) fn take_ore_scan_request() -> bool {

@@ -44,6 +44,42 @@ def slowest(count=6):
     return worst * 1000
 
 
+def verify_saves(world):
+    """Goals belong to one character in one world, events to the world; both survive leaving it."""
+    data = Path(root.decode()) / "data"
+    names = {who: f"saves/goals-test{who}" for who in "ab"}
+    records = "saves/records-test"
+    files = [data / f"{name}.json" for name in (*names.values(), records)]
+    try:
+        files[0].parent.mkdir(exist_ok=True)
+        files[0].write_bytes(saved)
+
+        def join(who, kills=()):
+            push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": ["eye_of_cthulhu"], "presentTownNpcs": [],
+                  "saves": {"goals": names[who], "records": records}, "bossKills": list(kills)})
+            tick(12)
+
+        click(*TABS["tracker"])
+        join("a")
+        own = frame("saves-a")
+        join("b")
+        assert not same(own, frame("saves-b"), PAGE), "Another character must not see these goals"
+        join("a", [{"boss": "eye_of_cthulhu", "part": None, "time": "20:15", "day": "01/02"}])
+        assert same(own, frame(), PAGE), "The goals must come back"
+        assert json.loads(files[2].read_text(encoding="utf8"))["events"][0]["day"] == "01/02"
+        click(*TABS["events"])
+        told = frame("saves-events")
+        state(world)
+        tick(12)
+        assert not same(told, frame(), PAGE)
+        join("b")
+        assert same(told, frame(), PAGE), "The events of a world must come back"
+    finally:
+        for file in files:
+            file.unlink(missing_ok=True)
+    state(world)
+
+
 def state(world):
     push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": [], "presentTownNpcs": []})
     tick(4)
@@ -52,6 +88,9 @@ def state(world):
 def verify(world):
     tick(30)
     state(world["worldId"])
+    mouse(700, 740)
+    verify_saves(world["worldId"])
+    click(*TABS["catalog"])
     mouse(700, 740)
 
     # Owned materials show up next to the ingredients.

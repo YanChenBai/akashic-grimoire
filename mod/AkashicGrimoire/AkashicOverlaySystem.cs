@@ -42,6 +42,7 @@ public partial class AkashicOverlaySystem : ModSystem
     private byte[] _spriteByteScratch = Array.Empty<byte>();
     private List<HudTrackedGoal> _hudGoals = new();
     private DateTime _hudGoalsMtime = DateTime.MinValue;
+    private string? _hudGoalsPath;
 
     private sealed class HudTrackedMat
     {
@@ -356,10 +357,16 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         try
         {
-            string path = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "tracked_goals.json");
+            string path = AkashicSaves.PathOf(AkashicSaves.Goals);
+            if (_hudGoalsPath != path)
+            {
+                _hudGoalsPath = path;
+                _hudGoalsMtime = DateTime.MinValue;
+            }
             if (!File.Exists(path))
             {
                 _hudGoals.Clear();
+                _hudGoalsMtime = DateTime.MinValue;
                 return;
             }
             DateTime mtime = File.GetLastWriteTimeUtc(path);
