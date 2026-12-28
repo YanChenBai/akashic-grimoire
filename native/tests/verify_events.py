@@ -61,6 +61,10 @@ def verify(world):
     tick(12)
     assert not same(before, frame("stock"), PAGE), "The stock must reach the item page"
 
+    # Goals follow the recipe and the stock, whatever an older version saved.
+    listed = json.loads(goals.read_text(encoding="utf8"))
+    assert all(part["count"] != 7777 for goal in listed for part in goal["materials"]), "Goals must be worked out again"
+
     # A looked up NPC opens its own page, not an item with a similar name.
     push({"type": "lookup", "target": {"kind": "npc", "name": "向导", "town": "向导"}})
     tick(12)
@@ -155,9 +159,13 @@ def verify(world):
 
 if __name__ == "__main__":
     scan = json.loads((Path(root.decode()) / "data/ore_scan.json").read_text(encoding="utf8"))
-    assert dll.akashic_grimoire_init(root, len(root), pkb, len(pkb)) == 0
     goals = Path(root.decode()) / "data/tracked_goals.json"
     saved = goals.read_bytes()
+    old = json.loads(saved)
+    wrong = next(goal for goal in old if len(goal["materials"]) > 1)
+    wrong["materials"][0]["count"] = 7777
+    goals.write_text(json.dumps(old, ensure_ascii=False), encoding="utf8")
+    assert dll.akashic_grimoire_init(root, len(root), pkb, len(pkb)) == 0
     # The UI runtime reports script errors on stderr and carries on.
     with tempfile.TemporaryFile() as log:
         stderr = os.dup(2)

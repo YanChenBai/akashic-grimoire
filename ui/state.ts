@@ -323,9 +323,29 @@ export const app = createRoot(() => {
     const item = getItemDetail(id);
     return item && !item.gathered ? item.tree : [];
   };
+  /** 直接用矿炼的锭。116 是陨石，174 是狱石 */
+  const smelted = (name: string, parts: TreeNode[]) => /(锭| Bar)$/.test(name)
+    && parts.some((part) => /(矿| Ore)$/.test(part.name) || part.itemType === 116 || part.itemType === 174);
+  /** 清单里锭不拆成矿，悬浮窗自己会算；拆了的话，炼好以后矿没了又会显示缺。 */
+  const keepBars = (nodes: TreeNode[]): TreeNode[] => nodes.map((node) =>
+    ({ ...node, children: smelted(node.name, node.children) ? [] : keepBars(node.children) }));
   const craftMaterials = (item: ItemDetail, quantity: number) =>
-    planCraft(item, stock() ?? {}, rules(), partsOf, quantity).materials
+    planCraft({ ...item, tree: keepBars(item.tree) }, stock() ?? {}, rules(), (id) => {
+      const parts = partsOf(id);
+      return smelted(getItemDetail(id)?.name ?? "", parts) ? [] : keepBars(parts);
+    }, quantity).materials
       .map(({ id, name, itemType, count }) => ({ id, name, itemType, count }));
+  /** 库存变了要重算的目标。做出半成品会用掉原料，材料得跟着变。 */
+  let staleGoals: string[] = [];
+  const refreshGoal = (id: string) => {
+    const goal = goalOf(id);
+    if (!goal || isGathering(goal)) return;
+    const item = getItemDetail(id);
+    if (!item || !partsOf(id).length) return;
+    const materials = craftMaterials(item, quantityOf(goal));
+    if (JSON.stringify(materials) !== JSON.stringify(goal.materials.map(({ id, name, itemType, count }) => ({ id, name, itemType, count }))))
+      saveGoals(goals().map((entry) => entry.id === id ? { ...entry, materials } : entry));
+  };
   const addGoal = (id: string) => {
     const item = getItemDetail(id);
     if (!item || goalOf(id)) return;
@@ -458,6 +478,7 @@ export const app = createRoot(() => {
       setRules(event);
     } else if (event?.type === "crafting_stock") {
       setStock(event.counts);
+      staleGoals = goals().map((goal) => goal.id);
     } else if (event?.type === "lookup" && event.target?.name) {
       const { name, kind, mod, boss, town } = event.target;
       if (kind === "npc") {
@@ -520,6 +541,9 @@ export const app = createRoot(() => {
       setScanning(false);
       refreshScan();
     }
+    // 一帧只算一个，免得卡
+    const stale = staleGoals.shift();
+    if (stale) refreshGoal(stale);
     receive();
   });
 
