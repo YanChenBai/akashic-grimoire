@@ -19,25 +19,33 @@ public class AkashicAutoExportSystem : ModSystem
     public override void PostSetupRecipes()
     {
         if (Main.dedServ) return;
+        Ensure();
+    }
 
-        try
+    /// <summary>资料缺了或过期就导出。两份各自处理，一份出错不耽误另一份。返回出错的原因。</summary>
+    internal static string? Ensure()
+    {
+        // 换了模组，物品编号会跟着变，物品和怪物要一起重新导出才对得上
+        bool stale = !AkashicMonsterExporter.IsCurrent();
+        string catalog = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "catalog.json");
+        string? error = null;
+        if (stale || !File.Exists(catalog) || !AkashicDataExporter.CatalogHasSourcesV2(catalog))
+            Try("物品", () => AkashicDataExporter.ExportFullCatalog().itemCount);
+        if (stale) Try("怪物", AkashicMonsterExporter.Export);
+        return error;
+
+        void Try(string kind, Func<int> export)
         {
-            string primaryPath = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "catalog.json");
-            // 换了模组，物品编号会跟着变，物品和怪物要一起重新导出才对得上
-            bool stale = !AkashicMonsterExporter.IsCurrent();
-            if (stale || !File.Exists(primaryPath) || !AkashicDataExporter.CatalogHasSourcesV2(primaryPath))
+            var log = ModContent.GetInstance<AkashicGrimoire>().Logger;
+            try
             {
-                AkashicDataExporter.ExportFullCatalog();
+                log.Info($"导出 {export()} 种{kind}的资料");
             }
-            if (stale)
+            catch (Exception ex)
             {
-                int count = AkashicMonsterExporter.Export();
-                Mod.Logger.Info($"导出 {count} 种怪物的资料");
+                log.Error($"{kind}资料导出失败", ex);
+                error = $"{kind}资料导出失败：{ex.Message}";
             }
-        }
-        catch (Exception ex)
-        {
-            Mod.Logger.Warn("魔典图鉴数据导出失败", ex);
         }
     }
 }

@@ -34,6 +34,9 @@ public class AkashicPlayer : ModPlayer
 
         Main.NewText("[阿卡西魔典] 已就绪：按 F6 翻开/合上，悬停物品按 K 直查合成（也可输入 /akashic）", 255, 232, 160);
 
+        // Usually done while loading. The book reads the files once, so this comes first.
+        if (AkashicAutoExportSystem.Ensure() is { } problem) Main.NewText($"[阿卡西魔典] {problem}", 255, 110, 110);
+
         // Pre-warm PocketJS runtime, catalog binary cache, CJK fonts, and first frame in background
         AkashicBridge.PrewarmAsync();
         _lastState = null;
@@ -86,6 +89,7 @@ public class AkashicPlayer : ModPlayer
         var stateObj = new
         {
             type = "state",
+            modVersion = Mod.Version.ToString(),
             worldId = Main.worldID,
             worldName = Main.worldName ?? "",
             isHardmode = Main.hardMode,

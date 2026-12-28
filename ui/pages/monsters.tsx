@@ -128,7 +128,12 @@ export function MonstersPage() {
     <Show when={app.monsterMods().length} fallback={
       <VStack grow={1} align="center" justify="center" spacing={8}>
         <Label text="还没有怪物资料" face={F.h2} />
-        <Label text="进游戏加载模组时会自动导出，也可以在聊天栏输入 /akashicexport，然后重新打开游戏。" tone="muted" />
+        <Show when={app.modVersion() === "旧版"} fallback={
+          <Label text="完全退出游戏再打开，加载模组时会自动导出。还是空的话，把 client.log 发给作者。" tone="muted" />
+        }>
+          <Label text="游戏里加载的是旧版模组，它不会导出怪物。" tone="bad" />
+          <Label text="退出游戏，重新运行安装包。联机时服务器也要换新版，否则一进服又会换回旧版。" tone="muted" />
+        </Show>
       </VStack>
     }>
       <VStack grow={1} spacing={10}>

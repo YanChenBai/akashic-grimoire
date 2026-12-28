@@ -150,6 +150,8 @@ export const app = createRoot(() => {
   };
 
   // ---------- 世界进度 ----------
+  /** 游戏里加载的模组版本，还没进世界时为空，旧模组不会报版本 */
+  const [modVersion, setModVersion] = createSignal<string>();
   const [worldDefeated, setWorldDefeated] = createSignal<Record<string, boolean>>({});
   const [stamps, setStamps] = createSignal<Record<string, boolean>>({});
   const defeated = createMemo<Record<string, boolean>>(() => ({ ...stamps(), ...worldDefeated() }));
@@ -449,6 +451,7 @@ export const app = createRoot(() => {
       batch(() => {
         const joined = world !== event.worldId;
         world = event.worldId;
+        setModVersion(event.modVersion ?? "旧版");
         if (joined) {
           setStamps({});
           setEvents([]);
@@ -553,7 +556,7 @@ export const app = createRoot(() => {
     selectedId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
     monsters, monsterMods, monsterMask, setMonsterMask, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
-    defeated, worldDefeated, toggleStamp, enabledMods, presentNpcs, bestPick, events, setEvents,
+    modVersion, defeated, worldDefeated, toggleStamp, enabledMods, presentNpcs, bestPick, events, setEvents,
     flowId, setFlowId, flowMods, setFlowMods, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,
     classId, setClassId, stageId, setStageId, branch, setBranch, guide, setGuide,
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,

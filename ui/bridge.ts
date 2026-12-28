@@ -361,6 +361,8 @@ export type GameEvent =
     x?: number;
     y?: number;
     worldId?: number;
+    /** 0.0.2 起才有，没有就是旧模组 */
+    modVersion?: string;
     defeatedBosses?: string[];
     /** 上次同步后打完的 Boss；一个编号下有几个分开打的 Boss 时，part 是打的那个 */
     bossKills?: { boss: string; part?: string | null; time: string }[];
