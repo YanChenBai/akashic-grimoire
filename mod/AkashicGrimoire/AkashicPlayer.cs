@@ -44,12 +44,6 @@ public class AkashicPlayer : ModPlayer
     {
         if (Main.dedServ) return;
 
-        if (AkashicGrimoire.ToggleGrimoireKey.JustPressed)
-        {
-            AkashicBridge.Toggle();
-            SyncGameState();
-        }
-
         if (AkashicGrimoire.LookupHoveredKey.JustPressed)
         {
             SyncGameState();
@@ -72,7 +66,7 @@ public class AkashicPlayer : ModPlayer
         _wasOpen = open;
     }
 
-    private void SyncGameState()
+    internal void SyncGameState()
     {
         if (!AkashicBridge.IsOpen) return;
         var defeated = ModContent.GetInstance<AkashicBossProgress>().ReadDefeated();

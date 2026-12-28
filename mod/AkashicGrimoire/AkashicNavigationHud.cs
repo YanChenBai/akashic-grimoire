@@ -37,7 +37,8 @@ public partial class AkashicOverlaySystem
         ResetHudPlan();
         _hudPollCounter = 30;
         _hudGrab = null;
-        _prevHudLeftDown = _handlingEscape = false;
+        _prevHudLeftDown = false;
+        _toggleKey = _escapeKey = default;
         _stock.Reset();
     }
 

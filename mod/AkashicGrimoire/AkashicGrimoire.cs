@@ -216,8 +216,7 @@ public static class AkashicBridge
     {
         if (IsOpen)
         {
-            IsOpen = false;
-            SoundEngine.PlaySound(SoundID.MenuClose);
+            Close();
             return;
         }
 
@@ -233,6 +232,8 @@ public static class AkashicBridge
     {
         if (!IsOpen) return;
         IsOpen = false;
+        // 留着展开的筛选菜单，下次打开后第一下 Esc 会用在它身上
+        DismissFilter();
         if (!silent) SoundEngine.PlaySound(SoundID.MenuClose);
     }
 

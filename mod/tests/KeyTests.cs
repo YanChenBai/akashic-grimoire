@@ -1,0 +1,52 @@
+using System;
+using AkashicGrimoire;
+
+static class KeyTests
+{
+    public static void Run(Action<bool, string> check)
+    {
+        // 按 Main.DoUpdate_HandleInput 的顺序模拟：绑定用上一帧的键盘状态，有输入框时绑定失效
+        bool open = false, last = false, before = false, writing = false;
+        KeyPress key = default;
+        int presses = 0;
+        void Frame(bool down, bool otherInput = false)
+        {
+            bool bound = !(writing || otherInput) && last && !before;
+            if (key.Take(down || last, bound, open)) { open = !open; presses++; }
+            writing = open;
+            (before, last) = (last, down);
+        }
+        void Hold(int frames, bool otherInput = false)
+        {
+            for (int i = 0; i < frames; i++) Frame(true, otherInput);
+            for (int i = 0; i < 3; i++) Frame(false, otherInput);
+        }
+
+        bool toggles = true;
+        foreach (int frames in new[] { 1, 2, 3, 20 })
+            for (int i = 0; i < 4; i++)
+            {
+                bool expected = !open;
+                Hold(frames);
+                toggles &= open == expected;
+            }
+        check(toggles && presses == 16, "the book key opens and closes, once per press");
+        Hold(5, otherInput: true);
+        check(!open, "the book key is ignored while typing elsewhere");
+
+        // Esc 关书后，同一次按键不能再交给游戏
+        KeyPress escape = default;
+        bool book = true, leaked = false;
+        last = false;
+        foreach (bool down in new[] { true, true, true, false, false, false })
+        {
+            bool held = down || last;
+            if (escape.Take(held, false, book)) book = false;
+            bool game = last;
+            leaked |= game && !escape.Used;
+            last = down;
+        }
+        check(!book && !leaked && !escape.Used, "Esc closes the book without reaching the inventory");
+        check(!escape.Take(true, false, false) && !escape.Used, "the next Esc belongs to the game");
+    }
+}

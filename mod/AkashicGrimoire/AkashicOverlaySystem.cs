@@ -91,39 +91,57 @@ public partial class AkashicOverlaySystem : ModSystem
         _rgbaBuffer = null;
     }
 
-    private bool _handlingEscape;
+    private KeyPress _toggleKey, _escapeKey;
 
-    private void HandleEscape()
+    /// <summary>这些界面盖住整个屏幕，书不会画出来，按键应该归它们。</summary>
+    private static bool BookHidden => Main.gameMenu || Main.mapFullscreen || Main.ingameOptionsWindow || Main.InGameUI.IsVisible || Main.hideUI;
+
+    private void HandleToggle(KeyboardState keyboard)
     {
-        if (_handlingEscape) return;
-        _handlingEscape = true;
-        if (AkashicBridge.IsOpen && !AkashicBridge.DismissFilter())
+        var binding = AkashicGrimoire.ToggleGrimoireKey;
+        bool held = binding.Current;
+        foreach (string name in binding.GetAssignedKeys())
+            // 会打出字的键在书里留给搜索框，这时用 Esc 关书
+            if (Enum.TryParse(name, out Keys key) && !TypesText(key))
+                held |= keyboard.IsKeyDown(key) || Main.keyState.IsKeyDown(key);
+        bool chatting = Main.drawingPlayerChat || Main.editSign || Main.editChest;
+        if (!_toggleKey.Take(held, binding.JustPressed && !chatting, AkashicBridge.IsOpen) || BookHidden) return;
+        AkashicBridge.Toggle();
+        Main.LocalPlayer.GetModPlayer<AkashicPlayer>().SyncGameState();
+    }
+
+    private static bool TypesText(Keys key) => key is Keys.Space or (>= Keys.D0 and <= Keys.Z)
+        or (>= Keys.NumPad0 and <= Keys.Divide) or (>= Keys.OemSemicolon and <= Keys.OemBackslash);
+
+    /// <summary>先收起筛选菜单，再关书。同一次按键不再交给游戏，否则下一帧又会开关背包。</summary>
+    private void HandleEscape(KeyboardState keyboard)
+    {
+        bool held = keyboard.IsKeyDown(Keys.Escape) || Main.keyState.IsKeyDown(Keys.Escape);
+        if (_escapeKey.Take(held, false, AkashicBridge.IsOpen) && !AkashicBridge.DismissFilter())
             AkashicBridge.Close();
+        if (!_escapeKey.Used) return;
+        PlayerInput.Triggers.Current.Inventory = false;
+        PlayerInput.Triggers.JustPressed.Inventory = false;
     }
 
     public override void PostUpdateInput()
     {
         if (Main.dedServ) return;
 
-        // Main.keyState can lag behind the physical key on release. A closed
-        // book must leave the next inventory press entirely to Terraria.
-        bool escape = Keyboard.GetState().IsKeyDown(Keys.Escape);
-        if (!escape) _handlingEscape = false;
+        if (AkashicBridge.IsOpen && BookHidden) AkashicBridge.Close(silent: true);
+        var keyboard = Keyboard.GetState();
+        HandleToggle(keyboard);
+        HandleEscape(keyboard);
         if (!AkashicBridge.IsOpen)
         {
             _bookCapturesMouse = _bookPressed = false;
             return;
         }
-        if (escape)
-        {
-            PlayerInput.Triggers.Current.Inventory = false;
-            PlayerInput.Triggers.JustPressed.Inventory = false;
-            HandleEscape();
-            return;
-        }
 
         PlayerInput.LockVanillaMouseScroll("AkashicGrimoire");
         PlayerInput.WritingText = true;
+        // 在搜索框按回车不该打开聊天栏
+        Main.chatRelease = false;
         UpdateMouseCapture();
     }
 
@@ -176,13 +194,6 @@ public partial class AkashicOverlaySystem : ModSystem
 
     private void DrawGrimoireOverlay()
     {
-        // Paused worlds can still draw the overlay between input updates.
-        if (Keyboard.GetState().IsKeyDown(Keys.Escape))
-        {
-            HandleEscape();
-            if (!AkashicBridge.IsOpen) return;
-        }
-
         if (!AkashicBridge.EnsureInitialized())
             return;
 

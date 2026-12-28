@@ -76,7 +76,12 @@ const clock = (): string => {
 };
 
 export const app = createRoot(() => {
-  const [tab, setTab] = createSignal<TabId>("items");
+  const [tab, showTab] = createSignal<TabId>("items");
+  /** 筛选菜单属于图鉴页，离开时一起收起，否则游戏会以为它还开着。 */
+  const setTab = (next: TabId) => {
+    if (next !== "items" && menu()) setMenu(null);
+    showTab(next);
+  };
   const [toast, setToast] = createSignal("");
   const [warm, setWarm] = createSignal(false);
   let toastFrames = 0;
