@@ -882,6 +882,7 @@ export default function App() {
   const jumpToOreDivination = (oreId: string) => {
     sfxClick();
     batch(() => {
+      resetMapView();
       setOreMode("ores");
       setOreModFilter("all");
       setSelectedOreId(oreId);
@@ -1104,6 +1105,7 @@ export default function App() {
     if (tab() === next) return;
     sfxClick();
     setFilterPanel(null);
+    if (next === "ores") resetMapView();
     setTab(next);
     if (next === "ores" && !oreSummary().available && !scanningOre()) {
       setScanningOre(true);
@@ -3213,6 +3215,7 @@ export default function App() {
                         if (id === oreMode()) return;
                         sfxClick();
                         batch(() => {
+                          resetMapView();
                           setOreMode(id === "structures" ? "structures" : "ores");
                           setOreModFilter("all");
                           setSelectedOreId("");
@@ -3224,7 +3227,7 @@ export default function App() {
                         when={oreSummary().available}
                         fallback={
                           <Text role="caption" color="#7d5b3b" lines={1}>
-                            扫描当前世界生成模糊矿脉与遗迹方位云图
+                            扫描当前世界，显示矿区分布与遗迹方位
                           </Text>
                         }
                       >
@@ -3323,6 +3326,7 @@ export default function App() {
                             pressedBackground="#e6cf9f"
                             onPress={() => {
                               sfxClick();
+                              resetMapView();
                               setOreModFilter(f.id);
                             }}
                           >
@@ -3354,6 +3358,7 @@ export default function App() {
                                   pressedBackground="#ebd6ae"
                                   onPress={() => {
                                     sfxClick();
+                                    resetMapView();
                                     setSelectedOreId(o.id);
                                   }}
                                 >
@@ -3523,7 +3528,7 @@ export default function App() {
                             <Text role="caption" color="#7c3f0c" lines={1}>
                               {ore().isPointTreasure
                                 ? "精确点位 · 滚轮缩放 · 左键拖拽 · 点下方聚焦"
-                                : "滚轮缩放 · 左键拖拽 · 点下方 ①②③ 聚焦"}
+                                : "色块越亮越密集 · 滚轮缩放 · 左键拖拽"}
                             </Text>
                           </HStack>
                         </HStack>
@@ -4014,7 +4019,7 @@ export default function App() {
                   <BookButton label="添加物品" active={true} onPress={() => switchTab("items")} />
                 </HStack>
                 <Scroll grow={1} height="fill">
-                  <VStack spacing={8} padding={[0, 6, 0, 0]}>
+                  <VStack spacing={8}>
                     <For each={trackedGoals()}>
                       {(goal) => {
                         const selected = () => viewedGoal() === goal;
@@ -4026,8 +4031,7 @@ export default function App() {
                         };
                         return (
                           <HStack height={82} align="stretch" background={selected() ? "#fffaf0" : "#f8ebcf"}
-                            borderColor={selected() ? "#996232" : "#c7aa79"} borderWidth={1}>
-                            <VStack width={4} background={goal.active ? "#30684e" : selected() ? "#a36617" : "#e4cfaa"} />
+                            borderColor={goal.active ? "#30684e" : selected() ? "#996232" : "#c7aa79"} borderWidth={1}>
                             <VStack grow={1} padding={[7, 9, 7, 9]} spacing={6}>
                               <HStack spacing={8} align="center" height={36} pressedBackground="#ebd6ae"
                                 onPress={() => { sfxClick(); setViewedGoalId(goal.id); }}>
@@ -4152,7 +4156,6 @@ export default function App() {
                                 <Text grow={1} role="caption" color="#78512e" lines={1}>{oreSummary().playerCoord}</Text>
                                 <BookButton label="复位" active={false} onPress={() => setPreview([1, 0.5, 0.5])} />
                                 <BookButton label="地脉占卜" active={true} onPress={() => {
-                                  setMapView(preview()[0], preview()[1], preview()[2]);
                                   jumpToOreDivination(o().id);
                                 }} />
                               </HStack>

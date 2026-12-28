@@ -121,12 +121,6 @@ export interface TrackedGoal {
   materials: TrackedMaterial[];
 }
 
-export interface TextureInfo {
-  handle: number;
-  width: number;
-  height: number;
-}
-
 export interface OreZoneHint {
   dirLabel: string;
   biomeLabel: string;
@@ -189,7 +183,7 @@ interface NativeAkashicApi {
   setPlayerPos(x: number, y: number): void;
   oreScanSummary(): string;
   renderOreMapInfo(oreId: string, zoom?: number, centerX?: number, centerY?: number): number[];
-  pollMapGesture?(hostNodeId: number): number[];
+  pollMapGesture?(imageId: number, width: number, height: number): number[];
   loadTrackedGoals?(): string;
   saveTrackedGoals?(json: string): void;
 }
@@ -380,10 +374,8 @@ export function renderOreMapInfo(
   zoom = 1,
   centerX = 0.5,
   centerY = 0.5,
-): TextureInfo | null {
-  const arr = api()?.renderOreMapInfo(oreId, zoom, centerX, centerY);
-  if (!arr || arr.length < 3 || arr[0]! < 0 || arr[1]! <= 0 || arr[2]! <= 0) return null;
-  return { handle: arr[0]!, width: arr[1]!, height: arr[2]! };
+): number[] {
+  return api()?.renderOreMapInfo(oreId, zoom, centerX, centerY) ?? [];
 }
 
 export interface MapGestureState {
@@ -395,8 +387,8 @@ export interface MapGestureState {
   wheel: number;
 }
 
-export function pollMapGesture(imageId: number): MapGestureState[] {
-  const arr = api()?.pollMapGesture?.(imageId) ?? [];
+export function pollMapGesture(imageId: number, width = 0, height = 0): MapGestureState[] {
+  const arr = api()?.pollMapGesture?.(imageId, width, height) ?? [];
   const events: MapGestureState[] = [];
   for (let i = 0; i + 5 < arr.length; i += 6) {
     events.push({

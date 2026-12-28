@@ -1,5 +1,5 @@
-//! Vintage parchment world-biome atlas + topographic ore contour heatmap & exact point-treasure
-//! locator (`512x256` RGBA8) with interactive zoom/pan viewport, numbered `#1 / #2 / #3` pins,
+//! Vintage parchment world-biome atlas + ore density grid & exact point-treasure
+//! locator (`1536x768` RGBA8) with interactive zoom/pan viewport, numbered `#1 / #2 / #3` pins,
 //! and biome-aware directional mining guidance.
 
 use std::{
@@ -19,8 +19,8 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-pub(crate) const MAP_W: u32 = 512;
-pub(crate) const MAP_H: u32 = 256;
+pub(crate) const MAP_W: u32 = 1536;
+pub(crate) const MAP_H: u32 = 768;
 
 /// Normalized zoom/pan viewport over `[0, 1] x [0, 1]` world coordinates.
 #[derive(Clone, Copy, Debug)]
@@ -177,14 +177,14 @@ pub(crate) struct OreScanSummary {
 
 type RenderCacheKey = (String, u32, i32, i32, u32, u32, u32);
 
-/// Holds the latest world ore scan and renders interactive `512x256` zoomed/panned maps in-place.
+/// Holds the latest world ore scan and renders interactive `1536x768` zoomed/panned maps in-place.
 pub(crate) struct OreMapStore {
     resource_root: PathBuf,
     scan: Option<RawOreScan>,
     player_x: f32,
     player_y: f32,
     scan_rev: u32,
-    live_handle: Option<i32>,
+    tiles: [i32; 6],
     last_render_key: Option<RenderCacheKey>,
 }
 
@@ -196,7 +196,7 @@ impl OreMapStore {
             player_x: 0.5,
             player_y: 0.25,
             scan_rev: 0,
-            live_handle: None,
+            tiles: [-1; 6],
             last_render_key: None,
         };
         store.reload();
@@ -430,7 +430,7 @@ impl OreMapStore {
         }
     }
 
-    /// Renders (or updates in-place) the `512x256` RGBA8 map texture for `(ore_id, view)`.
+    /// Renders (or updates in-place) the `1536x768` RGBA8 map texture for `(ore_id, view)`.
     /// Reuses a single GPU/software texture slot via `update_texture_rect` so smooth 60 FPS
     /// zooming and dragging never leaks texture handles.
     pub(crate) fn render_texture(
@@ -438,11 +438,11 @@ impl OreMapStore {
         ui: &mut Ui,
         ore_id: &str,
         view: MapViewport,
-    ) -> Option<(i32, u32, u32)> {
+    ) -> Option<[i32; 6]> {
         let scan = self.scan.as_ref()?;
         let vp = MapViewport::clamped(view.zoom, view.center_x, view.center_y);
-        let px_bucket = (self.player_x * 256.0).round() as i32;
-        let py_bucket = (self.player_y * 128.0).round() as i32;
+        let px_bucket = (self.player_x * MAP_W as f32 * vp.zoom).round() as i32;
+        let py_bucket = (self.player_y * MAP_H as f32 * vp.zoom).round() as i32;
         let key = (
             ore_id.to_owned(),
             self.scan_rev,
@@ -453,10 +453,8 @@ impl OreMapStore {
             vp.center_y.to_bits(),
         );
 
-        if let Some(handle) = self.live_handle
-            && self.last_render_key.as_ref() == Some(&key)
-        {
-            return Some((handle, MAP_W, MAP_H));
+        if self.last_render_key.as_ref() == Some(&key) {
+            return Some(self.tiles);
         }
 
         let ore = scan
@@ -467,21 +465,31 @@ impl OreMapStore {
             .or_else(|| scan.ores.first())
             .or_else(|| scan.structures.first())?;
 
-        let rgba = rasterize_fuzzy_map(scan, ore, self.player_x, self.player_y, vp);
-        let handle = if let Some(h) = self.live_handle
-            && ui.update_texture_rect(h, 0, 0, MAP_W, MAP_H, &rgba)
-        {
-            h
-        } else {
-            let h = ui.upload_texture(&rgba, MAP_W, MAP_H, tex_format::RGBA8);
-            if h < 0 {
+        let rgba = rasterize_map(scan, ore, self.player_x, self.player_y, vp);
+        // PocketJS accepts power-of-two textures up to 512px. Keep the six
+        // handles across frames and split only after drawing all cross-tile pins.
+        self.last_render_key = None;
+        let mut tile = Vec::with_capacity(512 * 512 * 4);
+        for (i, handle) in self.tiles.iter_mut().enumerate() {
+            let x = (i % 3) * 512 * 4;
+            let y = (i / 3) * 512;
+            let height = if y == 0 { 512 } else { 256 };
+            tile.clear();
+            for row in y..y + height {
+                let start = row * MAP_W as usize * 4 + x;
+                tile.extend_from_slice(&rgba[start..start + 512 * 4]);
+            }
+            if *handle < 0 {
+                *handle = ui.upload_texture(&tile, 512, height as u32, tex_format::RGBA8);
+                if *handle < 0 {
+                    return None;
+                }
+            } else if !ui.update_texture_rect(*handle, 0, 0, 512, height as u32, &tile) {
                 return None;
             }
-            self.live_handle = Some(h);
-            h
-        };
+        }
         self.last_render_key = Some(key);
-        Some((handle, MAP_W, MAP_H))
+        Some(self.tiles)
     }
 }
 
@@ -904,7 +912,7 @@ fn parse_hex_rgb(hex: &str) -> [f32; 3] {
     [245.0, 200.0, 75.0]
 }
 
-fn rasterize_fuzzy_map(
+fn rasterize_map(
     scan: &RawOreScan,
     ore: &RawOreEntry,
     player_x: f32,
@@ -918,21 +926,13 @@ fn rasterize_fuzzy_map(
     let (nx0, ny0, span) = vp.bounds();
     let is_point_treasure = ore.points.len() >= 2;
 
-    let (blurred, floor_cut, norm_span) = if is_point_treasure {
-        (Vec::new(), 1.0, 1.0)
+    // Smoothing is useful for ranking clusters, but must not paint adjacent empty cells.
+    let mut counts: Vec<_> = ore.grid.iter().copied().filter(|&n| n > 0).collect();
+    let percentile = counts.len() * 95 / 100;
+    let rich = if counts.is_empty() {
+        1.0
     } else {
-        let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
-        let mut nonzero: Vec<f32> = blurred.iter().copied().filter(|&v| v > 0.5).collect();
-        nonzero.sort_by(f32::total_cmp);
-        let (floor_cut, norm_span) = if nonzero.is_empty() {
-            (1.0, 1.0)
-        } else {
-            let p99 = nonzero[(nonzero.len() * 99 / 100).min(nonzero.len() - 1)].max(1.0);
-            let p80 = nonzero[(nonzero.len() * 80 / 100).min(nonzero.len() - 1)];
-            let floor = p80.max(p99 * 0.45);
-            (floor, (p99 - floor).max(p99 * 0.25).max(1.0))
-        };
-        (blurred, floor_cut, norm_span)
+        *counts.select_nth_unstable(percentile).1 as f32
     };
 
     let ore_rgb = parse_hex_rgb(&ore.color);
@@ -946,6 +946,7 @@ fn rasterize_fuzzy_map(
             3,
         )
     } else {
+        let blurred = blur_ore_grid(&ore.grid, scan.grid_w, scan.grid_h);
         find_top_peaks(&blurred, scan.grid_w, 3)
             .into_iter()
             .map(|(gx, gy, _)| {
@@ -973,13 +974,9 @@ fn rasterize_fuzzy_map(
         let py_i = py as i32;
         let is_strata_line = py_i == surf_px || py_i == rock_px || py_i == hell_px;
 
-        let (gy0, gy1, wy) = if !is_point_treasure {
-            let gy_f = (ny * scan.grid_h as f32 - 0.5).clamp(0.0, (scan.grid_h - 1) as f32);
-            let y0 = gy_f.floor() as usize;
-            (y0, (y0 + 1).min(scan.grid_h - 1), gy_f - y0 as f32)
-        } else {
-            (0, 0, 0.0)
-        };
+        let row = ny * scan.grid_h as f32;
+        let cell_h = h as f32 / (span * scan.grid_h as f32);
+        let cell_w = w as f32 / (span * scan.grid_w as f32);
 
         for px in 0..w {
             let nx = nx0 + (px as f32 + 0.5) / w as f32 * span;
@@ -1034,51 +1031,31 @@ fn rasterize_fuzzy_map(
                 b = b * 0.86 + 56.0 * 0.14;
             }
 
-            // 2. Concentrated Top-20% Hotspot Ore Contours (for vein ores & structures only)
+            // Each inset tile represents a survey area, never a fabricated exact location.
             if !is_point_treasure {
-                let gx_f = (nx * scan.grid_w as f32 - 0.5).clamp(0.0, (scan.grid_w - 1) as f32);
-                let gx0 = gx_f.floor() as usize;
-                let gx1 = (gx0 + 1).min(scan.grid_w - 1);
-                let wx = gx_f - gx0 as f32;
-
-                let v00 = blurred[gy0 * scan.grid_w + gx0];
-                let v10 = blurred[gy0 * scan.grid_w + gx1];
-                let v01 = blurred[gy1 * scan.grid_w + gx0];
-                let v11 = blurred[gy1 * scan.grid_w + gx1];
-                let top = v00 * (1.0 - wx) + v10 * wx;
-                let bot = v01 * (1.0 - wx) + v11 * wx;
-                let raw_val = top * (1.0 - wy) + bot * wy;
-
-                if raw_val > floor_cut {
-                    let val = ((raw_val - floor_cut) / norm_span).clamp(0.0, 1.25);
-                    let base_alpha = if val > 0.55 {
-                        0.54 + (val - 0.55).min(0.5) * 0.34
-                    } else {
-                        0.22 + val * 0.50
-                    };
-                    let fill_alpha = if is_unexplored {
-                        (base_alpha + 0.16).min(0.92)
-                    } else {
-                        base_alpha
-                    };
-                    let core = (val - 0.65).clamp(0.0, 0.55) * 0.58;
-                    let fog_lift = if is_unexplored { 0.18 } else { 0.0 };
-                    let cr = (ore_rgb[0] + (255.0 - ore_rgb[0]) * (core + fog_lift).min(0.85))
-                        .clamp(0.0, 255.0);
-                    let cg = (ore_rgb[1] + (255.0 - ore_rgb[1]) * (core + fog_lift).min(0.85))
-                        .clamp(0.0, 255.0);
-                    let cb = (ore_rgb[2] + (245.0 - ore_rgb[2]) * (core + fog_lift).min(0.85))
-                        .clamp(0.0, 255.0);
-
-                    r = r * (1.0 - fill_alpha) + cr * fill_alpha;
-                    g = g * (1.0 - fill_alpha) + cg * fill_alpha;
-                    b = b * (1.0 - fill_alpha) + cb * fill_alpha;
-
-                    if val < 0.08 || (val - 0.58).abs() < 0.035 {
-                        let edge_a = if is_unexplored { 0.68 } else { 0.55 };
-                        r = r * (1.0 - edge_a) + (ore_rgb[0] * 0.6 + 100.0).min(255.0) * edge_a;
-                        g = g * (1.0 - edge_a) + (ore_rgb[1] * 0.6 + 100.0).min(255.0) * edge_a;
-                        b = b * (1.0 - edge_a) + (ore_rgb[2] * 0.6 + 95.0).min(255.0) * edge_a;
+                let col = nx * scan.grid_w as f32;
+                let index = row as usize * scan.grid_w + col as usize;
+                if let Some(&count) = ore.grid.get(index).filter(|&&n| n > 0) {
+                    let dx = (0.5 - (col.fract() - 0.5).abs()) * cell_w;
+                    let dy = (0.5 - (row.fract() - 0.5).abs()) * cell_h;
+                    let edge = dx
+                        .min(dy)
+                        .min((dx + dy - 2.0) * std::f32::consts::FRAC_1_SQRT_2);
+                    if edge >= 0.5 {
+                        let density = (count as f32 / rich).min(1.0).sqrt();
+                        let rim = edge < 1.5;
+                        let alpha = if rim {
+                            0.46 + 0.46 * density
+                        } else {
+                            0.24 + 0.64 * density
+                        };
+                        let light = if rim { 0.32 } else { density * 0.15 };
+                        let blend = |base: f32, tint: f32| {
+                            base * (1.0 - alpha) + (tint + (255.0 - tint) * light) * alpha
+                        };
+                        r = blend(r, ore_rgb[0]);
+                        g = blend(g, ore_rgb[1]);
+                        b = blend(b, ore_rgb[2]);
                     }
                 }
             }
@@ -1126,7 +1103,7 @@ fn rasterize_fuzzy_map(
                     w,
                     h,
                     (cx, cy),
-                    if detailed { 4 } else { 2 },
+                    if detailed { 8 } else { 5 },
                     fill,
                     [28, 36, 16],
                 );
@@ -1145,18 +1122,18 @@ fn rasterize_fuzzy_map(
 
     // 4. World spawn diamond marker (pale gold)
     let (sx, sy) = vp.to_px(scan.spawn_x, scan.spawn_y, w, h);
-    draw_diamond(&mut rgba, w, h, (sx, sy), 5, [250, 224, 132], [58, 35, 18]);
+    draw_diamond(&mut rgba, w, h, (sx, sy), 10, [250, 224, 132], [58, 35, 18]);
 
     // 5. Numbered vintage map pins (`1`, `2`, `3`) matching the 3 recommendation cards below!
     for (rank, &(tx_n, ty_n)) in pin_targets.iter().enumerate() {
         let (cx, cy) = vp.to_px(tx_n, ty_n, w, h);
-        if cx >= -12 && cy >= -12 && cx < w as i32 + 12 && cy < h as i32 + 12 {
+        if cx >= -18 && cy >= -18 && cx < w as i32 + 18 && cy < h as i32 + 18 {
             draw_numbered_pin(&mut rgba, w, h, (cx, cy), (rank + 1) as u8);
         }
     }
 
     // 6. Live player marker on top (bright crimson-ivory crosshair + center star)
-    if plx >= -10 && ply >= -10 && plx < w as i32 + 10 && ply < h as i32 + 10 {
+    if plx >= -16 && ply >= -16 && plx < w as i32 + 16 && ply < h as i32 + 16 {
         draw_player_marker(&mut rgba, w, h, plx, ply);
     }
 
@@ -1213,9 +1190,11 @@ fn draw_dotted_line(rgba: &mut [u8], w: usize, h: usize, a: (i32, i32), b: (i32,
         let t = s as f32 / steps as f32;
         let x = (a.0 as f32 + dx * t).round() as i32;
         let y = (a.1 as f32 + dy * t).round() as i32;
-        put_px(rgba, w, h, x, y + 1, [48, 22, 14]);
-        put_px(rgba, w, h, x, y, [255, 240, 186]);
-        put_px(rgba, w, h, x + 1, y, [255, 240, 186]);
+        for offset in -1..=1 {
+            put_px(rgba, w, h, x + offset, y + 2, [48, 22, 14]);
+            put_px(rgba, w, h, x + offset, y, [255, 240, 186]);
+            put_px(rgba, w, h, x + offset, y + 1, [255, 240, 186]);
+        }
     }
 }
 
@@ -1229,14 +1208,14 @@ fn draw_numbered_pin(rgba: &mut [u8], w: usize, h: usize, center: (i32, i32), di
     let dark = [38, 18, 10];
     let ivory = [255, 250, 236];
 
-    for dy in -9i32..=9 {
-        for dx in -9i32..=9 {
+    for dy in -18i32..=18 {
+        for dx in -18i32..=18 {
             let d2 = dx * dx + dy * dy;
-            if d2 <= 52 {
+            if d2 <= 225 {
                 put_px(rgba, w, h, cx + dx, cy + dy, fill);
-            } else if d2 <= 72 {
+            } else if d2 <= 289 {
                 put_px(rgba, w, h, cx + dx, cy + dy, ring);
-            } else if d2 <= 88 {
+            } else if d2 <= 324 {
                 put_px(rgba, w, h, cx + dx, cy + dy, dark);
             }
         }
@@ -1257,14 +1236,18 @@ fn draw_numbered_pin(rgba: &mut [u8], w: usize, h: usize, center: (i32, i32), di
     for (row_i, row) in glyph.iter().enumerate() {
         for (col_i, ch) in row.bytes().enumerate() {
             if ch == b'#' {
-                put_px(
-                    rgba,
-                    w,
-                    h,
-                    cx - 2 + col_i as i32,
-                    cy - 3 + row_i as i32,
-                    ivory,
-                );
+                for y in -1..=1 {
+                    for x in -1..=1 {
+                        put_px(
+                            rgba,
+                            w,
+                            h,
+                            cx + (col_i as i32 - 2) * 3 + x,
+                            cy + (row_i as i32 - 3) * 3 + y,
+                            ivory,
+                        );
+                    }
+                }
             }
         }
     }
@@ -1302,14 +1285,18 @@ fn draw_heart_beacon(rgba: &mut [u8], w: usize, h: usize, center: (i32, i32), de
                 b'G' => glow,
                 _ => continue,
             };
-            put_px(
-                rgba,
-                w,
-                h,
-                cx - half_w + rx as i32,
-                cy - half_h + ry as i32,
-                rgb,
-            );
+            for y in 0..2 {
+                for x in 0..2 {
+                    put_px(
+                        rgba,
+                        w,
+                        h,
+                        cx + (rx as i32 - half_w) * 2 + x,
+                        cy + (ry as i32 - half_h) * 2 + y,
+                        rgb,
+                    );
+                }
+            }
         }
     }
 }
@@ -1340,8 +1327,8 @@ fn draw_player_marker(rgba: &mut [u8], w: usize, h: usize, cx: i32, cy: i32) {
     let dark = [40, 12, 12];
     let red = [235, 58, 58];
     let ivory = [255, 250, 235];
-    for d in -8i32..=8 {
-        if d.abs() >= 4 {
+    for d in -16i32..=16 {
+        if d.abs() >= 8 {
             put_px(rgba, w, h, cx + d, cy - 1, dark);
             put_px(rgba, w, h, cx + d, cy, ivory);
             put_px(rgba, w, h, cx + d, cy + 1, dark);
@@ -1350,14 +1337,14 @@ fn draw_player_marker(rgba: &mut [u8], w: usize, h: usize, cx: i32, cy: i32) {
             put_px(rgba, w, h, cx + 1, cy + d, dark);
         }
     }
-    for dy in -4i32..=4 {
-        for dx in -4i32..=4 {
+    for dy in -8i32..=8 {
+        for dx in -8i32..=8 {
             let d2 = dx * dx + dy * dy;
-            if d2 <= 4 {
+            if d2 <= 16 {
                 put_px(rgba, w, h, cx + dx, cy + dy, ivory);
-            } else if d2 <= 10 {
+            } else if d2 <= 40 {
                 put_px(rgba, w, h, cx + dx, cy + dy, red);
-            } else if d2 <= 16 {
+            } else if d2 <= 64 {
                 put_px(rgba, w, h, cx + dx, cy + dy, dark);
             }
         }
@@ -1369,7 +1356,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fuzzy_heatmap_identifies_peak_direction_and_renders_rgba() {
+    fn ore_map_identifies_peak_direction_and_renders_rgba() {
         let gw = 72;
         let gh = 28;
         let mut grid = vec![0u32; gw * gh];
@@ -1429,7 +1416,7 @@ mod tests {
             player_x: 0.5,
             player_y: 0.24,
             scan_rev: 1,
-            live_handle: None,
+            tiles: [-1; 6],
             last_render_key: None,
         };
         let summary = store.summary();
@@ -1439,7 +1426,7 @@ mod tests {
         assert_eq!(summary.ores[0].top_zones[0].biome_label, "丛林地带");
         assert_eq!(summary.ores[0].top_zones[0].depth_label, "洞穴层");
 
-        let rgba = rasterize_fuzzy_map(
+        let rgba = rasterize_map(
             &scan,
             &scan.ores[0],
             0.5,
@@ -1498,14 +1485,14 @@ mod tests {
             player_x: 0.5,
             player_y: 0.24,
             scan_rev: 1,
-            live_handle: None,
+            tiles: [-1; 6],
             last_render_key: None,
         };
         let summary = store.summary();
         assert_eq!(summary.ores[0].top_zones[0].biome_label, "未探索暗域");
         assert_eq!(summary.ores[0].top_zones[0].dir_label, "右下方");
 
-        let rgba = rasterize_fuzzy_map(
+        let rgba = rasterize_map(
             &scan,
             &scan.ores[0],
             0.5,
@@ -1515,9 +1502,18 @@ mod tests {
         // Empty unexplored corner stays dark charcoal fog (no terrain leak)
         let dark_idx = (180 * MAP_W as usize + 40) * 4;
         assert_eq!(&rgba[dark_idx..dark_idx + 3], &[0, 0, 0]);
-        // Ore hotspot inside unexplored fog glows visibly
-        let ore_px = ((53.0 / gw as f32) * MAP_W as f32) as usize;
-        let ore_py = ((16.0 / gh as f32) * MAP_H as f32) as usize;
+        // The first empty survey cell beside the vein must not receive blurred color.
+        let adjacent = MapViewport::clamped(1.0, 0.5, 0.5).to_px(
+            56.1 / gw as f32,
+            16.5 / gh as f32,
+            MAP_W as usize,
+            MAP_H as usize,
+        );
+        let idx = (adjacent.1 as usize * MAP_W as usize + adjacent.0 as usize) * 4;
+        assert_eq!(&rgba[idx..idx + 3], &[0, 0, 0]);
+        // Sample the cell interior, away from the deliberate separator and rank pin.
+        let ore_px = ((54.5 / gw as f32) * MAP_W as f32) as usize;
+        let ore_py = ((16.5 / gh as f32) * MAP_H as f32) as usize;
         let ore_idx = (ore_py * MAP_W as usize + ore_px) * 4;
         assert!(
             rgba[ore_idx + 2] > 110,
@@ -1567,7 +1563,7 @@ mod tests {
             player_x: 0.5,
             player_y: 0.25,
             scan_rev: 1,
-            live_handle: None,
+            tiles: [-1; 6],
             last_render_key: None,
         };
         let summary = store.summary();
@@ -1579,7 +1575,7 @@ mod tests {
         // Zoom 4x centered right on the nearest crystal -> bright crimson-pink/pin pixels at center
         let vp = MapViewport::clamped(4.0, lc.top_zones[0].norm_x, lc.top_zones[0].norm_y);
         assert!((vp.zoom - 4.0).abs() < 1e-4);
-        let rgba = rasterize_fuzzy_map(&scan, &scan.ores[0], 0.5, 0.25, vp);
+        let rgba = rasterize_map(&scan, &scan.ores[0], 0.5, 0.25, vp);
         let mid_idx = ((MAP_H as usize / 2) * MAP_W as usize + (MAP_W as usize / 2)) * 4;
         assert!(
             rgba[mid_idx] > 120,

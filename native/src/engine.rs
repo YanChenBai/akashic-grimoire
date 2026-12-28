@@ -467,7 +467,7 @@ impl Guest for AkashicGuest {
                 api.set("oreScanSummary", f)?;
             }
 
-            // renderOreMapInfo(oreId, zoom?, centerX?, centerY?) -> [handle, width, height]
+            // renderOreMapInfo(oreId, zoom?, centerX?, centerY?) -> six texture handles in row order
             {
                 let b = Rc::clone(&bridge);
                 let ops_c = ops_for_sprite.clone();
@@ -479,7 +479,7 @@ impl Guest for AkashicGuest {
                           center_y: rquickjs::function::Opt<f32>|
                           -> Vec<i32> {
                         let Ok(mut core) = ops_c.core_mut() else {
-                            return vec![-1, 0, 0];
+                            return Vec::new();
                         };
                         let view = MapViewport::clamped(
                             zoom.0.unwrap_or(1.0),
@@ -491,52 +491,54 @@ impl Guest for AkashicGuest {
                             .ore_map
                             .render_texture(&mut core.ui, &ore_id, view)
                         {
-                            Some((h, w, hh)) => vec![h, w as i32, hh as i32],
-                            None => vec![-1, 0, 0],
+                            Some(tiles) => tiles.to_vec(),
+                            None => Vec::new(),
                         }
                     },
                 )?;
                 api.set("renderOreMapInfo", f)?;
             }
 
-            // layout_of is parent-relative. Accumulate the image's ancestors in logical
+            // Use the first tile origin and full canvas extent, excluding the stretched parent border.
+            // Accumulate ancestors in logical
             // pixels (the raster scale only applies when painting the framebuffer).
             {
                 let b = Rc::clone(&bridge);
                 let ops_c = ops_for_sprite.clone();
-                let f = Function::new(ctx.clone(), move |image: i32| -> Vec<f32> {
-                    let input = Rc::clone(&b.borrow().input);
-                    let mut inp = input.borrow_mut();
-                    if image <= 0 {
-                        inp.map_capture_rect = None;
-                        inp.map_events.clear();
-                        return Vec::new();
-                    }
-                    let Ok(core) = ops_c.core_mut() else {
-                        return Vec::new();
-                    };
-                    let Some((mut x, mut y, w, h)) = core.ui.layout_of(image) else {
-                        return Vec::new();
-                    };
-                    if w <= 0.0 || h <= 0.0 {
-                        return Vec::new();
-                    }
-                    let mut parent = core.ui.node_parent(image);
-                    while parent > 0 {
-                        let Some((dx, dy, _, _)) = core.ui.layout_of(parent) else {
+                let f =
+                    Function::new(ctx.clone(), move |image: i32, w: f32, h: f32| -> Vec<f32> {
+                        let input = Rc::clone(&b.borrow().input);
+                        let mut inp = input.borrow_mut();
+                        if image <= 0 {
+                            inp.map_capture_rect = None;
+                            inp.map_events.clear();
+                            return Vec::new();
+                        }
+                        let Ok(core) = ops_c.core_mut() else {
                             return Vec::new();
                         };
-                        x += dx;
-                        y += dy;
-                        parent = core.ui.node_parent(parent);
-                    }
-                    inp.map_capture_rect = Some([x, y, w, h]);
-                    let mut events = Vec::with_capacity(inp.map_events.len() * 6);
-                    for [px, py, down, wheel] in inp.map_events.drain(..) {
-                        events.extend([px - x, py - y, w, h, down, wheel]);
-                    }
-                    events
-                })?;
+                        let Some((mut x, mut y, _, _)) = core.ui.layout_of(image) else {
+                            return Vec::new();
+                        };
+                        if w <= 0.0 || h <= 0.0 {
+                            return Vec::new();
+                        }
+                        let mut parent = core.ui.node_parent(image);
+                        while parent > 0 {
+                            let Some((dx, dy, _, _)) = core.ui.layout_of(parent) else {
+                                return Vec::new();
+                            };
+                            x += dx;
+                            y += dy;
+                            parent = core.ui.node_parent(parent);
+                        }
+                        inp.map_capture_rect = Some([x, y, w, h]);
+                        let mut events = Vec::with_capacity(inp.map_events.len() * 6);
+                        for [px, py, down, wheel] in inp.map_events.drain(..) {
+                            events.extend([px - x, py - y, w, h, down, wheel]);
+                        }
+                        events
+                    })?;
                 api.set("pollMapGesture", f)?;
             }
 

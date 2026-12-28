@@ -131,19 +131,19 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         if (Main.dedServ) return;
 
-        // Input updates can outnumber draws. Consume the whole press, including
-        // repeats after the book has closed, without taking the next inventory key.
-        if (!Keyboard.GetState().IsKeyDown(Keys.Escape) && !Main.keyState.IsKeyDown(Keys.Escape))
-            _handlingEscape = false;
-        else if (AkashicBridge.IsOpen || _handlingEscape)
+        // Main.keyState can lag behind the physical key on release. A closed
+        // book must leave the next inventory press entirely to Terraria.
+        bool escape = Keyboard.GetState().IsKeyDown(Keys.Escape);
+        if (!escape) _handlingEscape = false;
+        if (!AkashicBridge.IsOpen) return;
+        if (escape)
         {
-            HandleEscape();
             PlayerInput.Triggers.Current.Inventory = false;
             PlayerInput.Triggers.JustPressed.Inventory = false;
+            HandleEscape();
             return;
         }
 
-        if (!AkashicBridge.IsOpen) return;
         PlayerInput.LockVanillaMouseScroll("AkashicGrimoire");
         PlayerInput.WritingText = true;
     }

@@ -117,7 +117,7 @@ def verify():
     tick()
     dragged = frame("drag")
     x, y = marker(dragged)
-    # 512x256 map texels round to the nearest pixel before 2x scaling.
+    # Texture tiles and the physical framebuffer round independently.
     assert abs(x - anchor[0] + 100) <= 2 and abs(y - anchor[1] + 60) <= 2
     mouse(425, 155)
     tick()
@@ -136,6 +136,17 @@ def verify():
     click(741, 116)
     via_button = frame("full-after-minus")
     assert not ImageChops.difference(atlas.crop(area), via_button.crop(area)).convert("RGB").getbbox()
+    click(806, 116)
+    click(150, 208)
+    ore = frame("ore-switch")
+    zoom_label = (1512, 214, 1582, 252)
+    assert not ImageChops.difference(atlas.crop(zoom_label), ore.crop(zoom_label)).convert("RGB").getbbox()
+    click(806, 116)
+    click(655, 32)
+    frame("tracker")
+    click(505, 32)
+    back = frame("ore-return")
+    assert not ImageChops.difference(ore.crop(area), back.crop(area)).convert("RGB").getbbox()
     print(f"2160x1520, toolbar 6 x 48px, anchor {anchor}, drag {(x, y)}, release stable")
 
 

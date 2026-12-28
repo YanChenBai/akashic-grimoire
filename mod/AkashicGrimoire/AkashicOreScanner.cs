@@ -18,8 +18,8 @@ public static class AkashicOreScanner
 {
     public const int GridW = 144;
     public const int GridH = 56;
-    public const int BiomeW = 256;
-    public const int BiomeH = 112;
+    public const int BiomeW = 512;
+    public const int BiomeH = 224;
 
     internal sealed class OreSpec
     {
@@ -195,7 +195,7 @@ public static class AkashicOreScanner
 
     private static string ReadFog(int maxX, int maxY, bool isMultiplayerClient, byte[] tileBiomeClass, CancellationToken token)
     {
-        // Coarse 256x112 terrain/biome vote table (only counts explored tiles where Main.Map[x,y].Light > 0!)
+        // Local terrain/biome vote table (only counts explored tiles where Main.Map[x,y].Light > 0!)
         int[] biomeVotes = new int[BiomeW * BiomeH * 11];
         int[] exploredCounts = new int[BiomeW * BiomeH];
         int surfaceTileY = (int)Main.worldSurface;

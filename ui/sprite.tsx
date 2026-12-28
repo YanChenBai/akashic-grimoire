@@ -76,7 +76,7 @@ export function OrePin(props: { rank: number }) {
   );
 }
 
-/** Renders the interactive 512x256 parchment ore/treasure map with cursor-anchored wheel zoom & left-drag pan. */
+/** Renders the interactive 1536x768 parchment ore/treasure map with cursor-anchored wheel zoom & left-drag pan. */
 export function OreHeatmapCanvas(props: {
   oreId: string;
   rev: number;
@@ -87,7 +87,7 @@ export function OreHeatmapCanvas(props: {
   centerY: number;
   onViewChange: (zoom: number, cx: number, cy: number) => void;
 }) {
-  let imgId = 0;
+  const tiles: number[] = [];
   let hostId = 0;
   let alive = true;
   const gesture = new MapGesture();
@@ -104,26 +104,27 @@ export function OreHeatmapCanvas(props: {
     if (!alive || hostId === 0) return;
 
     const ops = getOps();
-    if (imgId === 0) imgId = attachNativeImage(hostId);
-    const info = oreId ? renderOreMapInfo(oreId, zoom, cx, cy) : null;
-    if (!info) {
-      ops.setImage(imgId, -1);
-      ops.setProp(imgId, P_DISPLAY, 1);
-      return;
+    const handles = oreId ? renderOreMapInfo(oreId, zoom, cx, cy) : [];
+    // Round shared edges once so adjacent textures meet even at odd widths.
+    const split = Math.round(h * 2 / 3);
+    for (let i = 0; i < 6; i++) {
+      const id = tiles[i] ?? (tiles[i] = attachNativeImage(hostId));
+      const col = i % 3;
+      const left = Math.round(w * col / 3);
+      ops.setProp(id, P_INSET_L, left);
+      ops.setProp(id, P_INSET_T, i < 3 ? 0 : split);
+      ops.setProp(id, P_WIDTH, Math.round(w * (col + 1) / 3) - left);
+      ops.setProp(id, P_HEIGHT, i < 3 ? split : h - split);
+      ops.setProp(id, P_DISPLAY, handles.length === 6 ? 0 : 1);
+      ops.setImage(id, handles[i] ?? -1);
     }
-    ops.setProp(imgId, P_INSET_L, 0);
-    ops.setProp(imgId, P_INSET_T, 0);
-    ops.setProp(imgId, P_WIDTH, w);
-    ops.setProp(imgId, P_HEIGHT, h);
-    ops.setProp(imgId, P_DISPLAY, 0);
-    ops.setImage(imgId, info.handle);
   };
 
   createRenderEffect(paint);
 
   onFrame(() => {
-    if (!alive || imgId <= 0) return;
-    const events = pollMapGesture(imgId);
+    if (!alive || !tiles.length) return;
+    const events = pollMapGesture(tiles[0]!, props.width, props.height);
     if (!events.length) return;
     const view = gesture.apply(props.zoom, props.centerX, props.centerY, events);
     props.onViewChange(...view);
@@ -132,10 +133,7 @@ export function OreHeatmapCanvas(props: {
   onCleanup(() => {
     alive = false;
     pollMapGesture(-1);
-    if (imgId > 0) {
-      getOps().destroyNode(imgId);
-      imgId = 0;
-    }
+    for (const id of tiles) getOps().destroyNode(id);
   });
 
   return (

@@ -116,9 +116,9 @@ public partial class AkashicOverlaySystem
 
         var primaryTarget = target ?? materialTarget;
         int coordinates = showCoordinates ? coordinateRow * (primaryTarget.HasValue ? 2 : 1) : 0;
-        int body = target.HasValue ? 26 : 0;
+        int body = target.HasValue && !showCoordinates ? 26 : 0;
         foreach (var row in _missing) body += row.Target.HasValue ? 44 : 26;
-        if (body == 0) body = 26;
+        if (body == 0 && !target.HasValue) body = 26;
         int height = header + coordinates + (_hudCollapsed ? 0 : body) + 4;
         bool collapsed = _hudCollapsed;
         var pos = PositionTracker(width, height, header);
@@ -151,13 +151,13 @@ public partial class AkashicOverlaySystem
         if (_hudCollapsed) return;
 
         rowY += 2;
-        if (target is { } location)
+        if (!showCoordinates && target is { } location)
         {
-            Label(showCoordinates ? location.Direction(tx, ty) : location.Label,
+            Label(location.Direction(tx, ty),
                 x + 12, rowY, width - 24, Gold, .78f);
             rowY += 26;
         }
-        else if (_missing.Count == 0)
+        else if (!target.HasValue && _missing.Count == 0)
         {
             string status = direct ? (have >= need ? "采集目标已达成" : $"还需采集 {need - have} 个") : "合成材料已备齐";
             Label(status, x + 12, rowY, width - 24, accent, .78f);
