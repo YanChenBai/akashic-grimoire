@@ -111,6 +111,8 @@ export interface ItemDetail {
   station?: string | null;
   tree: TreeNode[];
   totalMaterials: MaterialTotal[];
+  /** 世界里直接能找到，配方只是另一种来路 */
+  gathered: boolean;
 }
 
 export interface TrackedMaterial {

@@ -103,6 +103,30 @@ impl Catalog {
         Some(recipe)
     }
 
+    /// The recipe that breaks an ingredient down further. A vanilla material is found in
+    /// the world even when a mod can also turn its own material into it, as Calamity does
+    /// with fallen stars; bars are the exception, they are smelted from that material.
+    pub(super) fn ingredient_recipe(&self, id: &str) -> Option<&RawRecipe> {
+        self.forward_recipe(id).filter(|_| !self.is_gathered(id))
+    }
+
+    pub(super) fn is_gathered(&self, id: &str) -> bool {
+        let Some(item) = self.item(id) else {
+            return false;
+        };
+        let Some([only]) = self.recipes.get(id).map(|r| r.ingredients.as_slice()) else {
+            return false;
+        };
+        item.mod_key == "vanilla"
+            && item.category == "material"
+            && !item.en_name.ends_with("Bar")
+            && only
+                .item_id
+                .as_deref()
+                .and_then(|source| self.item(source))
+                .is_some_and(|source| source.mod_key != "vanilla")
+    }
+
     fn uses(&self, id: &str) -> impl Iterator<Item = &CatalogItem> {
         self.used_in
             .get(id)
@@ -195,7 +219,7 @@ impl Catalog {
         if depth >= MAX_ORE_DEPTH {
             return;
         }
-        if let Some(recipe) = self.forward_recipe(id) {
+        if let Some(recipe) = self.ingredient_recipe(id) {
             for next in recipe
                 .ingredients
                 .iter()
@@ -204,6 +228,16 @@ impl Catalog {
                 self.collect_ores(next, ores, depth + 1, seen, found);
             }
         }
+    }
+}
+
+/// Where a material lies in the world. The game has no drop table to export for these.
+pub(super) fn found_in_world(item_type: i32) -> Option<&'static str> {
+    match item_type {
+        29 => Some("在地下找到水晶之心，用镐敲下"),
+        75 => Some("夜晚从天上掉落，日出后消失"),
+        182 => Some("在地下挖钻石矿，或种钻石树"),
+        _ => None,
     }
 }
 
@@ -264,6 +298,51 @@ mod tests {
             .collect();
         assert_eq!(names, ["木平台", "铜镐"]);
         assert_eq!(catalog.upgrades("Vanilla:Ore")[0].uses, 1);
+    }
+
+    #[test]
+    fn a_mod_conversion_does_not_replace_a_vanilla_material() {
+        let root = std::env::temp_dir().join("akashic_lookup_gathered");
+        fs::create_dir_all(root.join("data")).unwrap();
+        let _ = fs::remove_file(root.join("data/catalog.cache.bin"));
+        let item = |id: &str, kind: i32, name: &str, owner: &str| {
+            serde_json::json!({"id": id, "type": kind, "name": name, "enName": id, "mod": owner,
+                "modName": owner, "category": "material"})
+        };
+        let from = |id: &str, count: u32| {
+            serde_json::json!({"station": "铁砧",
+                "ingredients": [{"itemId": id, "name": id, "count": count}]})
+        };
+        let json = serde_json::json!({
+            "items": [
+                item("FallenStar", 75, "坠落之星", "vanilla"),
+                item("Soot", 5001, "凋星微尘", "calamity"),
+                item("HallowedBar", 1225, "神圣锭", "vanilla"),
+                item("HallowedOre", 5002, "神圣矿", "calamity"),
+                item("Flare", 5003, "风暴信号弹", "thorium"),
+                item("Blade", 5004, "圣剑", "thorium"),
+            ],
+            "recipes": {
+                "FallenStar": from("Soot", 5),
+                "HallowedBar": from("HallowedOre", 4),
+                "Flare": from("FallenStar", 1),
+                "Blade": from("HallowedBar", 2),
+            }
+        });
+        fs::write(root.join("data/catalog.json"), json.to_string()).unwrap();
+        let catalog = Catalog::load_from_resource_root(&root);
+
+        let flare = catalog.detail("Flare").unwrap();
+        assert!(flare.tree[0].children.is_empty());
+        assert_eq!(flare.total_materials[0].name, "坠落之星");
+        let blade = catalog.detail("Blade").unwrap();
+        assert_eq!(blade.total_materials[0].name, "神圣矿");
+        // Its own page still shows the conversion, after the usual way to get it.
+        let star = catalog.detail("FallenStar").unwrap();
+        assert!(star.gathered);
+        assert_eq!(star.tree[0].name, "凋星微尘");
+        assert!(star.sources[0].text.contains("天上"));
+        assert_eq!(star.sources.last().unwrap().kind, "craft");
     }
 
     #[test]

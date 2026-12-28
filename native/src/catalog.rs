@@ -153,6 +153,8 @@ pub(crate) struct ItemDetail {
     pub station: Option<String>,
     pub tree: Vec<TreeNode>,
     pub total_materials: Vec<MaterialTotal>,
+    /// Found in the world; the recipe is only another way to get it.
+    pub gathered: bool,
 }
 
 type CharIndex = HashMap<char, Vec<u32>>;
@@ -831,7 +833,17 @@ impl Catalog {
         let mut total_materials: Vec<MaterialTotal> = totals_map.into_values().collect();
         total_materials.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
 
+        let gathered = self.is_gathered(id);
         let mut sources = it.sources.clone();
+        if let Some(text) = lookup::found_in_world(it.item_type) {
+            sources.insert(
+                0,
+                ItemSource {
+                    kind: "info".to_owned(),
+                    text: text.to_owned(),
+                },
+            );
+        }
         if let Some(rec) = recipe {
             let text = if rec.station.is_empty() || rec.station == "徒手合成" {
                 "徒手合成".to_owned()
@@ -840,8 +852,9 @@ impl Catalog {
             };
             // The export lists only alternative recipes as sources.
             if !sources.iter().any(|s| s.text == text) {
+                let place = if gathered { sources.len() } else { 0 };
                 sources.insert(
-                    0,
+                    place,
                     ItemSource {
                         kind: "craft".to_owned(),
                         text,
@@ -874,6 +887,7 @@ impl Catalog {
             station: forward.map(|r| r.station.clone()),
             tree,
             total_materials,
+            gathered,
         })
     }
 
@@ -928,7 +942,7 @@ impl Catalog {
         if let Some(item) = linked
             && depth < 4
             && !ancestors.contains(&item.id)
-            && let Some(rec) = self.forward_recipe(&item.id)
+            && let Some(rec) = self.ingredient_recipe(&item.id)
         {
             station = Some(rec.station.clone());
             let mut next = ancestors.clone();
@@ -965,7 +979,7 @@ impl Catalog {
         if let Some(item) = linked
             && depth < 7
             && !ancestors.contains(&item.id)
-            && let Some(rec) = self.forward_recipe(&item.id)
+            && let Some(rec) = self.ingredient_recipe(&item.id)
             && !rec.ingredients.is_empty()
         {
             let mut next = ancestors.clone();

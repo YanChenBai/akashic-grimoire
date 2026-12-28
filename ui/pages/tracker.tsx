@@ -61,7 +61,7 @@ function GoalDetail(props: { goal: TrackedGoal }) {
   const steps = createMemo<Step[]>(() => lacking().map((material) => {
     const ore = app.oreFor(material);
     const detail = material.id ? getItemDetail(material.id) : null;
-    const crafted = Boolean(detail?.tree.length);
+    const crafted = Boolean(detail?.tree.length && !detail.gathered);
     const target = ore ? ore.itemName : material.name;
     const ref = ore ? itemRef(ore.itemName) : null;
     const missing = material.count - app.have(material.itemType);

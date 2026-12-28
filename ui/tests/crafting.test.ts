@@ -21,11 +21,14 @@ test("shared ingredients are consumed once and surplus is visible", () => {
   expect(planCraft(recipe, { 1: 42 }, rules, () => []).materials[0]?.available).toBe(42);
 });
 
-test("owned intermediates skip their entire branch and batches share leftovers", () => {
+test("owned intermediates are listed instead of their branch and batches share leftovers", () => {
   const recipe = target([item(2, 3, [item(1, 4)]), item(2, 1, [item(1, 4)])]);
   const batches = { ...rules, yields: { 2: 3 } };
-  expect(planCraft(recipe, { 2: 4 }, batches, () => []).materials).toEqual([]);
-  expect(planCraft(recipe, { 2: 1 }, batches, () => []).materials[0]?.count).toBe(4);
+  const list = (counts: Record<number, number>) => planCraft(recipe, counts, batches, () => []).materials.map((need) => [need.itemType, need.available, need.count]);
+  expect(list({ 2: 4 })).toEqual([[2, 4, 4]]);
+  expect(list({ 2: 9 })).toEqual([[2, 9, 4]]);
+  expect(list({ 2: 1 })).toEqual([[1, 0, 4], [2, 1, 1]]);
+  expect(list({})).toEqual([[1, 0, 8]]);
 });
 
 test("substitutes are restricted to the recipe accepting their group", () => {

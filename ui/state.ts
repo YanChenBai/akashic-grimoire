@@ -304,7 +304,7 @@ export const app = createRoot(() => {
     if (!item || !counts) return null;
     const cache = deepRecipes();
     return planCraft(item, counts, rules(), (id) => {
-      if (!cache.has(id)) cache.set(id, getItemDetail(id)?.tree ?? []);
+      if (!cache.has(id)) cache.set(id, partsOf(id));
       return cache.get(id)!;
     });
   });
@@ -318,14 +318,19 @@ export const app = createRoot(() => {
   };
   const goalOf = (id: string) => goals().find((goal) => goal.id === id);
   const isGathering = (goal: TrackedGoal) => goal.materials.length === 1 && goal.materials[0]!.itemType === goal.itemType;
+  /** 继续往下拆的配方。世界里能直接找到的材料到此为止。 */
+  const partsOf = (id: string) => {
+    const item = getItemDetail(id);
+    return item && !item.gathered ? item.tree : [];
+  };
   const craftMaterials = (item: ItemDetail, quantity: number) =>
-    planCraft(item, stock() ?? {}, rules(), (id) => getItemDetail(id)?.tree ?? [], quantity).materials
+    planCraft(item, stock() ?? {}, rules(), partsOf, quantity).materials
       .map(({ id, name, itemType, count }) => ({ id, name, itemType, count }));
   const addGoal = (id: string) => {
     const item = getItemDetail(id);
     if (!item || goalOf(id)) return;
     playClick();
-    const needed = item.tree.length ? craftMaterials(item, 1) : [{ id, itemType: item.itemType, name: item.name, count: 1 }];
+    const needed = partsOf(id).length ? craftMaterials(item, 1) : [{ id, itemType: item.itemType, name: item.name, count: 1 }];
     const active = !goals().some((goal) => goal.active);
     saveGoals([...goals(), { id, itemType: item.itemType, name: item.name, materials: needed, active }]);
     setGoalId(id);
