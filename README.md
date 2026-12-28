@@ -22,6 +22,8 @@
 
 ## 安装
 
+从旧版本升级时，退出游戏后可双击 [Remove-OldAkashicGrimoire.cmd](tools/cleanup/Remove-OldAkashicGrimoire.cmd)。请将同目录的 .ps1 脚本一起保留。确认清单后，工具会将识别出的旧文件移到 tModLoader 同级的 AkashicBackups 目录，保留存档、设置和图标缓存。遇到入口点错误时，请同时更新客户端的 .tmod、DLL 和 ui.pkb。
+
 源码仓库不包含编译产物、第三方模组或世界存档。已有客户端安装包时，可在退出游戏后运行包内的 `一键安装.bat`，也可以按下方目录手动安装。从源码构建请跳到[开发与构建](#开发与构建)。
 
 ### Windows 客户端
