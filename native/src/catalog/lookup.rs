@@ -105,7 +105,18 @@ impl Catalog {
 
     /// The recipe that breaks an ingredient down further.
     pub(super) fn ingredient_recipe(&self, id: &str) -> Option<&RawRecipe> {
-        self.forward_recipe(id).filter(|recipe| !recipe.convert)
+        self.forward_recipe(id)
+            .filter(|recipe| !self.is_gathered(id, recipe))
+    }
+
+    /// Whether the usual way to get it is to pick it up, not to craft it. Data exported
+    /// before `convert` existed must not break such a material down either.
+    pub(super) fn is_gathered(&self, id: &str, recipe: &RawRecipe) -> bool {
+        recipe.convert
+            || self
+                .by_id
+                .get(id)
+                .is_some_and(|&at| found_in_world(self.items[at].item_type).is_some())
     }
 
     fn uses(&self, id: &str) -> impl Iterator<Item = &CatalogItem> {
@@ -294,37 +305,41 @@ mod tests {
             serde_json::json!({"station": "铁砧",
                 "ingredients": [{"itemId": id, "name": id, "count": count}]})
         };
-        let json = serde_json::json!({
-            "items": [
-                item("FallenStar", 75, "坠落之星", "vanilla"),
-                item("Soot", 5001, "凋星微尘", "calamity"),
-                item("HallowedBar", 1225, "神圣锭", "vanilla"),
-                item("HallowedOre", 5002, "神圣矿", "calamity"),
-                item("Flare", 5003, "风暴信号弹", "thorium"),
-                item("Blade", 5004, "圣剑", "thorium"),
-            ],
-            "recipes": {
-                "FallenStar": {"station": "铁砧", "convert": true,
-                    "ingredients": [{"itemId": "Soot", "name": "Soot", "count": 5}]},
-                "HallowedBar": from("HallowedOre", 4),
-                "Flare": from("FallenStar", 1),
-                "Blade": from("HallowedBar", 2),
-            }
-        });
-        fs::write(root.join("data/catalog.json"), json.to_string()).unwrap();
-        let catalog = Catalog::load_from_resource_root(&root);
+        // Older exports do not mark the conversion.
+        for convert in [true, false] {
+            let _ = fs::remove_file(root.join("data/catalog.cache.bin"));
+            let json = serde_json::json!({
+                "items": [
+                    item("FallenStar", 75, "坠落之星", "vanilla"),
+                    item("Soot", 5001, "凋星微尘", "calamity"),
+                    item("HallowedBar", 1225, "神圣锭", "vanilla"),
+                    item("HallowedOre", 5002, "神圣矿", "calamity"),
+                    item("Flare", 5003, "风暴信号弹", "thorium"),
+                    item("Blade", 5004, "圣剑", "thorium"),
+                ],
+                "recipes": {
+                    "FallenStar": {"station": "铁砧", "convert": convert,
+                        "ingredients": [{"itemId": "Soot", "name": "Soot", "count": 5}]},
+                    "HallowedBar": from("HallowedOre", 4),
+                    "Flare": from("FallenStar", 1),
+                    "Blade": from("HallowedBar", 2),
+                }
+            });
+            fs::write(root.join("data/catalog.json"), json.to_string()).unwrap();
+            let catalog = Catalog::load_from_resource_root(&root);
 
-        let flare = catalog.detail("Flare").unwrap();
-        assert!(flare.tree[0].children.is_empty());
-        assert_eq!(flare.total_materials[0].name, "坠落之星");
-        let blade = catalog.detail("Blade").unwrap();
-        assert_eq!(blade.total_materials[0].name, "神圣矿");
-        // Its own page still shows the conversion, after the usual way to get it.
-        let star = catalog.detail("FallenStar").unwrap();
-        assert!(star.gathered);
-        assert_eq!(star.tree[0].name, "凋星微尘");
-        assert!(star.sources[0].text.contains("天上"));
-        assert_eq!(star.sources.last().unwrap().kind, "craft");
+            let flare = catalog.detail("Flare").unwrap();
+            assert!(flare.tree[0].children.is_empty());
+            assert_eq!(flare.total_materials[0].name, "坠落之星");
+            let blade = catalog.detail("Blade").unwrap();
+            assert_eq!(blade.total_materials[0].name, "神圣矿");
+            // Its own page still shows the conversion, after the usual way to get it.
+            let star = catalog.detail("FallenStar").unwrap();
+            assert!(star.gathered);
+            assert_eq!(star.tree[0].name, "凋星微尘");
+            assert!(star.sources[0].text.contains("天上"));
+            assert_eq!(star.sources.last().unwrap().kind, "craft");
+        }
     }
 
     #[test]

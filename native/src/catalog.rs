@@ -840,7 +840,7 @@ impl Catalog {
         let mut total_materials: Vec<MaterialTotal> = totals_map.into_values().collect();
         total_materials.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
 
-        let gathered = recipe.is_some_and(|recipe| recipe.convert);
+        let gathered = recipe.is_some_and(|recipe| self.is_gathered(&it.id, recipe));
         let mut sources = it.sources.clone();
         if let Some(text) = lookup::found_in_world(it.item_type) {
             sources.insert(
