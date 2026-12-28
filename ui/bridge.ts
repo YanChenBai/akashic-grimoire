@@ -360,6 +360,8 @@ export type GameEvent =
     y?: number;
     worldId?: number;
     defeatedBosses?: string[];
+    /** 上次同步后打完的 Boss；一个编号下有几个分开打的 Boss 时，part 是打的那个 */
+    bossKills?: { boss: string; part?: string | null; time: string }[];
     enabledMods?: string[];
     presentTownNpcs?: string[];
     /** 背包里镐力最高的镐 */

@@ -37,6 +37,7 @@ public class AkashicPlayer : ModPlayer
         // Pre-warm PocketJS runtime, catalog binary cache, CJK fonts, and first frame in background
         AkashicBridge.PrewarmAsync();
         _lastState = null;
+        AkashicBossKills.Clear();
         AkashicOreNetSync.EnterWorld();
     }
 
@@ -95,9 +96,12 @@ public class AkashicPlayer : ModPlayer
         };
 
         string state = JsonSerializer.Serialize(stateObj);
-        if (_lastState == state) return;
+        var kills = AkashicBossKills.Take();
+        if (_lastState == state && kills.Length == 0) return;
         _lastState = state;
-        AkashicBridge.PushState(state);
+        // In one message with the progress, so that a first kill is not also seen as a new flag.
+        AkashicBridge.PushState(kills.Length == 0 ? state
+            : $"{state[..^1]},\"bossKills\":{JsonSerializer.Serialize(kills)}}}");
     }
 
     private static void LookupHoveredTarget()

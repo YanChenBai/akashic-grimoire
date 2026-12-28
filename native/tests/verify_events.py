@@ -12,6 +12,7 @@ from pathlib import Path
 from verify_map import TABS, click, dll, frame, mouse, pkb, push, root, same, tick
 
 TABS["npcs"] = (601, 31)
+TABS["events"] = (751, 31)
 PAGE = (154, 120, 2008, 1390)
 MAP = (610, 470, 2000, 900)
 
@@ -78,6 +79,25 @@ def verify(world):
     push({"type": "lookup", "target": {"kind": "npc", "name": "僵尸", "mod": "CalamityMod"}})
     tick(12)
     assert not same(vanilla, frame("lookup-monster-mod"), PAGE)
+
+    # Every kill is recorded, also of a boss that was beaten before.
+    click(*TABS["events"])
+    boss = {"type": "state", "worldId": world["worldId"], "enabledMods": [], "presentTownNpcs": []}
+    kill = {"boss": "eye_of_cthulhu", "part": None, "time": "20:15"}
+    empty = frame("kills-none")
+    push({**boss, "defeatedBosses": ["eye_of_cthulhu"], "bossKills": [kill]})
+    tick(12)
+    first = frame("kills-first")
+    assert not same(empty, first, PAGE), "The first kill must be recorded"
+    push({**boss, "defeatedBosses": ["eye_of_cthulhu"]})
+    tick(12)
+    assert same(first, frame(), PAGE), "Progress alone is no kill"
+    push({**boss, "defeatedBosses": ["eye_of_cthulhu"], "bossKills": [kill, kill]})
+    tick(12)
+    assert not same(first, frame("kills-again"), PAGE), "Later kills must be counted"
+    push({**boss, "defeatedBosses": ["eye_of_cthulhu"], "bossKills": [{"boss": "mech_bosses", "part": "毁灭者", "time": "20:31"}]})
+    tick(12)
+    frame("kills-part")
 
     # Walking with the map open stays smooth although every compass turns.
     click(*TABS["ores"])

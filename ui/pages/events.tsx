@@ -45,13 +45,13 @@ function tell(event: EventRecord): Told {
   }
   if (event.kind === "boss") {
     const boss = bossOf(name);
-    const later = app.events().filter((other) => other.kind === "boss" && other.key > event.key).length;
     const total = ALL_BOSSES.filter((entry) => app.worldDefeated()[entry.id]).length;
     return {
       icon: <BossIcon bossId={name} size={34} />,
-      name: boss?.name ?? name,
+      name: event.part ?? boss?.name ?? name,
       mod: boss && modStyle(boss.modKey),
-      note: `第 ${Math.max(1, total - later)} 个讨伐的 Boss，共 ${ALL_BOSSES.length} 个`,
+      note: (event.rank ? `第 ${event.rank} 个讨伐的 Boss，共 ${ALL_BOSSES.length} 个` : `已讨伐 ${total} / ${ALL_BOSSES.length} 个 Boss`)
+        + (event.count > 1 ? ` · 这次进世界后打过 ${event.count} 次` : ""),
       actions: <Button label="看 Boss 流程" onPress={() => app.openBoss(name)} />,
     };
   }

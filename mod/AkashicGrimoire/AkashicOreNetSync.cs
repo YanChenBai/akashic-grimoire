@@ -43,7 +43,7 @@ public sealed class AkashicOreBosses : GlobalNPC
 
 public sealed class AkashicOreNetSync : ModSystem
 {
-    private enum Message : byte { RequestSnapshot, RequestRescan, Full, Delta }
+    private enum Message : byte { RequestSnapshot, RequestRescan, Full, Delta, BossKill }
     private const int Chunk = 48 * 1024;
     private static AkashicOreNetSync Instance => ModContent.GetInstance<AkashicOreNetSync>();
     private readonly HashSet<int> dirty = new();
@@ -315,6 +315,15 @@ public sealed class AkashicOreNetSync : ModSystem
         }
     }
 
+    internal static void SendKill(string boss, int npcType)
+    {
+        var packet = Instance.Mod.GetPacket();
+        packet.Write((byte)Message.BossKill);
+        packet.Write(boss);
+        packet.Write(npcType);
+        packet.Send();
+    }
+
     internal static void Receive(BinaryReader reader, int who)
     {
         var sync = Instance;
@@ -334,6 +343,8 @@ public sealed class AkashicOreNetSync : ModSystem
         }
         if (Main.netMode == NetmodeID.MultiplayerClient && kind is Message.Full or Message.Delta)
             sync.ReadFragment(reader, kind);
+        else if (Main.netMode == NetmodeID.MultiplayerClient && kind == Message.BossKill)
+            AkashicBossKills.Add(reader.ReadString(), reader.ReadInt32());
     }
 
     private void ReadFragment(BinaryReader reader, Message kind)

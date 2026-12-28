@@ -60,6 +60,10 @@ export interface EventRecord {
   /** 物品名、Boss id 或 NPC 名 */
   subject: string;
   count: number;
+  /** 这个 Boss 条目里实际打的那个，例如机械三王里的毁灭者 */
+  part?: string;
+  /** 首次打败时，是这个世界第几个 */
+  rank?: number;
 }
 
 export const ALL_SOURCES = 0b11111;
@@ -156,9 +160,10 @@ export const app = createRoot(() => {
 
   const [events, setEvents] = createSignal<EventRecord[]>([]);
   let eventKey = 0;
-  const record = (kind: EventKind, subject: string) => setEvents((list) => {
-    const again = kind === "look" ? list.find((event) => event.kind === "look" && event.subject === subject) : undefined;
-    const next = { key: ++eventKey, time: clock(), kind, subject, count: (again?.count ?? 0) + 1 };
+  /** 反复查同一件物品、打同一个 Boss 只占一条，写明次数。 */
+  const record = (kind: EventKind, subject: string, extra: { time?: string; part?: string; rank?: number } = {}) => setEvents((list) => {
+    const again = kind === "look" || kind === "boss" ? list.find((event) => event.kind === kind && event.subject === subject && event.part === extra.part) : undefined;
+    const next = { key: ++eventKey, kind, subject, count: (again?.count ?? 0) + 1, part: extra.part, rank: extra.rank ?? again?.rank, time: extra.time ?? clock() };
     return [next, ...list.filter((event) => event !== again)].slice(0, MAX_EVENTS);
   });
 
@@ -426,8 +431,14 @@ export const app = createRoot(() => {
         if (event.enabledMods) setEnabledMods(event.enabledMods);
         if (event.defeatedBosses) {
           const before = worldDefeated();
-          // 进世界时的进度是旧事，只记之后新打的
-          if (!joined) for (const id of event.defeatedBosses) if (!before[id]) record("boss", id);
+          const kills = event.bossKills ?? [];
+          let rank = Object.keys(before).length;
+          // 进世界时的进度是旧事，那时分不出哪个是第一次打
+          const first = joined ? [] : event.defeatedBosses.filter((id) => !before[id]);
+          const ranks = new Map(first.map((id) => [id, ++rank]));
+          for (const { boss, part, time } of kills) record("boss", boss, { time, part: part ?? undefined, rank: ranks.get(boss) });
+          // 进度变了却没收到击杀：几个都打完才算的，或者击杀发生在别处
+          for (const id of first) if (!events().some((one) => one.kind === "boss" && one.subject === id)) record("boss", id, { rank: ranks.get(id) });
           setWorldDefeated(Object.fromEntries(event.defeatedBosses.map((id) => [id, true])));
         }
         if (event.presentTownNpcs) {
