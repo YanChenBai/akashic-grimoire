@@ -1,43 +1,67 @@
-<div align="center">
-  <img src="mod/AkashicGrimoire/icon.png" width="88" alt="阿卡西魔典">
-  <h1>阿卡西魔典 · AkashicGrimoire</h1>
-  <p>在 Terraria 里查配方、找矿脉、追踪下一件装备。</p>
-  <p><strong>v0.0.1</strong> · tModLoader 1.4.4 · Windows x64 客户端 · Windows / Linux 独立服务器</p>
-</div>
+<p align="center">
+  <img src="docs/brand/readme-banner.png" alt="阿卡西魔典：查配方，找矿脉，追踪下一件装备。" width="1600" />
+</p>
 
-## 从一件物品开始
+<p align="center">
+  Terraria 的随身百科模组：查物品从哪来、能做成什么，看世界里的矿在哪，<br />
+  合上书后由悬浮窗带你去挖。
+</p>
 
-把鼠标悬停在物品上，按 **K** 打开详情。沿合成树展开缺少的材料，把想做的装备加入清单，再为需要采集的材料打开地脉占卜。合上书后，浮窗会继续显示目标进度、当前坐标和目的地方向。
+<p align="center">
+  <a href="#安装">安装</a>
+  ·
+  <a href="#怎么用">怎么用</a>
+  ·
+  <a href="#开发">开发</a>
+</p>
 
-| 功能 | 用法 |
-| --- | --- |
-| 物品图鉴 | 按名称、拼音或描述搜索，按模组来源、分类和职业筛选。来源支持多选。 |
-| 合成树 | 向下查看原料、合成站和材料缺口，向上查看可以做成哪些物品。 |
-| 地脉占卜 | 地图直接标出每一块矿。滚轮以鼠标为中心缩放，最大 32×，放大后能看清单个方块。左键拖动，「定位我」回到玩家，「复位」看全图。悬停矿块会显示这一片的矿量和方位，下方列出推荐矿区，点一下地图就移过去。点击「加入追踪」把当前矿物加入清单，浮窗指向最近的一块。想挖指定的那块，就在地图上点它，再点「追踪这一处」：浮窗会一直指向它，挖掉后接着指向同一片里剩下的，挖完再回到最近的一块。 |
-| 流程 | 分为 Boss 流程、矿物流程、角色成长、新手路线和入侵事件，结合原版、灾厄和瑟银。根据当前世界的进度标出「现在可做」的步骤，矿物流程按镐力分层，并列出每一层可做的镐。 |
-| 追踪清单 | 在列表中编辑数量、切换追踪或移除目标。目标或材料有对应矿区时，点击「占卜」打开地图。 |
-| 职业、模组与城镇 | 查阅职业阶段建议、模组手册和城镇 NPC 入住条件。 |
+<p align="center">
+  <img alt="tModLoader 1.4.4" src="https://img.shields.io/badge/tModLoader-1.4.4-4C8255?style=flat" />
+  <img alt="Windows x64" src="https://img.shields.io/badge/client-Windows%20x64-0078D4?style=flat" />
+  <img alt="C#" src="https://img.shields.io/badge/C%23-.NET%208-512BD4?style=flat&logo=dotnet&logoColor=white" />
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-2024-000000?style=flat&logo=rust&logoColor=white" />
+  <img alt="SolidJS" src="https://img.shields.io/badge/SolidJS-1.9-2C4F7C?style=flat&logo=solid&logoColor=white" />
+</p>
 
-**常用操作**　按 **F6** 或输入 `/akashic` 开关魔典。按 **Esc** 先收起筛选浮层，再关闭魔典。拖动浮窗标题栏可移动，单击可折叠。快捷键可在 tModLoader 的按键设置里修改。
+> [!NOTE]
+>
+> 占卜会标出整个世界的矿，包括还没探索的地方。地形仍保持黑色，但矿的位置看得见。联机开服前，先确认大家能接受。
+>
+> 界面目前只有中文。客户端只支持 Windows x64，独立服务器可以用 Windows 或 Linux。
 
-## 随身采集地图
+## 它能做什么？
 
-在追踪清单中点击「追踪」，合上书后即可查看采集进度。多矿物目标可在「下一步」里点「导航到这」选先挖哪种。浮窗左右按钮只在还有至少两种矿物未收齐时出现。收齐当前矿物后会自动转向下一种，收齐全部矿物后会显示其余缺料或合成入口。
+- **物品图鉴**：按名称、拼音、英文名或描述搜索。每件物品都列出获取来源、所需原料、完整合成树，以及它还能做成什么。
+- **地脉占卜**：地图上直接标出每一块矿，最大放大 32 倍。可以跟着推荐矿区走，也可以点选某一块单独追踪。
+- **追踪悬浮窗**：合上书后显示目标进度、方向和小地图。收齐一种矿，自动转向下一种。
+- **流程**：Boss、矿物、角色成长、新手路线和入侵事件五条路线，按当前世界的进度标出现在能做的事。
+- **职业与城镇**：各职业每个阶段的装备建议，城镇 NPC 的入住条件、喜好，以及晶塔的最佳室友搭配。
+- **按 K 直查**：鼠标停在物品、敌怪或 NPC 上按 **K**，直接翻到对应的那一页。
 
-- 小地图以玩家为中心，一个像素对应一格，直接标出矿块，范围固定。金色虚线指向最近的矿，超出边界时显示箭头。悬停地图可查看目标坐标。
-- 浮窗随游戏的界面缩放变化，并记住停靠在屏幕哪一侧，换分辨率后仍在原来的位置。
-- 点击「收起」单独隐藏地图，点击标题折叠浮窗，拖动标题移动浮窗。
-- 矿锭按已注册的原矿冶炼配方折算。先扣除库存中的锭，再按缺口取整计算炉次，合并相同原矿需求。存在多条可用配方时取首条匹配配方。判定依据为当前可用库存，关闭箱子或消耗材料后会重新计算。
+## 模组支持
+
+- [x] **原版**：图鉴、占卜、流程、职业、城镇 NPC
+- [x] **灾厄（Calamity）**：同上，包括灾厄的矿、Boss、NPC 和晶塔
+- [x] **瑟银（Thorium）**：同上，包括瑟银的矿、Boss、NPC 和专属职业
+- [x] **魔法存储（Magic Storage）**：图鉴与手册
+- [x] **其他模组**：物品和配方自动收进图鉴，没有专门的流程和手册
+
+以上模组都不是必需的。没有启用的模组，它的流程和条目会自动隐藏。
 
 ## 安装
 
-从旧版本升级时，退出游戏后可双击 [Remove-OldAkashicGrimoire.cmd](tools/cleanup/Remove-OldAkashicGrimoire.cmd)。请将同目录的 .ps1 脚本一起保留。确认清单后，工具会将识别出的旧文件移到 tModLoader 同级的 AkashicBackups 目录，保留存档、设置和图标缓存。遇到入口点错误时，请同时更新客户端的 .tmod、DLL 和 ui.pkb。
+先启动过一次 tModLoader，然后**退出游戏**，双击安装包里的 `Install.bat`。
 
-源码仓库不包含编译产物、第三方模组或世界存档。已有客户端安装包时，可在退出游戏后运行包内的 `一键安装.bat`，也可以按下方目录手动安装。从源码构建请跳到[开发与构建](#开发与构建)。
+安装脚本会移走旧版、装上新版并启用模组，中途出错会还原到原来的版本。追踪清单、浮窗位置、图鉴和地图数据都会保留。旧版放在 tModLoader 同级的 `AkashicBackups/install-*`，只留最近 3 份。
 
-### Windows 客户端
+> [!TIP]
+>
+> 只想看看会改动什么，在安装包目录运行 `.\Install.bat -DryRun`。tModLoader 的数据不在“文档”目录时，用 `-TmlDir "路径"` 指定。
 
-将下列文件放到“文档”下的 `My Games/Terraria/tModLoader/`，在模组管理中启用 **阿卡西魔典** 并重新加载。更新时一起替换这三个文件。
+<details>
+<summary>手动安装</summary>
+
+把三个文件放到“文档”下的 `My Games/Terraria/tModLoader/`，再到模组管理里启用 **阿卡西魔典**。更新时三个文件要一起换，只换一部分会报入口点错误。
 
 ```text
 tModLoader/
@@ -49,64 +73,122 @@ tModLoader/
         └── ui.pkb
 ```
 
-词典、追踪清单、浮窗位置和地图快照保存在 `AkashicGrimoireHost/resources/data/`。更新时保留这个目录。从旧版本更新后，词典会自动重新导出一次，旧的地图快照需要重新占卜。更换模组组合后，如果词条或物品图标对应不上，可在游戏聊天框输入 `/akashicexport` 重新导出词典并重启游戏。
+</details>
 
 ### 联机与独立服务器
 
-模组使用 `side = Both`。服务器和所有玩家都需要启用同一版本的 `AkashicGrimoire.tmod`。独立服务器只需把该文件放进服务器使用的 `Mods/` 目录，并将 `AkashicGrimoire` 加入已有的 `Mods/enabled.json` 列表。无需安装原生渲染库或 UI 包。
+服务器和所有玩家都要启用同一版本的 `AkashicGrimoire.tmod`。独立服务器只需要这一个文件：放进服务器的 `Mods/`，再把 `AkashicGrimoire` 加进 `Mods/enabled.json`。
 
-- 服务器加载世界后扫描并缓存矿脉和点位，玩家进服时分片接收压缩快照。
-- 采矿和放置方块后按批次同步变化。进入困难模式、砸祭坛或击败相关 Boss 后，自动安排重新扫描。
-- 客户端叠加自己的探索记录。**未探索的地形保持黑色，但资源点位仍然可见。** 开服前请确认这符合团队的探索规则。
+矿脉由服务器扫描后分批发给玩家，挖矿和放置方块会持续同步。进入困难模式、砸祭坛或击败会生成矿的 Boss 后，自动重新扫描。
 
-## 开发与构建
+## 怎么用
 
-| 目录 | 职责 | 产物 |
-| --- | --- | --- |
-| [mod/AkashicGrimoire](mod/AkashicGrimoire) | C# 游戏接入、世界扫描、联机同步和浮窗 | `AkashicGrimoire.tmod` |
-| [ui](ui) | SolidJS 和 PocketJS 书页界面 | `ui/dist/ui.pkb` |
-| [native](native) | Rust 渲染、索引、地图与纹理缓存 | `native/target/release/akashic_grimoire_native.dll` |
+| 操作 | 作用 |
+| --- | --- |
+| **F6** 或 `/akashic` | 打开、关闭魔典 |
+| **K** | 查看鼠标所指的物品、敌怪或 NPC |
+| **Esc** | 先收起筛选菜单，再关闭魔典 |
+| **Ctrl + 滚轮** | 在书上临时调整大小 |
+| `/akashicexport` | 重新导出图鉴，更换模组后词条或图标对不上时使用，之后重启游戏 |
 
-在 Windows 上准备 tModLoader、.NET SDK、Bun、支持 Rust 2024 edition 的工具链和 PowerShell 7。在仓库根目录运行以下命令。
+按键在 tModLoader 的按键设置里修改。模组配置里可以调整书的默认大小（50%–150%），也可以关掉悬浮窗的坐标。
 
-```powershell
-Push-Location ui
-bun install --frozen-lockfile && bun test && bun run build
-Pop-Location
+### 占卜与追踪
 
-Push-Location native
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo build --release
-Pop-Location
+1. 打开「地脉占卜」，在左边选一种矿。滚轮缩放，按住左键拖动。
+2. 点「加入追踪」，悬浮窗会指向离你最近的一块。
+3. 想挖指定的那块，在地图上点它，再点「追踪这一处」。挖掉后接着指向同一片里剩下的，挖完再回到最近的一块。
+
+做装备时，在图鉴里点「加入清单」，悬浮窗会把矿锭折算成还缺的原矿，依次带你去挖。库存包括背包、虚空袋和正在打开的箱子。
+
+悬浮窗可以拖动标题移动，点标题折叠，点「收起」只隐藏地图。以上设置都跟随游戏的界面缩放。
+
+## 开发
+
+需要 Windows、PowerShell 7、tModLoader、.NET SDK、[Bun](https://bun.sh/) 和支持 2024 edition 的 Rust（MSVC 工具链）。
+
+```mermaid
+flowchart LR
+  Game["Terraria / tModLoader"] <--> Mod["C# 模组<br/>扫描 · 联机同步 · 悬浮窗"]
+  Mod <-->|C ABI| Native["Rust 原生库<br/>索引 · 地图 · 软件光栅"]
+  Native <-->|QuickJS| UI["SolidJS 界面<br/>PocketJS"]
+  Native -- RGBA 纹理 --> Mod
 ```
 
-将 `mod/AkashicGrimoire` 复制到 tModLoader 的 `ModSources/`，在「模组开发」菜单编译。也可用以下命令在临时目录构建，按需修改 Steam 安装路径。
+界面在 Rust 库里画成一张纹理，再由 C# 贴到游戏画面上。悬浮窗不经过这一层，直接用游戏自己的绘制。
+
+### 项目结构
+
+- [`mod/AkashicGrimoire`](mod/AkashicGrimoire)：接入游戏、导出图鉴、扫描世界、联机同步和悬浮窗
+- [`mod/tests`](mod/tests)：悬浮窗排版、点击位置和矿块编码的测试，不需要启动游戏
+- [`native`](native)：Rust 渲染、搜索索引、矿脉地图和图标缓存
+- [`ui`](ui)：书页界面，`pages` 是各个页面，`data` 是 Boss、NPC、矿物和流程资料
+- [`tools/install`](tools/install)：安装脚本
+
+### 构建
 
 ```powershell
-$game = "C:\Program Files (x86)\Steam\steamapps\common\tModLoader"
-$stage = Join-Path $env:TEMP ("AkashicGrimoire-" + [guid]::NewGuid())
-$src = Join-Path $stage "ModSources\AkashicGrimoire"
-New-Item -ItemType Directory -Path $src -Force | Out-Null
-Copy-Item "mod\AkashicGrimoire\*" $src -Recurse
+cd ui
+bun install --frozen-lockfile
+bun run build                  # ui/dist/ui.pkb
+
+cd ../native
+cargo build --release          # native/target/release/akashic_grimoire_native.dll
+```
+
+`.tmod` 可以把 `mod/AkashicGrimoire` 放进 `ModSources/`，在游戏的「模组开发」菜单里编译。也可以在仓库根目录用命令行构建：
+
+```powershell
+$game = "C:\Program Files (x86)\Steam\steamapps\common\tModLoader"   # 按实际位置修改
+$stage = Join-Path $env:TEMP "AkashicGrimoire-$([guid]::NewGuid())"
+$src = "$stage\ModSources\AkashicGrimoire"
+New-Item -ItemType Directory $src -Force | Out-Null
+Copy-Item mod\AkashicGrimoire\* $src -Recurse
 Push-Location $game
-dotnet tModLoader.dll -build "$src" -savedirectory "$stage"
+dotnet tModLoader.dll -build $src -savedirectory $stage
 Pop-Location
-Get-Item "$stage\tModLoader\Mods\AkashicGrimoire.tmod"
 ```
 
-悬浮窗排版、各分辨率和界面缩放下的点击位置、矿块数据编码由 `dotnet run --project mod/tests` 检查，不需要启动游戏。
+### 安装与打包
 
-### 无头验证
-
-先进入一个世界，等地脉扫描完成，生成词典和地图快照。安装 [uv](https://docs.astral.sh/uv/) 后，在仓库根目录运行以下命令。默认读取本机的 `AkashicGrimoireHost/resources`，也可将环境变量 `AKASHIC_RESOURCES` 指向包含 `data/` 的测试目录。
+把三个产物放进 `dist/`，运行 [`tools/install/Install.bat`](tools/install/Install.bat) 就能装到本机。要发给别人，把它们和 `tools/install` 里的两个脚本打成一个压缩包：
 
 ```powershell
-uv run --with pillow python -B native/tests/verify_map.py
-uv run --with pillow python -B native/tests/verify_sprites.py
-uv run --with pillow python -B native/tests/verify_events.py
+New-Item -ItemType Directory dist -Force | Out-Null
+Copy-Item "$stage\tModLoader\Mods\AkashicGrimoire.tmod", ui\dist\ui.pkb, native\target\release\akashic_grimoire_native.dll dist
+Compress-Archive -Force -DestinationPath dist\AkashicGrimoire.zip -Path tools\install\*, dist\AkashicGrimoire.tmod, dist\ui.pkb, dist\akashic_grimoire_native.dll
 ```
 
-地图测试以 2160×1520 渲染，检查筛选浮层、鼠标锚点、拖拽、复位，以及标注的方块是否与扫描结果一致。纹理测试模拟游戏回传，检查离屏请求、缓存复用和淘汰。事件测试模拟游戏发来的库存、按 K 直查、走动、挖矿和换世界。真实帧耗时与多人同步仍需在游戏内验证。
+### 检查
 
-### 图标缓存
+| 命令 | 目录 | 内容 |
+| --- | --- | --- |
+| `bun run check` | `ui` | 类型检查 |
+| `bun test` | `ui` | 地图手势与流程资料 |
+| `cargo clippy --all-targets -- -D warnings` | `native` | 静态检查 |
+| `cargo test` | `native` | 索引、矿脉地图与编码 |
+| `dotnet run --project mod/tests` | 根目录 | 悬浮窗、点击换算和矿块编码 |
+| `uv run --with pillow python -B native/tests/verify_map.py` | 根目录 | 地图缩放、拖动、点选，以及标注是否与扫描一致 |
+| `uv run --with pillow python -B native/tests/verify_sprites.py` | 根目录 | 图标请求与缓存 |
+| `uv run --with pillow python -B native/tests/verify_events.py` | 根目录 | 库存、直查、挖矿和换世界 |
 
-书页背景内嵌在原生库中。魔典按可见区域请求物品和 Boss 纹理，每帧最多回读 4 张，累计耗时达到 1 毫秒后停止发起新请求。LRU 缓存最多保留 384 张图标，解码后的 RGBA 像素上限为 24 MiB，不含游戏自身纹理、书页和临时缓冲区。
+后三项需要 [uv](https://docs.astral.sh/uv/) 和构建好的界面、原生库，并且先进过一次世界，生成图鉴和地图数据。默认读取本机的数据目录，也可以用环境变量 `AKASHIC_RESOURCES` 指向一份副本。
+
+真实帧耗时、多人同步和音效只能在游戏里确认。
+
+### 数据目录
+
+```text
+AkashicGrimoireHost/
+├── pocket/                 原生库和界面，更新时替换
+└── resources/data/         用户数据，更新时保留
+    ├── catalog.json        从游戏导出的图鉴
+    ├── catalog.cache.bin   图鉴的索引缓存
+    ├── ore_scan.json       最近一次占卜的结果
+    ├── tracked_goals.json  追踪清单
+    └── hud_pos.json        悬浮窗位置
+```
+
+## 致谢
+
+界面基于 [PocketJS](https://www.npmjs.com/package/@pocketjs/framework) 与 [SolidJS](https://www.solidjs.com/)。Terraria、灾厄、瑟银和魔法存储的内容归各自作者所有，仓库不包含它们的素材。
