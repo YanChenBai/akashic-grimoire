@@ -3,7 +3,9 @@ using System;
 using System.Globalization;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using Terraria;
+using Terraria.GameInput;
 using Terraria.Map;
 using static AkashicGrimoire.AkashicOreScanner;
 
@@ -11,6 +13,9 @@ namespace AkashicGrimoire;
 
 public partial class AkashicOverlaySystem
 {
+    // 滚轮缩放，只在这次游戏里记得
+    private MapZoom _mapZoom;
+    private int _hudWheel;
     // 底图四周多画一圈，走动时只移动取样范围，走出这一圈才重画。
     private const int MapSpare = 24;
     private const int SheetWidth = TrackerCard.MapWidth + 2 * MapSpare, SheetHeight = TrackerCard.MapHeight + 2 * MapSpare;
@@ -22,18 +27,29 @@ public partial class AkashicOverlaySystem
 
     private void DrawTrackerMap(Rectangle area, Point player, OreSpec ore, Point target)
     {
-        int dx = player.X - _mapCenter.X, dy = player.Y - _mapCenter.Y;
+        int dx = _mapZoom.Pixels(player.X - _mapCenter.X), dy = _mapZoom.Pixels(player.Y - _mapCenter.Y);
         if (_mapTexture == null || _mapTexture.IsDisposed || _mapTiles != ore.Tiles || ++_mapAge >= 60
             || Math.Abs(dx) > MapSpare || Math.Abs(dy) > MapSpare)
         {
             RefreshMapTexture(ore, player);
             dx = dy = 0;
         }
-        var source = new Rectangle(MapSpare + dx, MapSpare + dy, area.Width, area.Height);
-        Main.spriteBatch.Draw(_mapTexture, area, source, Color.White);
+        int block = _mapZoom.Block, wide = area.Width / block, high = area.Height / block;
+        var source = new Rectangle((SheetWidth - wide) / 2 + dx, (SheetHeight - high) / 2 + dy, wide, high);
+        if (block == 1) Main.spriteBatch.Draw(_mapTexture, area, source, Color.White);
+        else
+        {
+            // 放大时保持方块的边清楚
+            Main.spriteBatch.End();
+            Main.spriteBatch.Begin(SpriteSortMode.Deferred, null, SamplerState.PointClamp, null, null, null, Main.UIScaleMatrix);
+            Main.spriteBatch.Draw(_mapTexture, area, source, Color.White);
+            Main.spriteBatch.End();
+            Main.spriteBatch.Begin(SpriteSortMode.Deferred, null, null, null, null, null, Main.UIScaleMatrix);
+        }
 
-        var center = area.Center;
-        var delta = new Vector2(target.X - player.X, target.Y - player.Y);
+        // 自己站的那一格的中间
+        var center = new Point(area.Center.X + block / 2, area.Center.Y + block / 2);
+        var delta = new Vector2(_mapZoom.Screen(target.X - player.X), _mapZoom.Screen(target.Y - player.Y));
         float ratio = Math.Max(Math.Abs(delta.X) / (area.Width / 2 - 9), Math.Abs(delta.Y) / (area.Height / 2 - 9));
         var end = delta / Math.Max(1f, ratio);
         float length = end.Length();
@@ -58,11 +74,12 @@ public partial class AkashicOverlaySystem
             else
             {
                 // 四个角框住要挖的那一块，不盖住它
+                int r = 6 + block / 2;
                 foreach (int sx in new[] { -1, 1 })
                     foreach (int sy in new[] { -1, 1 })
                     {
-                        Fill(new Rectangle(ex + (sx < 0 ? -6 : 3), ey + 6 * sy, 4, 1), gold);
-                        Fill(new Rectangle(ex + 6 * sx, ey + (sy < 0 ? -6 : 3), 1, 4), gold);
+                        Fill(new Rectangle(ex + (sx < 0 ? -r : r - 3), ey + r * sy, 4, 1), gold);
+                        Fill(new Rectangle(ex + r * sx, ey + (sy < 0 ? -r : r - 3), 1, 4), gold);
                     }
             }
         }
@@ -83,7 +100,7 @@ public partial class AkashicOverlaySystem
 
         Point? Inside(Point tile)
         {
-            var at = new Point(center.X + tile.X - player.X, center.Y + tile.Y - player.Y);
+            var at = new Point(center.X + _mapZoom.Screen(tile.X - player.X), center.Y + _mapZoom.Screen(tile.Y - player.Y));
             return new Rectangle(area.X + 8, area.Y + 8, area.Width - 16, area.Height - 16).Contains(at) ? at : null;
         }
     }
@@ -101,16 +118,29 @@ public partial class AkashicOverlaySystem
             }
     }
 
+    /// <summary>鼠标在地图上时滚轮用来缩放，不再切换快捷栏。</summary>
+    private void ZoomMap(bool over)
+    {
+        int wheel = Mouse.GetState().ScrollWheelValue, turned = wheel - _hudWheel;
+        _hudWheel = wheel;
+        if (!over) return;
+        PlayerInput.LockVanillaMouseScroll("AkashicGrimoire");
+        var next = _mapZoom.Turn(turned == 0 ? 0 : Math.Sign(turned) * Math.Max(1, Math.Abs(turned) / 120));
+        if (next == _mapZoom) return;
+        _mapZoom = next;
+        _mapTiles = null;
+    }
+
     private void RefreshMapTexture(OreSpec ore, Point player)
     {
         _mapCenter = player;
         _mapTiles = ore.Tiles;
         _mapAge = 0;
-        int left = player.X - SheetWidth / 2, top = player.Y - SheetHeight / 2;
+        int step = _mapZoom.Step, left = player.X - SheetWidth / 2 * step, top = player.Y - SheetHeight / 2 * step;
         for (int y = 0; y < SheetHeight; y++)
             for (int x = 0; x < SheetWidth; x++)
-                _mapPixels[y * SheetWidth + x] = Terrain(left + x, top + y);
-        OreMinimap.Mark(_mapPixels, SheetWidth, left, top, ore.Tiles, Main.maxTilesY, ore.IsPointTreasure, MarkColor(ore.ColorHex));
+                _mapPixels[y * SheetWidth + x] = Terrain(left + x * step, top + y * step);
+        OreMinimap.Mark(_mapPixels, SheetWidth, left, top, ore.Tiles, Main.maxTilesY, ore.IsPointTreasure, MarkColor(ore.ColorHex), _mapZoom);
         if (_mapTexture == null || _mapTexture.IsDisposed)
             _mapTexture = new Texture2D(Main.instance.GraphicsDevice, SheetWidth, SheetHeight);
         _mapTexture.SetData(_mapPixels);

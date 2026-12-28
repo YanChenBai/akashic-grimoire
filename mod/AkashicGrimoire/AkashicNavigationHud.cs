@@ -160,6 +160,7 @@ public partial class AkashicOverlaySystem
         if (AkashicBridge.IsOpen || (goal == null && _place == null && !showCoordinates))
         {
             _hudGrab = null;
+            ZoomMap(false);
             return;
         }
 
@@ -171,6 +172,7 @@ public partial class AkashicOverlaySystem
 
         bool over = new Rectangle(corner.X, corner.Y, TrackerCard.Width, card.Height).Contains(mouse);
         if (over || _hudGrab != null) Main.LocalPlayer.mouseInterface = true;
+        ZoomMap(_hudGrab == null && card.MapArea.Contains(new Point(mouse.X - corner.X, mouse.Y - corner.Y)));
         // 从别处按住拖进来的不算点击
         var action = card.Draw(new GameCanvas(this), corner.X, corner.Y, _hudGrab == null ? mouse : new Point(-1, -1), pressed);
         if (action == HudAction.None) return;

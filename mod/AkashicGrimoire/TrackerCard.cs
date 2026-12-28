@@ -62,7 +62,7 @@ internal enum HudAction { None, Collapse, Previous, Next, ToggleMap, Lookup, End
 /// <summary>追踪悬浮窗的排版和样式，与魔典同一套木框、红色标题和金线。</summary>
 internal sealed class TrackerCard
 {
-    public const int MapWidth = 256, MapHeight = 144;
+    public const int MapWidth = 256, MapHeight = MapWidth;
     public const int Width = MapWidth + 2 * Side;
     private const int Side = 10, HeaderHeight = 38, MostMissing = 6;
 
