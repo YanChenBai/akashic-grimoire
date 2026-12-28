@@ -3,7 +3,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { HStack, Scroll, TextEditor, useUI, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { getItemDetail, itemRef, playClick, type OreSummaryItem, type TrackedGoal, type TrackedMaterial } from "../bridge.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, Entry, Label, Meter, Need, Plate, Section, Shelf, Steps, Wrap, type Step } from "../kit.tsx";
+import { Button, Chip, Entry, Label, Meter, Need, Plate, Section, Shelf, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
 import { itemMod } from "../mods.ts";
 import { ItemIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
@@ -97,7 +97,7 @@ function GoalDetail(props: { goal: TrackedGoal }) {
   return (
     <Scroll grow={1} padding={[0, 10, 18, 0]} spacing={16} handle={(handle) => { scroll = handle; }}>
       <Plate icon={<ItemIcon itemType={goal().itemType} size={46} />} title={goal().name} mod={itemMod(goal().id)}
-        sub={<Label text={goal().active ? "追踪中 · 游戏内悬浮窗显示这一项" : "未追踪"} tone="muted" />}>
+        sub={<Label text={goal().active ? "◆ 追踪中 · 游戏内悬浮窗显示这一项" : "未追踪"} tone={goal().active ? "warn" : "muted"} />}>
         <Button label="查图鉴" onPress={() => app.openItem(goal().id)} />
         <Button label="移除" onPress={() => app.removeGoal(goal().id)} />
         <Button label={goal().active ? "取消追踪" : "开始追踪"} primary={!goal().active} onPress={() => app.setActiveGoal(goal().active ? null : goal().id)} />
@@ -149,14 +149,14 @@ export function TrackerPage() {
           <Shelf grow={1}>
             <For each={app.goals()}>
               {(goal) => (
-                <Entry icon={<ItemIcon itemType={goal.itemType} size={30} />} title={goal.name} mod={itemMod(goal.id)} selected={chosen() === goal}
+                <Tracked on={goal.active}><Entry roomy icon={<ItemIcon itemType={goal.itemType} size={36} />} title={goal.name} mod={itemMod(goal.id)} selected={chosen() === goal}
                   sub={
-                    <HStack spacing={7}>
+                    <HStack spacing={10}>
                       <Meter grow={1} value={doneOf(goal)} />
-                      <Label text={goal.active ? `◆ ${progressOf(goal)}` : progressOf(goal)} face={F.small} tone={goal.active ? "warn" : "muted"} />
+                      <Label text={progressOf(goal)} face={F.small} tone="muted" />
                     </HStack>
                   }
-                  onPress={() => { playClick(); app.setGoalId(goal.id); }} />
+                  onPress={() => { playClick(); app.setGoalId(goal.id); }} /></Tracked>
               )}
             </For>
           </Shelf>

@@ -256,18 +256,39 @@ export const ShelfFrame = (props: { width?: number; grow?: number; children: Chi
   <VStack part="card" variant="shelf" width={props.width} grow={props.grow} padding={[12, 7, 12, 8]}>{props.children}</VStack>
 );
 
-export function Entry(props: { icon?: Child; title: string; selected: boolean; dim?: boolean; mod?: ModStyle; sub?: Child; trailing?: Child; onPress: () => void }) {
+export function Entry(props: { icon?: Child; title: string; selected: boolean; dim?: boolean; /** 上下多留一些空，给带进度的条目用 */ roomy?: boolean; mod?: ModStyle; sub?: Child; trailing?: Child; onPress: () => void }) {
+  const [top, bottom] = props.roomy ? [10, 11] : [5, 6];
   return (
     <HStack part="card" variant="entry" selected={props.selected} tone={props.dim ? "faint" : undefined} minHeight={40}
-      padding={[5, 8, 6, props.selected ? 11 : 7]} spacing={10} onPress={props.onPress}>
+      padding={[top, props.roomy ? 12 : 8, bottom, (props.selected ? 11 : 7) + (props.roomy ? 3 : 0)]} spacing={props.roomy ? 12 : 10} onPress={props.onPress}>
       <Show when={props.icon}><VStack opacity={props.dim && !props.selected ? 0.55 : 1}>{props.icon}</VStack></Show>
-      <VStack grow={1} spacing={3} opacity={props.dim && !props.selected ? 0.6 : 1}>
-        <Label text={props.title} face={props.selected ? F.strong : F.body} />
+      <VStack grow={1} spacing={props.roomy ? 8 : 3} opacity={props.dim && !props.selected ? 0.6 : 1}>
+        <Show when={props.roomy} fallback={<Label text={props.title} face={props.selected ? F.strong : F.body} />}>
+          <HStack spacing={8}>
+            <Label grow={1} text={props.title} face={props.selected ? F.strong : F.body} />
+            <Show when={props.mod}>{(mod) => <ModTag mod={mod()} />}</Show>
+          </HStack>
+        </Show>
         {props.sub}
       </VStack>
       {props.trailing}
-      <Show when={props.mod}>{(mod) => <ModTag mod={mod()} dim={props.dim && !props.selected} />}</Show>
+      <Show when={!props.roomy && props.mod}>{(mod) => <ModTag mod={mod()} dim={props.dim && !props.selected} />}</Show>
     </HStack>
+  );
+}
+
+/** 正在追踪的条目：外面一圈金框，底部一条写明状态。 */
+export function Tracked(props: { on: boolean; children: Child }) {
+  return (
+    <VStack background={props.on ? "#e8b64a" : undefined} borderColor={props.on ? "#5a3210" : undefined} borderWidth={props.on ? 1 : 0} padding={props.on ? 3 : 0}>
+      {props.children}
+      <Show when={props.on}>
+        <HStack height={23} padding={[1, 0, 0, 12]} spacing={6}>
+          <Mark name="diamond" size={8} color="#8b2323" />
+          <Label text="正在追踪" face={F.smallBold} color="#3b2010" />
+        </HStack>
+      </Show>
+    </VStack>
   );
 }
 
