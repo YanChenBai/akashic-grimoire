@@ -34,7 +34,7 @@ use crate::{
     diag::{self, Level},
     font::RuntimeFontProvider,
     monsters::Monsters,
-    ore_map::{MapViewport, OreMapStore},
+    ore_map::{MapViewport, OreMapStore, icon_slot},
     pocket_profile,
     sprites::{BookBackdrop4k, SpriteCache, alpha_over_premul},
 };
@@ -638,6 +638,15 @@ impl Guest for AkashicGuest {
                 api.set("setPlayerPos", f)?;
             }
 
+            // setMapMarks(json) -> players, their goals and the reader's bed; true when the map changed
+            {
+                let b = Rc::clone(&bridge);
+                let f = Function::new(ctx.clone(), move |json: String| -> bool {
+                    b.borrow_mut().ore_map.set_marks(&json)
+                })?;
+                api.set("setMapMarks", f)?;
+            }
+
             // readSave(name) -> text of `resources/data/{name}.json`, or ""
             {
                 let b = Rc::clone(&bridge);
@@ -1183,7 +1192,10 @@ impl PocketEngine {
         if let Some(ops) = b.ops.clone()
             && let Ok(mut core) = ops.core_mut()
         {
-            b.sprites.upload(&mut core.ui, item_type, rgba, w, h);
+            match icon_slot(item_type) {
+                Some(slot) => b.ore_map.set_icon(slot, rgba, w, h),
+                None => b.sprites.upload(&mut core.ui, item_type, rgba, w, h),
+            }
         }
     }
 }

@@ -41,9 +41,11 @@ public sealed class AkashicOreBosses : GlobalNPC
     }
 }
 
+/// <summary>这个模组发的每个包的第一个字节。</summary>
+internal enum Message : byte { RequestSnapshot, RequestRescan, Full, Delta, BossKill, Target }
+
 public sealed class AkashicOreNetSync : ModSystem
 {
-    private enum Message : byte { RequestSnapshot, RequestRescan, Full, Delta, BossKill }
     private const int Chunk = 48 * 1024;
     private static AkashicOreNetSync Instance => ModContent.GetInstance<AkashicOreNetSync>();
     private readonly HashSet<int> dirty = new();
@@ -115,9 +117,14 @@ public sealed class AkashicOreNetSync : ModSystem
     {
         // The server may ignore a request that follows another too closely.
         Instance.awaitingUntil = Environment.TickCount64 + 10_000;
-        var packet = Instance.Mod.GetPacket();
+        Packet(message).Send();
+    }
+
+    internal static ModPacket Packet(Message message, int size = 256)
+    {
+        var packet = Instance.Mod.GetPacket(size);
         packet.Write((byte)message);
-        packet.Send();
+        return packet;
     }
 
     internal static void Mark(int x, int y, int type)
@@ -338,8 +345,14 @@ public sealed class AkashicOreNetSync : ModSystem
         var sync = Instance;
         if (sync.lifetime == null || reader.BaseStream.Position >= reader.BaseStream.Length) return;
         var kind = (Message)reader.ReadByte();
+        if (kind == Message.Target)
+        {
+            AkashicMapMarks.Receive(reader, who);
+            return;
+        }
         if (Main.dedServ)
         {
+            if (kind == Message.RequestSnapshot) AkashicMapMarks.SendAll(who);
             if (kind == Message.RequestSnapshot && sync.FinishScan()) return;
             if (kind == Message.RequestSnapshot && sync.current != null)
                 sync.Send(Message.Full, sync.compressed ??= Encode(sync.current), who);

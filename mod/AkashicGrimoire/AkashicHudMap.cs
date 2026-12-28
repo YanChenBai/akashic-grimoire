@@ -66,11 +66,39 @@ public partial class AkashicOverlaySystem
                     }
             }
         }
+        foreach (var (friend, tracked) in AkashicMapMarks.Friends())
+        {
+            // 好友追踪的只标出来，不连线
+            if (tracked is { } goal && Inside(goal.At) is { } mark) Diamond(mark, 5);
+            var tile = friend.Center / 16f;
+            if (!friend.dead && Inside(new Point((int)tile.X, (int)tile.Y)) is { } spot && !AkashicMapMarks.DrawHead(friend, spot.ToVector2(), HeadScale))
+                Diamond(spot, 3);
+        }
+        if (AkashicMapMarks.DrawHead(Main.LocalPlayer, center.ToVector2(), HeadScale)) return;
         Fill(new Rectangle(center.X - 5, center.Y - 1, 11, 3), Color.Black);
         Fill(new Rectangle(center.X - 1, center.Y - 5, 3, 11), Color.Black);
         Fill(new Rectangle(center.X - 4, center.Y, 9, 1), Color.White);
         Fill(new Rectangle(center.X, center.Y - 4, 1, 9), Color.White);
         Fill(new Rectangle(center.X - 1, center.Y - 1, 3, 3), new Color(232, 72, 72));
+
+        Point? Inside(Point tile)
+        {
+            var at = new Point(center.X + tile.X - player.X, center.Y + tile.Y - player.Y);
+            return new Rectangle(area.X + 8, area.Y + 8, area.Width - 16, area.Height - 16).Contains(at) ? at : null;
+        }
+    }
+
+    private const float HeadScale = .6f;
+
+    /// <summary>好友用的青色，与占卜地图上的标记相同。</summary>
+    private static void Diamond(Point at, int radius)
+    {
+        for (int grow = 1; grow >= 0; grow--)
+            for (int row = -radius - grow; row <= radius + grow; row++)
+            {
+                int half = radius + grow - Math.Abs(row);
+                Fill(new Rectangle(at.X - half, at.Y + row, 2 * half + 1, 1), grow == 1 ? new Color(14, 9, 9) : new Color(146, 232, 240));
+            }
     }
 
     private void RefreshMapTexture(OreSpec ore, Point player)

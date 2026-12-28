@@ -120,12 +120,12 @@ internal sealed class TrackerCard
                 {
                     if (place == model.Goal)
                     {
-                        canvas.Text($"导航中 · 直线 {Math.Sqrt((double)route.Dx * route.Dx + (double)route.Dy * route.Dy):F0} 格",
+                        canvas.Text($"已追踪 · 直线 {Math.Sqrt((double)route.Dx * route.Dx + (double)route.Dy * route.Dy):F0} 格",
                             new Rectangle(Side + 2, row, end.X - Side - 10, 28), Sand, .78f);
                         return;
                     }
                     Icon(canvas, place.Type, new Rectangle(Side, row + 2, 24, 24));
-                    canvas.Text($"前往 {place.Name}", new Rectangle(Side + 31, row, end.X - Side - 39, 28), Ivory, .8f);
+                    canvas.Text($"已追踪 {place.Name}", new Rectangle(Side + 31, row, end.X - Side - 39, 28), Ivory, .8f);
                 });
                 y += 34;
             }

@@ -32,6 +32,9 @@ function attachNativeImage(parentId: number): number {
   return imgId;
 }
 
+/** 每块贴图 512 像素，画布一点是两像素。按原样贴上去，缩放一次标记就糊了；最后一列右边是透明的。 */
+const MAP_PART = 256;
+
 /** 矿脉地图：原生画成六块贴图拼接，滚轮以光标为中心缩放，左键拖动，点一下选中矿块。 */
 export function OreMap(props: {
   oreId: string;
@@ -56,7 +59,6 @@ export function OreMap(props: {
   const paint = () => {
     const oreId = props.oreId;
     const _rev = props.rev;
-    const w = props.width;
     const h = props.height;
     const zoom = props.zoom;
     const cx = props.centerX;
@@ -68,16 +70,14 @@ export function OreMap(props: {
 
     const ops = getOps();
     const handles = oreId ? renderOreMapInfo(oreId, zoom, cx, cy, wide, focus) : [];
-    // Round shared edges once so adjacent textures meet even at odd widths.
-    const split = Math.round(h * 2 / 3);
     for (let i = 0; i < 6; i++) {
       const id = tiles[i] ?? (tiles[i] = attachNativeImage(hostId));
       const col = i % 3;
-      const left = Math.round(w * col / 3);
-      ops.setProp(id, P_INSET_L, left);
-      ops.setProp(id, P_INSET_T, i < 3 ? 0 : split);
-      ops.setProp(id, P_WIDTH, Math.round(w * (col + 1) / 3) - left);
-      ops.setProp(id, P_HEIGHT, i < 3 ? split : h - split);
+      const row = Math.floor(i / 3);
+      ops.setProp(id, P_INSET_L, col * MAP_PART);
+      ops.setProp(id, P_INSET_T, row * MAP_PART);
+      ops.setProp(id, P_WIDTH, MAP_PART);
+      ops.setProp(id, P_HEIGHT, Math.min(MAP_PART, h - row * MAP_PART));
       ops.setProp(id, P_DISPLAY, handles.length === 6 ? 0 : 1);
       ops.setImage(id, handles[i] ?? -1);
     }

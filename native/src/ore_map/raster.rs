@@ -1,7 +1,7 @@
 //! Paints explored terrain, every tile of one ore and the map markers.
 
 use super::{
-    MAP_H, MAP_W, MapViewport, RawOreScan, Spot,
+    Crowd, Icon, MAP_H, MAP_W, MapViewport, RawOreScan, Spot,
     biomes::{Biomes, KINDS, SKY},
     tiles::Tiles,
 };
@@ -27,6 +27,17 @@ impl Canvas {
         if (0..self.w).contains(&x) && (0..self.h).contains(&y) {
             let i = (y * self.w + x) as usize * 4;
             self.rgba[i..i + 3].copy_from_slice(&rgb);
+        }
+    }
+
+    /// Lays a premultiplied color over the pixel.
+    fn blend(&mut self, x: i32, y: i32, rgb: Rgb, alpha: u8) {
+        if alpha > 0 && (0..self.w).contains(&x) && (0..self.h).contains(&y) {
+            let i = (y * self.w + x) as usize * 4;
+            for (under, over) in self.rgba[i..i + 3].iter_mut().zip(rgb) {
+                let rest = u32::from(*under) * u32::from(255 - alpha) / 255;
+                *under = (rest + u32::from(over)).min(255) as u8;
+            }
         }
     }
 
@@ -58,6 +69,7 @@ pub(super) struct Picture<'a> {
     pub player: (f32, f32),
     /// The block the reader picked. The route leads there instead of to the first spot.
     pub focus: Option<(u32, u32)>,
+    pub crowd: &'a Crowd,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,17 +104,53 @@ pub(super) fn paint(picture: &Picture<'_>, view: MapViewport) -> Vec<u8> {
     if let Some(goal) = goal {
         draw_dotted_line(&mut canvas, player, goal);
     }
-    let spawn = view.to_px(scan.spawn_x, scan.spawn_y);
-    draw_diamond(&mut canvas, spawn, 10, [250, 224, 132], [58, 35, 18]);
+    paint_homes(&mut canvas, picture, view);
     for (rank, spot) in picture.spots.iter().enumerate().rev() {
         let target = view.to_px(spot.norm_x, spot.norm_y);
         draw_numbered_pin(&mut canvas, target, rank as u8 + 1);
     }
-    draw_player_marker(&mut canvas, player.0, player.1);
+    let friends = picture.crowd.friends(scan);
+    for (_, target) in friends.clone().filter_map(|friend| friend.target(scan)) {
+        draw_friend_pin(&mut canvas, view.to_px(target.0, target.1));
+    }
+    for friend in friends {
+        let (x, y) = friend.at(scan);
+        let at = view.to_px(x, y);
+        match picture.crowd.icon(friend.slot) {
+            Some(head) => draw_icon(&mut canvas, at, head),
+            None => draw_diamond(&mut canvas, at, 10, [146, 232, 240], OUTLINE),
+        }
+    }
+    match picture.crowd.icon(picture.crowd.marks.me) {
+        Some(head) => draw_icon(&mut canvas, player, head),
+        None => draw_player_marker(&mut canvas, player.0, player.1),
+    }
     if let Some(rect) = focus {
         draw_focus(&mut canvas, rect);
     }
     canvas.rgba
+}
+
+/// The bed the player wakes up in. Someone with a bed of their own also sees the world's spawn.
+fn paint_homes(canvas: &mut Canvas, picture: &Picture<'_>, view: MapViewport) {
+    let scan = picture.scan;
+    let world = view.to_px(scan.spawn_x, scan.spawn_y);
+    let own = picture
+        .crowd
+        .marks_in(scan)
+        .and_then(|marks| marks.bed)
+        .map(|(x, y)| view.to_px(x / scan.max_tiles_x as f32, y / scan.max_tiles_y as f32));
+    let mut draw = |(x, y): (i32, i32), slot| match picture.crowd.icon(slot) {
+        // They stand on the tile.
+        Some(icon) => draw_icon(canvas, (x, y - icon.h / 2), icon),
+        None => draw_diamond(canvas, (x, y), 10, [250, 224, 132], [58, 35, 18]),
+    };
+    if let Some(own) = own {
+        draw(world, Crowd::SPAWN);
+        draw(own, Crowd::BED);
+    } else {
+        draw(world, Crowd::BED);
+    }
 }
 
 /// Left, top, right and bottom of a block on the canvas, treasures being two by two.
@@ -487,63 +535,136 @@ fn draw_player_marker(canvas: &mut Canvas, cx: i32, cy: i32) {
     }
 }
 
-fn draw_numbered_pin(canvas: &mut Canvas, center: (i32, i32), digit: u8) {
-    // The disc floats above its target so the marked tiles stay visible.
-    let (cx, tip) = center;
-    let cy = tip - 32;
+/// Draws a small vector shape with soft edges, so it survives the book being shrunk on screen.
+/// `color_at` gets positions measured from `center`.
+fn stamp(
+    canvas: &mut Canvas,
+    center: (i32, i32),
+    (left, top, right, bottom): (i32, i32, i32, i32),
+    color_at: impl Fn(f32, f32) -> Option<Rgb>,
+) {
+    const SUB: i32 = 4;
+    for y in top..=bottom {
+        for x in left..=right {
+            let mut sum = [0u32; 3];
+            let mut hits = 0;
+            for sample in 0..SUB * SUB {
+                let at = |v: i32, s: i32| v as f32 + (s as f32 + 0.5) / SUB as f32 - 0.5;
+                if let Some(rgb) = color_at(at(x, sample % SUB), at(y, sample / SUB)) {
+                    hits += 1;
+                    for (total, part) in sum.iter_mut().zip(rgb) {
+                        *total += u32::from(part);
+                    }
+                }
+            }
+            if hits > 0 {
+                let alpha = hits * 255 / (SUB * SUB) as u32;
+                let rgb = sum.map(|v| (v / (SUB * SUB) as u32) as u8);
+                canvas.blend(center.0 + x, center.1 + y, rgb, alpha as u8);
+            }
+        }
+    }
+}
+
+/// Distance between a pin's disc and the place it marks, so the marked tiles stay visible.
+const PIN_RISE: i32 = 35;
+
+/// The middle of a pin's disc: above the place, or below it at the top edge of the map.
+pub(super) fn pin_center(tip: i32) -> i32 {
+    if tip < PIN_RISE + 23 {
+        tip + PIN_RISE
+    } else {
+        tip - PIN_RISE
+    }
+}
+
+/// A disc on a tail that ends just short of `tip`. `sign` tells what is written on the disc.
+fn draw_pin(
+    canvas: &mut Canvas,
+    (x, tip): (i32, i32),
+    fill: Rgb,
+    ring: Rgb,
+    sign: impl Fn(f32, f32) -> bool,
+) {
+    const DARK: Rgb = [30, 14, 8];
+    const IVORY: Rgb = [255, 250, 236];
+    let center = pin_center(tip);
+    let towards_tip = (tip - center).signum();
+    let color_at = |x: f32, y: f32| {
+        let radius = x.hypot(y);
+        let down = y * towards_tip as f32;
+        let tail = (PIN_RISE as f32 - 5.0 - down) * 0.45;
+        match radius {
+            ..=17.0 if sign(x, y) => Some(IVORY),
+            ..=17.0 => Some(fill),
+            ..=20.0 => Some(ring),
+            _ if down > 0.0 && x.abs() <= tail - 2.5 => Some(ring),
+            ..=22.5 => Some(DARK),
+            _ if down > 0.0 && x.abs() <= tail => Some(DARK),
+            _ => None,
+        }
+    };
+    let area = (-23, 4 - PIN_RISE, 23, PIN_RISE - 4);
+    stamp(canvas, (x, center), area, color_at);
+}
+
+fn draw_numbered_pin(canvas: &mut Canvas, tip: (i32, i32), digit: u8) {
     let (fill, ring) = if digit == 1 {
         ([178, 36, 32], [255, 228, 138]) // #1: crimson wax + gold rim
     } else {
         ([92, 58, 30], [235, 214, 168]) // #2/#3: bronze + cream rim
     };
-    let dark = [38, 18, 10];
-    let ivory = [255, 250, 236];
-
-    for rise in 5i32..=18 {
-        let half = (rise - 5) / 2;
-        for dx in -half - 1..=half + 1 {
-            let rgb = if dx.abs() > half { dark } else { ring };
-            canvas.put(cx + dx, tip - rise, rgb);
-        }
-    }
-    for dy in -18i32..=18 {
-        for dx in -18i32..=18 {
-            let d2 = dx * dx + dy * dy;
-            if d2 <= 225 {
-                canvas.put(cx + dx, cy + dy, fill);
-            } else if d2 <= 289 {
-                canvas.put(cx + dx, cy + dy, ring);
-            } else if d2 <= 324 {
-                canvas.put(cx + dx, cy + dy, dark);
-            }
-        }
-    }
-
-    // Crisp 5x7 pixel bitmap digits '1', '2', '3'
-    let glyph: &[&str] = match digit {
-        1 => &[
-            "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###.",
-        ],
+    let stroke: &[(f32, f32)] = match digit {
+        1 => &[(-5.0, -5.5), (1.0, -10.0), (1.0, 10.0)],
         2 => &[
-            ".###.", "#...#", "....#", "..##.", ".#...", "#....", "#####",
+            (-6.0, -5.5),
+            (-4.5, -8.8),
+            (0.0, -10.0),
+            (4.5, -8.8),
+            (6.0, -5.2),
+            (4.5, -1.5),
+            (-6.0, 10.0),
+            (6.5, 10.0),
         ],
         _ => &[
-            ".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###.",
+            (-5.5, -8.5),
+            (0.0, -10.0),
+            (4.5, -8.6),
+            (5.6, -5.2),
+            (4.0, -1.8),
+            (-1.0, -0.6),
+            (4.4, 0.8),
+            (6.2, 4.6),
+            (4.6, 8.6),
+            (0.0, 10.0),
+            (-6.0, 8.2),
         ],
     };
-    for (row_i, row) in glyph.iter().enumerate() {
-        for (col_i, ch) in row.bytes().enumerate() {
-            if ch == b'#' {
-                for y in -1..=1 {
-                    for x in -1..=1 {
-                        canvas.put(
-                            cx + (col_i as i32 - 2) * 3 + x,
-                            cy + (row_i as i32 - 3) * 3 + y,
-                            ivory,
-                        );
-                    }
-                }
-            }
-        }
+    draw_pin(canvas, tip, fill, ring, |x, y| {
+        stroke
+            .windows(2)
+            .any(|line| near_line((x, y), line[0], line[1]) <= 2.3)
+    });
+}
+
+/// Where another player is heading. Its color is never used for the reader's own goals.
+fn draw_friend_pin(canvas: &mut Canvas, tip: (i32, i32)) {
+    let (fill, ring) = ([22, 98, 122], [146, 232, 240]);
+    draw_pin(canvas, tip, fill, ring, |x, y| x.abs() + y.abs() <= 9.0);
+}
+
+fn near_line((x, y): (f32, f32), (ax, ay): (f32, f32), (bx, by): (f32, f32)) -> f32 {
+    let (dx, dy) = (bx - ax, by - ay);
+    let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    (x - ax - t * dx).hypot(y - ay - t * dy)
+}
+
+/// A picture from the game around `center`, pixel for pixel.
+fn draw_icon(canvas: &mut Canvas, (x, y): (i32, i32), icon: &Icon) {
+    let (left, top) = (x - icon.w / 2, y - icon.h / 2);
+    for (at, pixel) in icon.rgba.as_chunks::<4>().0.iter().enumerate() {
+        let (col, row) = (at as i32 % icon.w, at as i32 / icon.w);
+        let [r, g, b, a] = *pixel;
+        canvas.blend(left + col, top + row, [r, g, b], a);
     }
 }

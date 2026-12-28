@@ -32,6 +32,7 @@ public partial class AkashicOverlaySystem
     private (int[] Tiles, Point From, Point To)? _nearest;
     private (OreSpec Ore, Point Player, Point Target)? _hudMap;
     private HudPlace? _place;
+    private bool _placeShared;
     private (string Path, DateTime Written) _placeFile;
 
     /// <summary>在悬浮窗上结束过几次导航。书看到它变了，就知道地点已经没了。</summary>
@@ -152,6 +153,10 @@ public partial class AkashicOverlaySystem
         var goal = ActiveGoal();
         if (goal == null) _planGoal = null;
         bool showCoordinates = ModContent.GetInstance<AkashicConfig>().ShowCoordinates;
+        // 书开着时不重算矿，只跟上在书里选的地点
+        if (_place is { } chosen) AkashicMapMarks.Tracking = new(chosen.Name, new Point(chosen.X, chosen.Y));
+        else if (goal == null || _placeShared) AkashicMapMarks.Tracking = null;
+        _placeShared = _place != null;
         if (AkashicBridge.IsOpen || (goal == null && _place == null && !showCoordinates))
         {
             _hudGrab = null;
@@ -196,6 +201,7 @@ public partial class AkashicOverlaySystem
                 MapHidden = _mapHidden,
             };
         }
+        AkashicMapMarks.Tracking = null;
         if (goal == null) return new HudModel { Position = position };
 
         var model = Progress(goal, position);
@@ -204,6 +210,7 @@ public partial class AkashicOverlaySystem
         {
             var mineral = _plan.Minerals.Find(m => m.OreId == ore.Id);
             _hudMap = (ore, player, target);
+            AkashicMapMarks.Tracking = new(ore.Name, target);
             return model with
             {
                 Ore = single || mineral == null ? null : new HudItem(mineral.Item.Type, ore.Name, mineral.Have, mineral.Item.Count),

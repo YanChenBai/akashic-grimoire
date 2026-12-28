@@ -121,6 +121,31 @@ def verify_place(world):
     state(world)
 
 
+def verify_friends(world):
+    """Other players show up on the map, and moving them changes nothing else on the page."""
+    def marks(friends, bed=None):
+        push({"type": "map_marks", "worldId": world["worldId"], "me": 0, "bed": bed, "friends": friends})
+        tick(6)
+
+    width, height = world["maxTilesX"], world["maxTilesY"]
+    friend = {"slot": 5, "name": "小明", "x": width // 3, "y": height // 2, "target": {"name": "钻石", "x": width // 4, "y": height * 2 // 3}}
+    click(*TABS["ores"])
+    mouse(700, 740)
+    tick(6)
+    alone = frame("friends-none")
+    marks([friend])
+    together = frame("friends")
+    assert not same(alone, together, MAP), "The friend is missing on the map"
+    below = (610, 1010, 2000, 1390)
+    assert same(alone, together, below), "Friends must not touch the reader's own spots"
+    marks([{**friend, "x": width // 2}])
+    assert not same(together, frame(), MAP), "The friend moved"
+    marks([friend], bed=[width // 5, height // 4])
+    assert not same(together, frame("friends-bed"), MAP), "The bed is missing"
+    marks([])
+    assert same(alone, frame(), MAP)
+
+
 def state(world):
     push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": [], "presentTownNpcs": []})
     tick(4)
@@ -132,6 +157,7 @@ def verify(world):
     mouse(700, 740)
     verify_saves(world["worldId"])
     verify_place(world["worldId"])
+    verify_friends(world)
     click(*TABS["catalog"])
     mouse(700, 740)
 

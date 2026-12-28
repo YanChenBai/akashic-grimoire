@@ -85,7 +85,7 @@ function GoalDetail(props: { goal: TrackedGoal }) {
       get title() { return `${ore() ? "去挖 " : crafted() ? "先做 " : "去找 "}${target()}`; },
       get mod() { return ref() ? itemMod(ref()!.id) : material.id ? itemMod(material.id) : undefined; },
       icon: () => <ItemIcon itemType={ref()?.itemType ?? material.itemType} size={34} />,
-      get eyebrow() { return guiding() ? pinned() ? "◆ 导航中 · 点选的一处" : "◆ 导航中" : `还差 ${missing()} 个${ore() && target() !== material.name ? ` ${material.name}` : ""}`; },
+      get eyebrow() { return guiding() ? pinned() ? "◆ 已追踪 · 点选的一处" : "◆ 已追踪" : `还差 ${missing()} 个${ore() && target() !== material.name ? ` ${material.name}` : ""}`; },
       get note() { return say(); },
       get body() { return say(); },
       action: () => (
@@ -93,7 +93,7 @@ function GoalDetail(props: { goal: TrackedGoal }) {
           <HStack spacing={7}>
             <Button label="看地图" onPress={() => app.showOre(ore()!.id)} />
             <Show when={pinned()}><Button label="改去最近的" onPress={() => app.navigateGoal(goal(), ore()!)} /></Show>
-            <Show when={!guiding()}><Button label="导航到这" onPress={() => app.navigateGoal(goal(), ore()!)} /></Show>
+            <Show when={!guiding()}><Button label="追踪这里" onPress={() => app.navigateGoal(goal(), ore()!)} /></Show>
           </HStack>
         </Show>
       ),
@@ -110,7 +110,7 @@ function GoalDetail(props: { goal: TrackedGoal }) {
   return (
     <Scroll grow={1} padding={[0, 10, 18, 0]} spacing={16} handle={(handle) => { scroll = handle; }}>
       <Plate icon={<ItemIcon itemType={goal().itemType} size={46} />} title={goal().name} mod={itemMod(goal().id)}
-        sub={<Label text={goal().active ? "◆ 追踪中 · 游戏内悬浮窗显示这一项" : "未追踪"} tone={goal().active ? "warn" : "muted"} />}>
+        sub={<Label text={goal().active ? "◆ 已追踪 · 悬浮窗显示这一项" : "未追踪"} tone={goal().active ? "warn" : "muted"} />}>
         <Button label="查图鉴" onPress={() => app.openItem(goal().id)} />
         <Button label="移除" onPress={() => app.removeGoal(goal().id)} />
         <Button label={goal().active ? "取消追踪" : "开始追踪"} primary={!goal().active} onPress={() => app.setActiveGoal(goal().active ? null : goal().id)} />
@@ -151,10 +151,10 @@ function PlaceDetail(props: { place: TrackedPlace }) {
   return (
     <VStack grow={1} padding={[0, 10, 0, 0]} spacing={16}>
       <Plate icon={<ItemIcon itemType={props.place.itemType} size={46} />} title={props.place.name}
-        sub={<Label text="◆ 导航中 · 游戏内悬浮窗指向这里" tone="warn" />}>
+        sub={<Label text="◆ 已追踪 · 悬浮窗里有路线" tone="warn" />}>
         <Show when={props.place.kind === "biomes"}><Button label="看这里的怪物" onPress={() => app.monstersAt(props.place.id)} /></Show>
         <Button label="看地图" onPress={() => app.showOnMap(props.place.kind, props.place.id)} />
-        <Button label="结束导航" primary onPress={app.endPlace} />
+        <Button label="取消追踪" primary onPress={app.endPlace} />
       </Plate>
       <Section title="怎么走" />
       <Show when={way()} fallback={<Label text="打开地脉占卜后，这里会显示方向。" tone="muted" />}>
@@ -166,7 +166,7 @@ function PlaceDetail(props: { place: TrackedPlace }) {
           </VStack>
         </HStack>
       </Show>
-      <Label text="地点导航只带路，不影响物品清单。改去挖矿或结束导航后，悬浮窗回到清单里的目标。" tone="muted" />
+      <Label text="地点追踪只带路，不影响物品清单。改去挖矿或取消追踪后，悬浮窗回到清单里的目标。" tone="muted" />
     </VStack>
   );
 }
@@ -182,15 +182,15 @@ export function TrackerPage() {
     <Show when={app.goals().length || app.place()} fallback={
       <VStack grow={1} align="center" justify="center" spacing={12}>
         <Label text="清单还是空的" face={F.h1} />
-        <Label text="在图鉴点“加入清单”，或在地脉、矿物流程点“加入追踪”。想去某片地形或遗迹，在地脉占卜点“导航”。" tone="muted" />
+        <Label text="在图鉴点“加入清单”，或在地脉、矿物流程点“加入追踪”。想去某片地形或遗迹，在地脉占卜点“追踪”。" tone="muted" />
         <Button label="添加物品" primary onPress={() => app.switchTab("items")} />
       </VStack>
     }>
       <HStack grow={1} spacing={16} align="stretch" padding={[4, 0, 0, 0]}>
         <VStack width={262} spacing={9}>
           <Show when={app.place()}>
-            <Label text="地点导航" face={F.strong} />
-            <Tracked on label="正在导航"><Entry roomy icon={<ItemIcon itemType={place()!.itemType} size={36} />} title={place()!.name} selected={onPlace()}
+            <Label text="地点追踪" face={F.strong} />
+            <Tracked on label="已追踪"><Entry roomy icon={<ItemIcon itemType={place()!.itemType} size={36} />} title={place()!.name} selected={onPlace()}
               sub={<Label text={app.placeWay() ? wayText(app.placeWay()!) : "正在找路"} face={F.small} tone="muted" />}
               onPress={() => { playClick(); app.setGoalId(PLACE_GOAL); }} /></Tracked>
             <Label text="物品清单" face={F.strong} />

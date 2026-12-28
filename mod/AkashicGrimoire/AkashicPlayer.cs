@@ -44,6 +44,12 @@ public class AkashicPlayer : ModPlayer
         _lastState = null;
         AkashicBossKills.EnterWorld();
         AkashicOreNetSync.EnterWorld();
+        AkashicMapMarks.EnterWorld();
+    }
+
+    public override void PlayerDisconnect()
+    {
+        AkashicMapMarks.Leave(Player.whoAmI);
     }
 
     public override void ProcessTriggers(TriggersSet triggersSet)

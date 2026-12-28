@@ -242,6 +242,7 @@ interface NativeAkashicApi {
   reloadOreScan(): boolean;
   updateOres(json: string): boolean;
   setPlayerPos(x: number, y: number): void;
+  setMapMarks?(json: string): boolean;
   oreScanSummary(): string;
   renderOreMapInfo(oreId: string, zoom?: number, centerX?: number, centerY?: number, wide?: number, focus?: number[]): number[];
   pickOre?(u: number, v: number): number[];
@@ -386,6 +387,14 @@ export type GameEvent =
   /** 开着书时矿被挖掉或放下，只带有变化的几种矿 */
   | { type: "ore_tiles"; worldId: number; ores: unknown[] }
   | { type: "ore_scan_state"; busy: boolean }
+  /** 地图上的头像和床，联机时还有好友在追踪的地方。坐标是格数 */
+  | {
+    type: "map_marks";
+    worldId: number;
+    me: number;
+    bed: [number, number] | null;
+    friends: { slot: number; name: string; x: number; y: number; target?: { name: string; x: number; y: number } | null }[];
+  }
   | {
     type: "lookup" | "ore_scan_ready" | "player_pos" | "state";
     x?: number;
@@ -476,6 +485,11 @@ export function readSave<T>(file: string): Partial<T> {
   } catch {
     return {};
   }
+}
+
+/** 地图因此要重画时为真。 */
+export function setMapMarks(event: GameEvent): boolean {
+  return Boolean(api()?.setMapMarks?.(JSON.stringify(event)));
 }
 
 export function updatePlayerPos(x: number, y: number): void {

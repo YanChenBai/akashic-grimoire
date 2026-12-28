@@ -39,7 +39,7 @@ function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number }) 
       <HStack part="card" variant={on() ? "spotHead.on" : "spotHead"} height={30} padding={[0, 10, 1, 7]} spacing={8}>
         <VStack width={18} height={18} align="center" justify="center" background="#d4a03a"><Label text={props.index + 1} face={F.smallBold} color="#3b2416" /></VStack>
         <Label grow={1} text={heading(props.spot)} face={F.strong} />
-        <Show when={going()} fallback={<Label text={props.spot.layer} tone="muted" />}><Label text="◆ 导航中" face={F.smallBold} tone="warn" /></Show>
+        <Show when={going()} fallback={<Label text={props.spot.layer} tone="muted" />}><Label text="◆ 已追踪" face={F.smallBold} tone="warn" /></Show>
       </HStack>
       <HStack padding={[9, 12, 8, 12]} spacing={13}>
         <Compass angle={angle()} />
@@ -99,7 +99,7 @@ function OreDetail(props: { ore: OreSummaryItem }) {
     setPicked(at && { ore: props.ore.id, ...at });
   };
   const here = () => biome() && app.summary().here === props.ore.id;
-  /** 导航去点中的那一处，没点就去最近的 */
+  /** 追踪点中的那一处，没点就去最近的 */
   const aim = () => props.ore.spots[app.focused()] ?? props.ore.spots[0];
   const go = () => {
     const mode = app.oreMode();
@@ -123,7 +123,7 @@ function OreDetail(props: { ore: OreSummaryItem }) {
               <Button label="查合成" onPress={() => app.openItem(item().id)} />
               <Show when={app.oreMode() === "ores"}>
                 {app.goalOf(item().id)
-                  ? <Button label="追踪中 · 去看" onPress={() => { app.setGoalId(item().id); app.switchTab("tracker"); }} />
+                  ? <Button label="已追踪 · 去看" onPress={() => { app.setGoalId(item().id); app.switchTab("tracker"); }} />
                   : <Button label="加入追踪" primary onPress={() => app.trackOre(props.ore.itemName)} />}
               </Show>
             </>
@@ -131,18 +131,18 @@ function OreDetail(props: { ore: OreSummaryItem }) {
         </Show>
         <Show when={app.oreMode() !== "ores" && aim()}>
           {app.isPlace(props.ore.id, aim())
-            ? <Button label="结束导航" onPress={app.endPlace} />
-            : <Button label={app.focused() >= 0 ? `导航到第 ${app.focused() + 1} 处` : "导航到最近的"} primary onPress={go} />}
+            ? <Button label="取消追踪" onPress={app.endPlace} />
+            : <Button label={app.focused() >= 0 ? `追踪第 ${app.focused() + 1} 处` : "追踪最近的"} primary onPress={go} />}
         </Show>
       </Plate>
       <ZStack width={ORE_MAP.width} height={ORE_MAP.height}>
-        <OreMap oreId={props.ore.id} rev={app.scanRevision()} width={ORE_MAP.width} height={ORE_MAP.height} zoom={app.view().zoom} centerX={app.view().x} centerY={app.view().y}
+        <OreMap oreId={props.ore.id} rev={app.scanRevision() + app.marksRevision()} width={ORE_MAP.width} height={ORE_MAP.height} zoom={app.view().zoom} centerX={app.view().x} centerY={app.view().y}
           wide={app.mapWide()} focus={focus()} onViewChange={app.moveView} onTap={tap} />
         <Held when={block()}>
           {(at) => (
             <VStack anchor="topLeading" padding={[8, 0, 0, 8]}>
               <HStack part="card" variant="plate" width={PICK_WIDTH} height={28} padding={[0, 4, 0, 9]} spacing={6}>
-                <Label text={following() ? "◆ 追踪中" : "◆ 已选中"} face={F.smallBold} tone="warn" />
+                <Label text={following() ? "◆ 已追踪" : "◆ 已选中"} face={F.smallBold} tone="warn" />
                 <Label grow={1} text={`${wayText(at())}${props.ore.isPointTreasure ? "" : ` · ${at().count >= 999 ? "999+" : at().count} 格`}`} face={F.small} />
                 <Show when={ref()}>
                   {following()
@@ -165,8 +165,8 @@ function OreDetail(props: { ore: OreSummaryItem }) {
         </VStack>
         <VStack anchor="bottomLeading" padding={[0, 0, 8, 8]}>
           <HStack part="card" variant="plate" height={24} padding={[0, 9, 0, 9]} spacing={10}>
-            <HStack spacing={5}><VStack width={8} height={8} background="#e84848" borderColor="#ffffff" borderWidth={1} /><Label text="你" face={F.small} /></HStack>
             <HStack spacing={5}><VStack width={8} height={8} background={props.ore.color} /><Label text={props.ore.name} face={F.small} /></HStack>
+            <Show when={app.friendCount() > 0}><HStack spacing={5}><VStack width={8} height={8} background="#16627a" borderColor="#92e8f0" borderWidth={1} /><Label text="好友已追踪" face={F.small} /></HStack></Show>
             <Label text={hint() || HINTS[app.oreMode()]} face={F.small} tone={hint() ? "warn" : "muted"} />
           </HStack>
         </VStack>

@@ -28,6 +28,7 @@ import {
   setPage,
   SHARED_GOALS,
   topGlyphChars,
+  setMapMarks,
   updateOres,
   updatePlayerPos,
   writeSave,
@@ -267,6 +268,9 @@ export const app = createRoot(() => {
   // 玩家每走一步摘要都会变。按 id 合并，保留原对象，列表和图标才不会整批重建。
   const [scan, setScan] = createStore({ summary: getOreScanSummary() });
   const [scanRevision, bumpScan] = createSignal(0);
+  /** 地图上的头像、床和好友变过几次。只重画地图，不动列表 */
+  const [marksRevision, bumpMarks] = createSignal(0);
+  const [friendCount, setFriendCount] = createSignal(0);
   const [scanning, setScanning] = createSignal(false);
   const [oreMode, setOreMode] = createSignal<OreMode>("ores");
   const [oreMod, setOreMod] = createSignal<"all" | PlayMod>("all");
@@ -446,7 +450,7 @@ export const app = createRoot(() => {
     if (place()) savePlace(undefined);
     saveGoals([...goals().map((other) => ({ ...other, active: false })), goal]);
     setGoalId(goal.id);
-    say(`正在追踪：${name}`);
+    say(`已追踪：${name}`);
   };
   const removeGoal = (id: string) => {
     playClick();
@@ -491,7 +495,7 @@ export const app = createRoot(() => {
     const others = goals().map((other) => other.id === goal.id ? pinned : { ...other, active: false });
     saveGoals(goalOf(goal.id) ? others : [...others, pinned]);
     setGoalId(goal.id);
-    say(`悬浮窗改为指向这一处${ore.name}`);
+    say(`已追踪：这一处${ore.name}`);
   };
   const untrackBlock = () => {
     playClick();
@@ -517,7 +521,7 @@ export const app = createRoot(() => {
     const { worldId, tilesX, tilesY } = scan.summary;
     savePlace({ worldId, kind, id: ore.id, name: ore.name, itemType, x: Math.round(spot.normX * tilesX), y: Math.round(spot.normY * tilesY), layer: spot.layer });
     setGoalId(PLACE_GOAL);
-    say(`悬浮窗改为指向：${ore.name}`);
+    say(`已追踪：${ore.name}`);
   };
   const endPlace = () => {
     playClick();
@@ -633,6 +637,11 @@ export const app = createRoot(() => {
       setScanning(event.busy);
     } else if (event?.type === "ore_tiles") {
       if (updateOres(event)) refreshScan();
+    } else if (event?.type === "map_marks") {
+      setFriendCount(event.friends.length);
+      // 头像是另外送来的，位置没变也可能要重画
+      setMapMarks(event);
+      bumpMarks((count) => count + 1);
     } else if (event?.type === "ore_scan_ready") {
       reloadOreScan();
       if (asked) {
@@ -687,7 +696,7 @@ export const app = createRoot(() => {
     flowId, setFlowId, flowMods, setFlowMods, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,
     classId, setClassId, stageId, setStageId, branch, setBranch, guide, setGuide,
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,
-    summary: () => scan.summary, scanRevision, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
+    summary: () => scan.summary, scanRevision, marksRevision, friendCount, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
     view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, showOnMap, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
     canCraft: (itemType: number) => craftable().has(itemType), craft: requestCraft,
     stock, have, goals, goalOf, goalId, setGoalId, isGathering, addGoal, trackOre, removeGoal, setActiveGoal, navigateGoal, quantityOf, setQuantity, clearGoals,

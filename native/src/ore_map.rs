@@ -1,6 +1,7 @@
 //! The world atlas: every scanned tile, where the closest veins are, and the map texture.
 
 mod biomes;
+mod crowd;
 mod raster;
 mod tiles;
 
@@ -16,11 +17,17 @@ use pocketjs_core::Ui;
 use serde::{Deserialize, Serialize};
 
 use biomes::{Biomes, KINDS, RawBiomes};
+pub(crate) use crowd::icon_slot;
+use crowd::{Crowd, Icon};
 use raster::{Beacon, Picture};
 use tiles::Tiles;
 
-pub(crate) const MAP_W: u32 = 1536;
-pub(crate) const MAP_H: u32 = 768;
+/// The map window in framebuffer pixels: `ORE_MAP` of `ui/state.ts` at two pixels per point.
+/// Nothing between here and the framebuffer resizes the picture, or the markers would blur.
+pub(crate) const MAP_W: u32 = 1394;
+pub(crate) const MAP_H: u32 = 640;
+/// Side of the textures the picture is cut into.
+const PART: usize = 512;
 /// Side of the squares used to group tiles into veins worth walking to.
 const VEIN_CELL: u32 = 48;
 /// Structures cover whole regions, so their three spots sit further apart.
@@ -242,6 +249,7 @@ struct RenderKey {
     player: (i32, i32),
     view: [u32; 4],
     focus: Option<(u32, u32)>,
+    crowd: u32,
 }
 
 /// Scan revision, layer index, hovered tile and the vein size counted there.
@@ -257,6 +265,7 @@ pub(crate) struct OreMapStore {
     drawn: Option<(RenderKey, MapViewport)>,
     /// The vein last hovered, so an idle cursor costs nothing.
     hovered: RefCell<Option<HoveredVein>>,
+    crowd: Crowd,
 }
 
 impl OreMapStore {
@@ -269,6 +278,7 @@ impl OreMapStore {
             textures: [-1; 6],
             drawn: None,
             hovered: RefCell::new(None),
+            crowd: Crowd::default(),
         };
         store.reload();
         store
@@ -322,6 +332,16 @@ impl OreMapStore {
         self.rev = self.rev.wrapping_add(1);
         self.drawn = None;
         true
+    }
+
+    /// Where everybody is, as sent by the game.
+    pub(crate) fn set_marks(&mut self, json: &str) -> bool {
+        self.crowd.set_marks(json)
+    }
+
+    /// A head or home picture from the game, premultiplied.
+    pub(crate) fn set_icon(&mut self, slot: u16, rgba: &[u8], w: u32, h: u32) {
+        self.crowd.set_icon(slot, rgba, w, h);
     }
 
     pub(crate) fn set_player_pos(&mut self, x: f32, y: f32) {
@@ -445,6 +465,11 @@ impl OreMapStore {
 
     /// Names the vein under the cursor.
     pub(crate) fn hover_label(&self, u: f32, v: f32) -> Option<String> {
+        if let (Some(atlas), Some((_, view))) = (&self.atlas, &self.drawn)
+            && let Some(label) = self.crowd.label(&atlas.scan, *view, u, v)
+        {
+            return Some(label);
+        }
         if Biomes::code_of(&self.drawn.as_ref()?.0.ore).is_some() {
             let id = self.biome_at(u, v)?;
             let kind = KINDS.iter().find(|kind| kind.id == id)?;
@@ -486,26 +511,29 @@ impl OreMapStore {
             player: view.to_px(self.player.0, self.player.1),
             view: [view.zoom, view.center_x, view.center_y, view.wide].map(f32::to_bits),
             focus,
+            crowd: self.crowd.rev,
         };
         if self.drawn.as_ref().is_some_and(|(last, _)| *last == key) {
             return Some(self.textures);
         }
         let rgba = match biome {
-            Some(code) => atlas.paint_biome(code, self.player, view, focus)?,
-            None => atlas.paint(layer?, self.player, view, focus),
+            Some(code) => atlas.paint_biome(code, self.player, view, focus, &self.crowd)?,
+            None => atlas.paint(layer?, self.player, view, focus, &self.crowd),
         };
         // PocketJS accepts power-of-two textures up to 512px, so split only after
         // drawing the markers that cross tile borders.
         self.drawn = None;
-        let mut part = Vec::with_capacity(512 * 512 * 4);
+        let mut part = Vec::with_capacity(PART * PART * 4);
         for (i, handle) in self.textures.iter_mut().enumerate() {
-            let x = (i % 3) * 512 * 4;
-            let y = (i / 3) * 512;
-            let height = if y == 0 { 512 } else { 256 };
+            let (x, y) = ((i % 3) * PART, (i / 3) * PART);
+            let width = PART.min(MAP_W as usize - x);
+            let height = PART.min(MAP_H as usize - y);
             part.clear();
             for row in y..y + height {
-                let start = row * MAP_W as usize * 4 + x;
-                part.extend_from_slice(&rgba[start..start + 512 * 4]);
+                let start = (row * MAP_W as usize + x) * 4;
+                part.extend_from_slice(&rgba[start..start + width * 4]);
+                // The rest of the last column stays see-through.
+                part.resize((row - y + 1) * PART * 4, 0);
             }
             if *handle < 0 {
                 *handle = ui.upload_texture(&part, 512, height as u32, tex_format::RGBA8);
@@ -640,6 +668,7 @@ impl Atlas {
         player: (f32, f32),
         view: MapViewport,
         focus: Option<(u32, u32)>,
+        crowd: &Crowd,
     ) -> Option<Vec<u8>> {
         let biomes = self.biomes.as_ref()?;
         Some(raster::paint(
@@ -653,6 +682,7 @@ impl Atlas {
                 spots: &self.biome_spots(biomes, code, player),
                 player,
                 focus,
+                crowd,
             },
             view,
         ))
@@ -664,6 +694,7 @@ impl Atlas {
         player: (f32, f32),
         view: MapViewport,
         focus: Option<(u32, u32)>,
+        crowd: &Crowd,
     ) -> Vec<u8> {
         raster::paint(
             &Picture {
@@ -682,6 +713,7 @@ impl Atlas {
                 spots: &self.spots(layer, player),
                 player,
                 focus,
+                crowd,
             },
             view,
         )
@@ -867,9 +899,9 @@ mod tests {
             &[(700 * H + 300, 1), (702 * H + 300, 2)],
         )]);
         let layer = &atlas.layers[0];
-        let wide = W as f32 / H as f32 / 2.0;
+        let wide = W as f32 / H as f32 / (MAP_W as f32 / MAP_H as f32);
         let view = MapViewport::clamped(32.0, 701.5 / W as f32, 301.0 / H as f32, wide);
-        let rgba = atlas.paint(layer, (0.0, 0.0), view, None);
+        let rgba = atlas.paint(layer, (0.0, 0.0), view, None, &Crowd::default());
         let middle = |x: f32, y: f32| view.to_px((x + 0.5) / W as f32, (y + 0.5) / H as f32);
         for (x, y) in [(700.0, 300.0), (702.0, 300.0), (702.0, 301.0)] {
             assert_eq!(pixel(&rgba, middle(x, y)), layer.color, "{x} {y}");
@@ -889,7 +921,7 @@ mod tests {
         let atlas = atlas(vec![entry("iron", &[(300 * H + 350, 1)])]);
         let layer = &atlas.layers[0];
         let view = MapViewport::clamped(1.0, 0.1, 0.9, 1.5);
-        let rgba = atlas.paint(layer, (0.9, 0.1), view, None);
+        let rgba = atlas.paint(layer, (0.9, 0.1), view, None, &Crowd::default());
         let marked = rgba.as_chunks::<4>().0.iter();
         let marked = marked.filter(|px| px[..3] == layer.color).count();
         assert_eq!(marked, (4 * 4) as usize);
@@ -915,12 +947,62 @@ mod tests {
         let layer = &atlas.layers[0];
         for zoom in [1.0, 32.0] {
             let view = MapViewport::clamped(zoom, 700.0 / W as f32, 300.0 / H as f32, 1.5);
-            let plain = atlas.paint(layer, (0.0, 0.0), view, None);
-            let framed = atlas.paint(layer, (0.0, 0.0), view, Some((700, 300)));
+            let plain = atlas.paint(layer, (0.0, 0.0), view, None, &Crowd::default());
+            let framed = atlas.paint(layer, (0.0, 0.0), view, Some((700, 300)), &Crowd::default());
             let middle = view.to_px(700.5 / W as f32, 300.5 / H as f32);
             assert_ne!(plain, framed);
             assert_eq!(pixel(&framed, middle), layer.color);
         }
+    }
+
+    #[test]
+    fn friends_show_their_head_and_goal_but_no_route() {
+        let atlas = atlas(vec![entry("iron", &[(100 * H + 100, 1)])]);
+        let layer = &atlas.layers[0];
+        let view = MapViewport::clamped(1.0, 0.5, 0.5, 1.5);
+        let paint = |crowd: &Crowd| atlas.paint(layer, (0.1, 0.2), view, None, crowd);
+        let marks = |world: i32| {
+            serde_json::json!({"type": "map_marks", "worldId": world, "me": 0, "bed": null, "friends": [
+                {"slot": 3, "name": "小明", "x": 900, "y": 200, "target": {"name": "钻石", "x": 600, "y": 300}},
+                {"slot": 4, "name": "小红", "x": 300, "y": 300, "target": null},
+            ]})
+            .to_string()
+        };
+        let mut crowd = Crowd::default();
+        let alone = paint(&crowd);
+        assert!(crowd.set_marks(&marks(0)) && !crowd.set_marks(&marks(0)));
+        let head = [20, 200, 30, 255].repeat(40 * 40);
+        crowd.set_icon(3, &head, 40, 40);
+        let together = paint(&crowd);
+        let at = |x: f32, y: f32| view.to_px(x / W as f32, y / H as f32);
+        assert_eq!(pixel(&together, at(900.0, 200.0)), [20, 200, 30]);
+        // The teal of the friend's pin, and the red of the reader's first spot.
+        let (x, tip) = at(600.0, 300.0);
+        assert_eq!(pixel(&together, (x + 13, tip - 35)), [22, 98, 122]);
+        let (x, tip) = at(100.5, 100.5);
+        assert_eq!(pixel(&together, (x + 13, tip - 35)), [178, 36, 32]);
+        // Half way between the friend and what they are after there is nothing new.
+        let between = at(750.0, 250.0);
+        assert_eq!(pixel(&together, between), pixel(&alone, between));
+        assert_ne!(
+            pixel(&together, at(300.0, 300.0)),
+            pixel(&alone, at(300.0, 300.0))
+        );
+        let label = |x: f32, y: f32, rise: i32| {
+            let (x, y) = at(x, y);
+            let (u, v) = (x as f32 / MAP_W as f32, (y - rise) as f32 / MAP_H as f32);
+            crowd.label(&atlas.scan, view, u, v)
+        };
+        assert_eq!(label(900.0, 200.0, 0).as_deref(), Some("小明"));
+        assert_eq!(
+            label(600.0, 300.0, 35).as_deref(),
+            Some("小明 已追踪：钻石")
+        );
+        assert_eq!(label(300.0, 100.0, 0), None);
+        crowd.set_marks(&marks(9));
+        assert_eq!(paint(&crowd), alone, "marks of another world are not drawn");
+        assert_eq!(icon_slot(-2_000_000_003), Some(3));
+        assert_eq!((icon_slot(-1_000_005), icon_slot(7)), (None, None));
     }
 
     #[test]
