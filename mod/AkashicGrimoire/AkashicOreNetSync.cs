@@ -178,7 +178,9 @@ public sealed class AkashicOreNetSync : ModSystem
         bool server = Main.dedServ;
         scan = Task.Run(() =>
         {
+            long start = AkashicLog.Start();
             var result = lookup.Scan(token);
+            AkashicLog.Info($"占卜完成：{result.Ores.Sum(ore => ore.Tiles.Length)} 格矿，用了 {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms");
             byte[]? bytes = server ? Encode(result) : null;
             if (bytes != null)
                 Mod.Logger.Info($"Ore snapshot ready: {result.Ores.Sum(o => o.Tiles.Length)} entries, {bytes.Length} gzip bytes");
@@ -194,7 +196,7 @@ public sealed class AkashicOreNetSync : ModSystem
         scan = null;
         if (!done.IsCompletedSuccessfully)
         {
-            Mod.Logger.Error("Ore scan failed", done.Exception);
+            AkashicLog.Error("占卜失败", done.Exception);
             index = null;
             // Try again after 2, 4 and 8 seconds, then wait for a boss kill or the button.
             if (scanFailures < MostFailures) rescanIn = 120 << scanFailures++;
@@ -272,7 +274,7 @@ public sealed class AkashicOreNetSync : ModSystem
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Mod.Logger.Warn("Could not publish the ore scan", ex);
+                AkashicLog.Warn("占卜结果写不进文件", ex);
             }
             Main.QueueMainThreadAction(() =>
             {

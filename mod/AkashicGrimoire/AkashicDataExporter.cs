@@ -36,14 +36,15 @@ public class AkashicAutoExportSystem : ModSystem
 
         void Try(string kind, Func<int> export)
         {
-            var log = ModContent.GetInstance<AkashicGrimoire>().Logger;
+            long start = AkashicLog.Start();
             try
             {
-                log.Info($"导出 {export()} 种{kind}的资料");
+                int count = export();
+                AkashicLog.Info($"导出 {count} 种{kind}的资料，用了 {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms");
             }
             catch (Exception ex)
             {
-                log.Error($"{kind}资料导出失败", ex);
+                AkashicLog.Error($"{kind}资料导出失败", ex);
                 error = $"{kind}资料导出失败：{ex.Message}";
             }
         }
@@ -66,7 +67,7 @@ public class AkashicExportCommand : ModCommand
         }
         catch (Exception ex)
         {
-            Mod.Logger.Warn("魔典数据导出失败", ex);
+            AkashicLog.Warn("魔典数据导出失败", ex);
             caller.Reply($"[阿卡西魔典] 导出失败: {ex.Message}", new Color(255, 100, 100));
         }
     }

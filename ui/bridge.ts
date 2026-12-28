@@ -219,6 +219,7 @@ interface NativeAkashicApi {
   monstersIn?(text: string): number[];
   topGlyphChars?(limit: number): string;
   setFilterOpen(open: boolean): void;
+  setPage?(name: string): void;
   filterPointer(): number[];
   pollEvent(): string;
   playSfx(mask: number): void;
@@ -240,6 +241,11 @@ interface NativeAkashicApi {
 
 function api(): NativeAkashicApi | undefined {
   return (globalThis as { __akashic?: NativeAkashicApi }).__akashic;
+}
+
+/** 告诉日志现在开着哪一页。 */
+export function setPage(name: string) {
+  api()?.setPage?.(name);
 }
 
 export function setFilterOpen(open: boolean) {

@@ -68,6 +68,12 @@ internal static class AkashicNative
     [DllImport(DllName, EntryPoint = "akashic_grimoire_upload_sprite_rgba", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void UploadSpriteRgba(int item_type, byte[] rgba, nuint len, uint w, uint h);
 
+    [DllImport(DllName, EntryPoint = "akashic_grimoire_take_log", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern nuint TakeLog(byte[] dst, nuint dst_len);
+
+    [DllImport(DllName, EntryPoint = "akashic_grimoire_take_stats", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern nuint TakeStats(byte[] dst, nuint dst_len);
+
     [DllImport(DllName, EntryPoint = "akashic_grimoire_shutdown", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern void Shutdown();
 }

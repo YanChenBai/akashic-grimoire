@@ -25,6 +25,7 @@ import {
   searchItems,
   searchMonsters,
   setFilterOpen,
+  setPage,
   SHARED_GOALS,
   topGlyphChars,
   updateOres,
@@ -98,7 +99,9 @@ export const app = createRoot(() => {
   const setTab = (next: TabId) => {
     if (next !== "items" && menu()) setMenu(null);
     showTab(next);
+    setPage(next);
   };
+  setPage(tab());
   const [toast, setToast] = createSignal("");
   const [warm, setWarm] = createSignal(false);
   let toastFrames = 0;

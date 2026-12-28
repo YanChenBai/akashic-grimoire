@@ -31,6 +31,7 @@ internal sealed class AkashicCrafting
         {
             Refresh();
             crafted = Craft(stock, requested, out string text);
+            AkashicLog.Info($"合成 {requested}：{text}");
             AkashicBridge.PushState(JsonSerializer.Serialize(new { type = "crafted", text }));
             _frames = 0;
         }

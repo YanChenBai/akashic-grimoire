@@ -161,7 +161,10 @@ impl Monsters {
         match serde_json::from_str::<RawMonsters>(&text) {
             Ok(raw) => Self::new(raw.monsters),
             Err(error) => {
-                eprintln!("monsters.json is unreadable: {error}");
+                crate::diag::log(
+                    crate::diag::Level::Error,
+                    &format!("monsters.json is unreadable: {error}"),
+                );
                 Self::default()
             }
         }

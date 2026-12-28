@@ -2,7 +2,10 @@
 
 use std::{panic, path::PathBuf, slice, str};
 
-use crate::engine::{self, FRAME_H, FRAME_W};
+use crate::{
+    diag,
+    engine::{self, FRAME_H, FRAME_W},
+};
 
 /// Initializes the PocketJS engine on the calling (FNA main) thread.
 ///
@@ -235,6 +238,40 @@ pub unsafe extern "C" fn akashic_grimoire_last_error(dst: *mut u8, dst_len: usiz
         n
     })
     .unwrap_or(0)
+}
+
+/// Copies the oldest log line into `dst`: a level (`I`, `W` or `E`) and the text in UTF-8, cut to
+/// fit. Returns its length, `0` when nothing waits.
+///
+/// # Safety
+/// `dst` must be valid for writes of `dst_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn akashic_grimoire_take_log(dst: *mut u8, dst_len: usize) -> usize {
+    // SAFETY: Same contract as this function.
+    panic::catch_unwind(|| diag::take().map_or(0, |line| unsafe { copy_text(&line, dst, dst_len) }))
+        .unwrap_or(0)
+}
+
+/// Describes the frames drawn since the last call, like `akashic_grimoire_take_log`.
+///
+/// # Safety
+/// `dst` must be valid for writes of `dst_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn akashic_grimoire_take_stats(dst: *mut u8, dst_len: usize) -> usize {
+    // SAFETY: Same contract as this function.
+    panic::catch_unwind(|| unsafe { copy_text(&diag::take_stats(), dst, dst_len) }).unwrap_or(0)
+}
+
+/// # Safety
+/// `dst` must be null or valid for writes of `dst_len` bytes.
+unsafe fn copy_text(text: &str, dst: *mut u8, dst_len: usize) -> usize {
+    if dst.is_null() {
+        return 0;
+    }
+    let len = text.floor_char_boundary(dst_len);
+    // SAFETY: `len` is at most `dst_len`, and `text` cannot overlap the caller's buffer.
+    unsafe { dst.copy_from_nonoverlapping(text.as_ptr(), len) };
+    len
 }
 
 /// Shuts down the PocketJS runtime cleanly on mod unload.

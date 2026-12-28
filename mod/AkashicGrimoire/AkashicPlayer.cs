@@ -37,6 +37,7 @@ public class AkashicPlayer : ModPlayer
         // Usually done while loading. The book reads the files once, so this comes first.
         if (AkashicAutoExportSystem.Ensure() is { } problem) Main.NewText($"[阿卡西魔典] {problem}", 255, 110, 110);
 
+        AkashicLogSystem.EnterWorld();
         AkashicSaves.EnterWorld();
         // Pre-warm PocketJS runtime, catalog binary cache, CJK fonts, and first frame in background
         AkashicBridge.PrewarmAsync();
@@ -65,8 +66,10 @@ public class AkashicPlayer : ModPlayer
         bool open = AkashicBridge.IsOpen;
         if (open && (!_wasOpen || Main.GameUpdateCount % 30 == 0))
         {
+            long start = AkashicLog.Start();
             SyncGameState();
             AkashicBridge.PushPlayerPosition();
+            AkashicLog.Stop(Part.同步进度, start);
         }
         _wasOpen = open;
     }

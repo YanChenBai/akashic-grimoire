@@ -13,6 +13,7 @@ use std::{
         mpsc,
     },
     thread::{self, JoinHandle},
+    time::Instant,
 };
 
 use pocket_drivers::{
@@ -30,6 +31,7 @@ use rquickjs::Function;
 
 use crate::{
     catalog::Catalog,
+    diag::{self, Level},
     font::RuntimeFontProvider,
     monsters::Monsters,
     ore_map::{MapViewport, OreMapStore},
@@ -367,7 +369,29 @@ impl Guest for AkashicGuest {
                 rquickjs::qjs::JS_SetMaxStackSize(rt, 4 * 1024 * 1024);
             }
 
+            // The framework reports script errors on the console, which the game does not have.
+            let console = rquickjs::Object::new(ctx.clone())?;
+            for (name, level) in [
+                ("log", Level::Info),
+                ("info", Level::Info),
+                ("debug", Level::Info),
+                ("warn", Level::Warn),
+                ("error", Level::Error),
+            ] {
+                let write = move |parts: rquickjs::function::Rest<rquickjs::Coerced<String>>| {
+                    let line = parts.0.into_iter().map(|part| part.0).collect::<Vec<_>>();
+                    let line = line.join(" ");
+                    eprintln!("{line}");
+                    diag::log(level, &line);
+                };
+                console.set(name, Function::new(ctx.clone(), write)?)?;
+            }
+            ctx.globals().set("console", console)?;
+
             let api = rquickjs::Object::new(ctx.clone())?;
+
+            // setPage(name) -> names the open page in the log
+            api.set("setPage", Function::new(ctx.clone(), diag::set_page)?)?;
 
             // search(query, modsMask, category, offset, limit, classFilter?) -> JSON string
             {
@@ -808,7 +832,13 @@ impl Guest for AkashicGuest {
     }
 
     fn frame(&mut self, frame: &GuestFrame<'_>) -> Result<(), RuntimeError> {
-        self.inner.frame(frame)
+        let res = self.inner.frame(frame);
+        if res.is_err() {
+            // The runtime does not run again after this: the book stays open but is dead.
+            let err = self.inner.last_error().unwrap_or("unknown");
+            diag::log(Level::Error, &format!("界面脚本出错，界面已停止：{err}"));
+        }
+        res
     }
 
     fn shutdown(&mut self) {
@@ -853,7 +883,7 @@ impl PocketEngine {
 
         let fb = Rc::new(RefCell::new(FramebufferState::new()));
         let input = Rc::new(RefCell::new(PendingInput::default()));
-        let t0 = std::time::Instant::now();
+        let t0 = Instant::now();
         let (catalog, monsters, fonts, backdrop_4k) = thread::scope(|s| {
             let font_handle = s.spawn(RuntimeFontProvider::load_system);
             let backdrop_handle = s.spawn(|| {
@@ -912,13 +942,14 @@ impl PocketEngine {
             }
         })?;
         let t_boot = t0.elapsed() - t_load;
-        if std::env::var_os("AKASHIC_PROFILE").is_some() {
-            eprintln!(
-                "PROFILE_INIT: parallel_load(catalog+fonts)={:.1}ms, boot={:.1}ms",
+        diag::log(
+            Level::Info,
+            &format!(
+                "引擎启动：读取资料和字体 {:.0} ms，启动界面 {:.0} ms",
                 t_load.as_secs_f64() * 1000.0,
                 t_boot.as_secs_f64() * 1000.0
-            );
-        }
+            ),
+        );
 
         let buf_len = (FRAME_W * FRAME_H * 4) as usize;
         Ok(Self {
@@ -935,8 +966,20 @@ impl PocketEngine {
 
     /// Advances one PocketJS frame and 4K-composites ONLY the pixels that actually changed.
     /// Returns the changed area, or `None` on identical/idle frames.
-    pub(crate) fn tick_and_composite(&mut self) -> Option<Area> {
-        let _ = self.runtime.tick();
+    pub(crate) fn tick_and_composite(&mut self, doing: &str) -> Option<Area> {
+        diag::tick_started();
+        let start = Instant::now();
+        if let Err(error) = self.runtime.tick() {
+            diag::log(Level::Warn, &format!("界面没有更新：{error:?}"));
+        }
+        let script = start.elapsed();
+        let changed = self.composite_drawn();
+        let pixels = changed.map_or(0, |area| (area.x1 - area.x0) * (area.y1 - area.y0));
+        diag::tick_done(script, start.elapsed() - script, pixels, doing);
+        changed
+    }
+
+    fn composite_drawn(&mut self) -> Option<Area> {
         let drawn = std::mem::take(&mut self.fb.borrow_mut().dirty);
 
         {
@@ -1267,6 +1310,7 @@ pub(crate) fn init_on_current_thread(
     resource_root: PathBuf,
     pkb_path: PathBuf,
 ) -> Result<(), String> {
+    diag::log_panics();
     let mut guard = WORKER.lock().expect("worker mutex poisoned");
     if guard.is_some() {
         return Ok(());
@@ -1289,7 +1333,7 @@ pub(crate) fn init_on_current_thread(
                     // Warm up book textures, initial CJK font atlases, and initial sprites
                     // off the game thread so the very first F6 open renders instantaneously.
                     for _ in 0..8 {
-                        let _ = e.tick_and_composite();
+                        let _ = e.tick_and_composite("启动");
                     }
                     if let Ok(mut sf) = frame_for_worker.lock() {
                         e.copy_composited(&mut sf.rgba, Area::ALL);
@@ -1313,21 +1357,39 @@ pub(crate) fn init_on_current_thread(
                 }
             };
 
+            // What came in since the last frame, to explain a slow one
+            let mut doing = String::new();
+            let mut was_pressed = false;
             while let Ok(cmd) = cmd_rx.recv() {
+                match &cmd {
+                    EngineCmd::Mouse { x, y, pressed } if *pressed != was_pressed => {
+                        was_pressed = *pressed;
+                        let what = if *pressed { "按下" } else { "松开" };
+                        doing = format!("{what} {x:.0},{y:.0}");
+                    }
+                    EngineCmd::Wheel(_) => doing = "滚轮".to_owned(),
+                    EngineCmd::TextCommit(_) | EngineCmd::KeyDown(_) => doing = "键盘".to_owned(),
+                    EngineCmd::GameEvent(event) => {
+                        doing = event.chars().take(40).collect();
+                    }
+                    _ => {}
+                }
                 match cmd {
                     EngineCmd::Tick { reply } => {
-                        let changed = if let Some(area) = eng.tick_and_composite() {
+                        let changed = if let Some(area) = eng.tick_and_composite(&doing) {
                             publish_dirty(&eng, area);
                             true
                         } else {
                             false
                         };
+                        doing.clear();
                         let _ = reply.send(changed);
                     }
                     EngineCmd::TickAsync => {
-                        if let Some(area) = eng.tick_and_composite() {
+                        if let Some(area) = eng.tick_and_composite(&doing) {
                             publish_dirty(&eng, area);
                         }
+                        doing.clear();
                         TICK_IN_FLIGHT.store(false, Ordering::Release);
                     }
                     EngineCmd::Mouse { x, y, pressed } => eng.set_mouse(x, y, pressed),

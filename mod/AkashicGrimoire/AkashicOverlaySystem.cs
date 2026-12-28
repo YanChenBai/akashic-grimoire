@@ -38,7 +38,7 @@ public partial class AkashicOverlaySystem : ModSystem
     private int _prevScrollWheel;
     private int _zoomOffset;
     private int _configuredZoom;
-    private bool _loggedViewport;
+    private bool _loggedViewport, _loggedPress;
     private Color[] _spriteColorScratch = Array.Empty<Color>();
     private byte[] _spriteByteScratch = Array.Empty<byte>();
     private List<HudTrackedGoal> _hudGoals = new();
@@ -140,7 +140,7 @@ public partial class AkashicOverlaySystem : ModSystem
         if (_escapeWatch is { } watch)
         {
             _escapeWatch = watch.Frames > 1 ? (watch.Frames - 1, watch.State) : null;
-            if (_escapeWatch == null && Main.playerInventory) Mod.Logger.Info($"按了 Esc 但背包仍开着：{watch.State}");
+            if (_escapeWatch == null && Main.playerInventory) AkashicLog.Info($"按了 Esc 但背包仍开着：{watch.State}");
             return;
         }
         if (!Main.playerInventory || Main.gameMenu || !Main.keyState.IsKeyDown(Keys.Escape) || Main.oldKeyState.IsKeyDown(Keys.Escape)) return;
@@ -155,10 +155,12 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         if (Main.dedServ) return;
 
+        long start = AkashicLog.Start();
         if (AkashicBridge.IsOpen && BookHidden) AkashicBridge.Close(silent: true);
         var keyboard = Keyboard.GetState();
         HandleToggle(keyboard);
         HandleEscape(keyboard);
+        AkashicLog.Stop(Part.按键, start);
         if (!AkashicBridge.IsOpen)
         {
             _bookCapturesMouse = _bookPressed = false;
@@ -195,7 +197,9 @@ public partial class AkashicOverlaySystem : ModSystem
                 RevealMouse();
                 if (AkashicBridge.IsOpen)
                 {
+                    long start = AkashicLog.Start();
                     DrawGrimoireOverlay();
+                    AkashicLog.Stop(Part.整本书, start);
                 }
                 else
                 {
@@ -224,10 +228,16 @@ public partial class AkashicOverlaySystem : ModSystem
         if (!AkashicBridge.EnsureInitialized())
             return;
 
+        long start = AkashicLog.Start();
         DrainLiveSpriteRequests();
+        AkashicLog.Stop(Part.图标, start);
+        start = AkashicLog.Start();
         // 合成后马上重数材料
         if (_crafting.Update(_stock, AkashicNative.TakeCraftRequest())) _stock.Reset();
+        AkashicLog.Stop(Part.合成, start);
+        start = AkashicLog.Start();
         _stock.Update(Main.LocalPlayer, pushToUi: true);
+        AkashicLog.Stop(Part.库存, start);
 
         int w = (int)AkashicNative.Width();
         int h = (int)AkashicNative.Height();
@@ -279,7 +289,7 @@ public partial class AkashicOverlaySystem : ModSystem
         if (!_loggedViewport)
         {
             _loggedViewport = true;
-            Mod.Logger.Info(
+            AkashicLog.Info(
                 $"[AkashicGrimoire] Viewport={viewW}x{viewH}, Main.screen={Main.screenWidth}x{Main.screenHeight}, UIScale={Main.UIScale:F2}, dest={destRect}");
         }
 
@@ -300,7 +310,11 @@ public partial class AkashicOverlaySystem : ModSystem
             (int)Math.Ceiling(destRect.Width * toScreenX), (int)Math.Ceiling(destRect.Height * toScreenY));
         _bookVisibleTicks = 3;
         var page = viewport.ToPage(destRect, mx, my);
-        AkashicNative.Mouse(page.X, page.Y, mouseState.LeftButton == ButtonState.Pressed ? 1 : 0);
+        bool pressed = mouseState.LeftButton == ButtonState.Pressed;
+        if (pressed && !_loggedPress)
+            AkashicLog.Info($"点击书页 {page.X:F0},{page.Y:F0}，书接管鼠标 {_bookCapturesMouse}，焦点 {Main.hasFocus}");
+        _loggedPress = pressed;
+        AkashicNative.Mouse(page.X, page.Y, pressed ? 1 : 0);
         if (destRect.Contains(mx, my))
         {
             Main.LocalPlayer.mouseInterface = true;
@@ -311,12 +325,15 @@ public partial class AkashicOverlaySystem : ModSystem
         ForwardKeyboard(keyboard);
 
         // Non-blocking 60Hz tick; only the rectangle that changed is uploaded, nothing on idle frames.
+        start = AkashicLog.Start();
         int dirty = AkashicNative.TickAsync();
         if ((dirty != 0 || needsInitialUpload) && _rgbaBuffer != null
             && AkashicNative.CopyDirtyRect(_rgbaBuffer, (nuint)_rgbaBuffer.Length, needsInitialUpload ? 1 : 0, out var changed) != 0)
         {
             var area = new Rectangle((int)changed.X, (int)changed.Y, (int)changed.Width, (int)changed.Height);
             _texture.SetData(0, area, _rgbaBuffer, 0, area.Width * area.Height * 4);
+            AkashicLog.Stop(Part.上传画面, start);
+            AkashicBridge.Shown();
         }
 
         // Play authentic Terraria vanilla sound effects
@@ -502,8 +519,9 @@ public partial class AkashicOverlaySystem : ModSystem
                     (uint)used.Width,
                     (uint)used.Height);
             }
-            catch
+            catch (Exception ex)
             {
+                AkashicLog.Warn($"图标 {key} 读不出来", ex);
                 AkashicNative.UploadSpriteRgba(key, Array.Empty<byte>(), 0, 0, 0);
             }
         }

@@ -91,6 +91,13 @@ public partial class AkashicOverlaySystem
 
     private void DrawNavigationHud()
     {
+        long start = AkashicLog.Start();
+        DrawTracker();
+        AkashicLog.Stop(Part.悬浮窗, start);
+    }
+
+    private void DrawTracker()
+    {
         if (Main.dedServ || Main.gameMenu || Main.LocalPlayer == null) return;
         if (++_hudPollCounter >= 30)
         {

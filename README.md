@@ -90,6 +90,7 @@ tModLoader/
 | **K** | 查看鼠标所指的物品、敌怪或 NPC |
 | **Esc** | 先收起筛选菜单，再关闭魔典 |
 | **Ctrl + 滚轮** | 在书上临时调整大小 |
+| `/akashiclog` | 打包日志并打开所在文件夹，反馈卡顿和问题时附上 |
 | `/akashicexport` | 重新导出图鉴，更换模组后词条或图标对不上时使用，之后重启游戏 |
 
 按键在 tModLoader 的按键设置里修改。模组配置里可以调整书的默认大小（50%–150%），也可以关掉悬浮窗的坐标。
@@ -107,6 +108,12 @@ tModLoader/
 材料、工作站和条件都满足时，物品详情里会出现「合成」，点一次做一份，成品拿在鼠标上，背包会一起打开。做不了时按钮是灰的。规则与游戏自己的合成列表相同。
 
 悬浮窗可以拖动标题移动，点标题折叠，点「收起」只隐藏地图。以上设置都跟随游戏的界面缩放。
+
+### 反馈问题
+
+遇到卡顿、点不动或报错时，在聊天栏输入 `/akashiclog`，把生成的 `akashic-report-*.zip` 发过来，并说明大概几点发生的。进不去世界时，直接发 `AkashicGrimoireHost/logs` 里最新的日志。
+
+日志只存在本机，不会自动上传。里面有模组列表、系统和显卡型号、每分钟的帧率与耗时、在书里点击的位置，以及出错信息；不含玩家名、世界名和搜索内容，系统用户名会换成 `~`。每次启动一个文件，只留最近 5 份。
 
 ## 开发
 
@@ -164,8 +171,9 @@ AkashicGrimoire.zip
 | `uv run --with pillow python -B native/tests/verify_map.py` | 根目录 | 地图缩放、拖动、点选，以及标注是否与扫描一致 |
 | `uv run --with pillow python -B native/tests/verify_sprites.py` | 根目录 | 图标请求与缓存 |
 | `uv run --with pillow python -B native/tests/verify_events.py` | 根目录 | 库存、直查、挖矿和换世界 |
+| `uv run --with pillow python -B native/tests/verify_log.py` | 根目录 | 脚本错误和耗时是否进日志 |
 
-后三项需要 [uv](https://docs.astral.sh/uv/) 和构建好的界面、原生库，并且先进过一次世界，生成图鉴和地图数据。默认读取本机的数据目录，也可以用环境变量 `AKASHIC_RESOURCES` 指向一份副本。
+后四项需要 [uv](https://docs.astral.sh/uv/) 和构建好的界面、原生库，并且先进过一次世界，生成图鉴和地图数据。默认读取本机的数据目录，也可以用环境变量 `AKASHIC_RESOURCES` 指向一份副本。
 
 真实帧耗时、多人同步和音效只能在游戏里确认。
 
@@ -174,6 +182,7 @@ AkashicGrimoire.zip
 ```text
 AkashicGrimoireHost/
 ├── pocket/                 原生库和界面，更新时替换
+├── logs/                   日志和打包好的反馈，自动清理旧的
 └── resources/data/         用户数据，更新时保留
     ├── catalog.json        从游戏导出的图鉴
     ├── monsters.json       从游戏导出的怪物资料

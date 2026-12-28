@@ -3,6 +3,7 @@
 
 mod catalog;
 mod compass;
+mod diag;
 mod engine;
 pub mod ffi;
 mod font;

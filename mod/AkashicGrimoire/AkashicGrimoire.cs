@@ -25,6 +25,7 @@ public class AkashicGrimoire : Mod
     {
         if (Main.dedServ) return;
 
+        AkashicLog.Open();
         ToggleGrimoireKey = KeybindLoader.RegisterKeybind(this, "ToggleAkashicGrimoire", "F6");
         LookupHoveredKey = KeybindLoader.RegisterKeybind(this, "LookupHoveredItem", "K");
         AkashicBridge.RegisterResolver();
@@ -37,6 +38,7 @@ public class AkashicGrimoire : Mod
         ToggleGrimoireKey = null!;
         LookupHoveredKey = null!;
         AkashicBridge.Shutdown();
+        AkashicLog.Close();
     }
 }
 
@@ -51,6 +53,50 @@ public static class AkashicBridge
     private static bool _mismatchReported;
 
     public static bool IsOpen { get; private set; }
+
+    private static readonly byte[] LogBuffer = new byte[8192];
+    /// <summary>按下按键的时刻，等书画出第一帧时算用了多久。</summary>
+    private static long _openedAt;
+    private static bool _reportedCrash;
+
+    /// <summary>原生引擎的消息，第一个字母是级别。只在主线程调用。</summary>
+    internal static void DrainLog()
+    {
+        if (!_initialized) return;
+        for (string line; (line = ReadText(AkashicNative.TakeLog)) != "";)
+        {
+            string text = "[引擎] " + line[1..];
+            if (line[0] == 'E')
+            {
+                AkashicLog.Error(text);
+                if (!_reportedCrash && IsOpen)
+                    Main.NewText("[阿卡西魔典] 界面出错了。输入 /akashiclog 打包日志反馈，重启游戏后恢复。", 255, 110, 110);
+                _reportedCrash |= IsOpen;
+            }
+            else if (line[0] == 'W') AkashicLog.Warn(text);
+            else AkashicLog.Info(text);
+        }
+    }
+
+    internal static string TakeStats() => _initialized ? ReadText(AkashicNative.TakeStats) : "";
+
+    private static string ReadText(Func<byte[], nuint, nuint> read) =>
+        Encoding.UTF8.GetString(LogBuffer, 0, (int)read(LogBuffer, (nuint)LogBuffer.Length));
+
+    private static void Opened()
+    {
+        if (IsOpen) return;
+        IsOpen = true;
+        _openedAt = AkashicLog.Start();
+        AkashicLog.Info("打开书");
+    }
+
+    internal static void Shown()
+    {
+        if (_openedAt == 0) return;
+        AkashicLog.Info($"书显示出来用了 {System.Diagnostics.Stopwatch.GetElapsedTime(_openedAt).TotalMilliseconds:F0} ms");
+        _openedAt = 0;
+    }
 
     public static bool DismissFilter()
     {
@@ -140,6 +186,7 @@ public static class AkashicBridge
             string dllPath = GetNativeDllPath();
             if (!File.Exists(dllPath))
             {
+                AkashicLog.Warn("未找到原生引擎组件");
                 if (!silent)
                     Main.NewText($"[阿卡西魔典] 未找到原生引擎组件: {dllPath}", 255, 110, 110);
                 return false;
@@ -148,6 +195,7 @@ public static class AkashicBridge
             string pkbPath = GetPkbPath();
             if (!File.Exists(pkbPath))
             {
+                AkashicLog.Warn("未找到界面资源包");
                 if (!silent)
                     Main.NewText($"[阿卡西魔典] 未找到界面资源包: {pkbPath}", 255, 110, 110);
                 return false;
@@ -167,6 +215,7 @@ public static class AkashicBridge
                         return ReportEngineMismatch(silent);
                 }
 
+                long start = AkashicLog.Start();
                 byte[] resourceBytes = Encoding.UTF8.GetBytes(GetResourceRootDir());
                 byte[] pkbBytes = Encoding.UTF8.GetBytes(pkbPath);
                 int rc = AkashicNative.Init(
@@ -175,15 +224,17 @@ public static class AkashicBridge
                 if (rc == 0)
                 {
                     _initialized = true;
+                    AkashicLog.Info($"引擎就绪，用了 {System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms");
                     PushState("{\"type\":\"ore_scan_ready\"}");
                     return true;
                 }
 
+                byte[] errBuf = new byte[4096];
+                nuint errLen = AkashicNative.LastError(errBuf, (nuint)errBuf.Length);
+                string errMsg = errLen > 0 ? Encoding.UTF8.GetString(errBuf, 0, (int)errLen) : $"code={rc}";
+                AkashicLog.Error($"引擎初始化失败：{errMsg}");
                 if (!silent)
                 {
-                    byte[] errBuf = new byte[512];
-                    nuint errLen = AkashicNative.LastError(errBuf, (nuint)errBuf.Length);
-                    string errMsg = errLen > 0 ? Encoding.UTF8.GetString(errBuf, 0, (int)errLen) : $"code={rc}";
                     Main.NewText($"[阿卡西魔典] PocketJS 初始化失败: {errMsg}", 255, 110, 110);
                 }
             }
@@ -193,6 +244,7 @@ public static class AkashicBridge
             }
             catch (Exception ex)
             {
+                AkashicLog.Error("加载原生引擎失败", ex);
                 if (!silent)
                     Main.NewText($"[阿卡西魔典] 加载 akashic_grimoire_native.dll 失败: {ex.Message}", 255, 110, 110);
             }
@@ -203,6 +255,7 @@ public static class AkashicBridge
 
     private static bool ReportEngineMismatch(bool silent)
     {
+        if (!_incompatibleEngine) AkashicLog.Error("模组和原生库版本不匹配");
         _incompatibleEngine = true;
         if (!silent && !_mismatchReported)
         {
@@ -222,7 +275,7 @@ public static class AkashicBridge
 
         if (EnsureInitialized())
         {
-            IsOpen = true;
+            Opened();
             SoundEngine.PlaySound(SoundID.MenuOpen);
             PushPlayerPosition();
         }
@@ -232,6 +285,7 @@ public static class AkashicBridge
     {
         if (!IsOpen) return;
         IsOpen = false;
+        AkashicLog.Info(silent ? "书被别的界面关上" : "关上书");
         // 留着展开的筛选菜单，下次打开后第一下 Esc 会用在它身上
         DismissFilter();
         if (!silent) SoundEngine.PlaySound(SoundID.MenuClose);
@@ -265,7 +319,7 @@ public static class AkashicBridge
             return;
 
         SendEventInternal(lookupJson);
-        IsOpen = true;
+        Opened();
     }
 
     private static void SendEventInternal(string json)
@@ -275,9 +329,9 @@ public static class AkashicBridge
             byte[] utf8 = Encoding.UTF8.GetBytes(json);
             AkashicNative.PushEvent(utf8, (nuint)utf8.Length);
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore transient UI errors
+            AkashicLog.Warn("消息没有送到界面", ex);
         }
     }
 
