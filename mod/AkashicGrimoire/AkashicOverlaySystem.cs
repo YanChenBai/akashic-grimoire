@@ -8,6 +8,8 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using ReLogic.Graphics;
+using ReLogic.Localization.IME;
+using ReLogic.OS;
 using Terraria;
 using Terraria.Audio;
 using Terraria.GameContent;
@@ -205,6 +207,7 @@ public partial class AkashicOverlaySystem : ModSystem
                 {
                     _prevScrollWheel = Mouse.GetState().ScrollWheelValue;
                     _prevKeyState = Keyboard.GetState();
+                    _keyRepeat = default;
                 }
                 return true;
             },
@@ -543,23 +546,41 @@ public partial class AkashicOverlaySystem : ModSystem
         }
     }
 
+    /// <summary>按住会连续触发的编辑键。</summary>
+    private static readonly Keys[] EditKeys = { Keys.Back, Keys.Delete, Keys.Left, Keys.Right, Keys.Home, Keys.End };
+    private KeyRepeat _keyRepeat;
+
     private void ForwardKeyboard(KeyboardState ks)
     {
+        bool ctrl = ks.IsKeyDown(Keys.LeftControl) || ks.IsKeyDown(Keys.RightControl);
+        bool shift = ks.IsKeyDown(Keys.LeftShift) || ks.IsKeyDown(Keys.RightShift);
         // Capture typed text (ASCII / Pinyin / IME) for search input
         Main.instance.HandleIME();
-        string typed = Main.GetInputText("");
+        string typed = "";
+        if (ctrl && (ks.IsKeyDown(Keys.C) || ks.IsKeyDown(Keys.X) || ks.IsKeyDown(Keys.Insert)) || shift && ks.IsKeyDown(Keys.Delete))
+        {
+            // 游戏会把传进去的空字符串复制走，玩家剪贴板里的东西就没了
+            Main.oldInputText = Main.inputText = ks;
+            Main.keyCount = 0;
+        }
+        else typed = Main.GetInputText("");
         if (!string.IsNullOrEmpty(typed))
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(typed);
             AkashicNative.Text(utf8, (nuint)utf8.Length);
         }
 
-        if (ks.IsKeyDown(Keys.Back) && !_prevKeyState.IsKeyDown(Keys.Back))
-            AkashicNative.KeyDown(8);
-        if (ks.IsKeyDown(Keys.Enter) && !_prevKeyState.IsKeyDown(Keys.Enter))
-            AkashicNative.KeyDown(13);
-        if (ks.IsKeyDown(Keys.Delete) && !_prevKeyState.IsKeyDown(Keys.Delete))
-            AkashicNative.KeyDown(46);
+        // 正在拼音时，这些键归输入法
+        bool composing = !string.IsNullOrEmpty(Platform.Get<IImeService>().CompositionString);
+        double now = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+        uint modifiers = (ctrl ? 0x100u : 0) | (shift ? 0x200u : 0);
+        foreach (var key in EditKeys)
+            if (_keyRepeat.Take((int)key, ks.IsKeyDown(key), _prevKeyState.IsKeyDown(key), now) && !composing)
+                AkashicNative.KeyDown((uint)key | modifiers);
+        if (!composing && ks.IsKeyDown(Keys.Enter) && !_prevKeyState.IsKeyDown(Keys.Enter))
+            AkashicNative.KeyDown((uint)Keys.Enter);
+        if (ctrl && ks.IsKeyDown(Keys.A) && !_prevKeyState.IsKeyDown(Keys.A))
+            AkashicNative.KeyDown((uint)Keys.A | modifiers);
 
         _prevKeyState = ks;
     }

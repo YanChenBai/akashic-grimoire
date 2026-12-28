@@ -111,6 +111,9 @@ impl FramebufferState {
 
 /// Rows at the top where the bookmark tabs stick out of the paper.
 const TAB_ROWS: u32 = 56 * RENDER_SCALE;
+/// Held modifiers, added to a key code by the mod.
+const KEY_CONTROL: u32 = 0x100;
+const KEY_SHIFT: u32 = 0x200;
 
 /// Shared input state queued from tModLoader C# between ticks.
 #[derive(Default)]
@@ -1132,25 +1135,37 @@ impl PocketEngine {
     }
 
     pub(crate) fn push_key_down(&mut self, key_code: u32) {
-        let key = match key_code {
+        let name = match key_code & 0xff {
             8 => "Backspace",
             13 => "Enter",
             27 => "Escape",
+            35 => "End",
+            36 => "Home",
             37 => "ArrowLeft",
             38 => "ArrowUp",
             39 => "ArrowRight",
             40 => "ArrowDown",
             46 => "Delete",
+            65 => "a",
             _ => return,
         };
+        // The text editor expects the held modifiers in this order.
+        let mut key = String::new();
+        if key_code & KEY_CONTROL != 0 {
+            key.push_str("Control+");
+        }
+        if key_code & KEY_SHIFT != 0 {
+            key.push_str("Shift+");
+        }
+        key.push_str(name);
         let mut inp = self.input.borrow_mut();
         inp.text_events.push(TextEvent::Key {
-            key: key.to_owned(),
+            key: key.clone(),
             pressed: true,
             repeat: false,
         });
         inp.text_events.push(TextEvent::Key {
-            key: key.to_owned(),
+            key,
             pressed: false,
             repeat: false,
         });

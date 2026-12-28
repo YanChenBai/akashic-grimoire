@@ -34,3 +34,30 @@ internal struct KeyPress
         return _used = true;
     }
 }
+
+/// <summary>按住编辑键时的连续触发：先停一下，再快速重复。只有最后按下的那个键会重复。</summary>
+internal struct KeyRepeat
+{
+    private const double Delay = 0.4, Interval = 0.035;
+    private int _key;
+    private double _next;
+
+    /// <param name="was">上一帧就按着。</param>
+    /// <param name="now">秒。</param>
+    public bool Take(int key, bool down, bool was, double now)
+    {
+        if (!down)
+        {
+            if (_key == key) _key = 0;
+            return false;
+        }
+        if (!was)
+        {
+            (_key, _next) = (key, now + Delay);
+            return true;
+        }
+        if (_key != key || now < _next) return false;
+        _next = now + Interval;
+        return true;
+    }
+}

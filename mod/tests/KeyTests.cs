@@ -60,5 +60,19 @@ static class KeyTests
         check(!book && passed, "a second Esc right after closing the book reaches the game");
         escape = default;
         check(!escape.Take(true, false, false, false) && !escape.Used, "the next Esc belongs to the game");
+
+        // 每秒 60 帧按住 1 秒：先一次，停 0.4 秒后每 0.035 秒左右一次
+        KeyRepeat repeat = default;
+        int Held(int key, int frames, bool was = false)
+        {
+            int count = 0;
+            for (int i = 0; i < frames; i++)
+                if (repeat.Take(key, true, was || i > 0, i / 60.0)) count++;
+            repeat.Take(key, false, true, frames / 60.0);
+            return count;
+        }
+        check(Held(8, 20) == 1, "a short press deletes once");
+        check(Held(8, 60) is > 10 and < 20, "holding a key repeats it");
+        check(Held(8, 60, was: true) == 0, "a key held before the book opened does nothing");
     }
 }

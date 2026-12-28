@@ -144,7 +144,8 @@ pub unsafe extern "C" fn akashic_grimoire_text(utf8: *const u8, len: usize) {
     });
 }
 
-/// Forwards a special key press (e.g. Backspace = 8, Enter = 13, Escape = 27).
+/// Forwards a special key press (e.g. Backspace = 8, Enter = 13, Escape = 27),
+/// plus 0x100 while Control and 0x200 while Shift is held.
 #[unsafe(no_mangle)]
 pub extern "C" fn akashic_grimoire_key_down(key_code: u32) {
     let _ = panic::catch_unwind(|| {

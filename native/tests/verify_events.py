@@ -3,6 +3,7 @@
 Run like verify_map.py. No sprites are uploaded, so frames only differ by what an event changed.
 """
 import base64
+import ctypes
 import json
 import os
 import tempfile
@@ -94,6 +95,22 @@ def verify(world):
     mouse(700, 740)
     verify_saves(world["worldId"])
     click(*TABS["catalog"])
+    mouse(700, 740)
+
+    # Control+A selects what was typed, and one Backspace clears it all.
+    dll.akashic_grimoire_key_down.argtypes = [ctypes.c_uint32]
+    click(350, 79)
+    dll.akashic_grimoire_text(b"xhd", 3)
+    tick(30)
+    typed = frame("typed")
+    dll.akashic_grimoire_key_down(0x141)
+    dll.akashic_grimoire_key_down(8)
+    tick(30)
+    cleared = frame("cleared")
+    assert not same(typed, cleared, PAGE)
+    dll.akashic_grimoire_key_down(8)
+    tick(30)
+    assert same(cleared.crop((0, 230, 660, 1390)), frame().crop((0, 230, 660, 1390)), (0, 0, 660, 1160)), "Nothing may be left after select all and delete"
     mouse(700, 740)
 
     # Owned materials show up next to the ingredients.
