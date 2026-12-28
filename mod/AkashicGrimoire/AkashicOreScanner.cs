@@ -441,7 +441,7 @@ public static class AkashicOreScanner
                 table[tileId] = spec;
         }
 
-        var shimmer = NewSpec("struct_shimmer", "微光湖（以太）", "以太块", "vanilla", "#e879f9", 1);
+        var shimmer = NewSpec("struct_shimmer", "微光湖（以太）", "镒块", "vanilla", "#e879f9", 1);
         var draedonLabs = NewSpec("struct_draedon_labs", "嘉登星流实验室", "星流棱晶", "calamity", "#22d3ee", 2);
         var temple = NewSpec("struct_temple", "丛林神庙", "丛林蜥蜴砖", "vanilla", "#f59e0b", 3);
         var dungeon = NewSpec("struct_dungeon", "地牢", "蓝砖", "vanilla", "#818cf8", 4);

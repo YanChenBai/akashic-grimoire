@@ -180,19 +180,23 @@ impl SpriteCache {
         self.visible.clear();
         let mut queue = VecDeque::new();
         let mut compasses = Vec::new();
+        let mut unknown = false;
         for (&image, slot) in &mut self.slots {
             if !is_visible(ui, image) {
                 continue;
             }
             let mut key = slot.key;
-            if slot.fallback > 0 && self.textures.get(&key) == Some(&None) {
-                self.visible.insert(key);
-                key = slot.fallback;
+            for other in [slot.fallback, UNKNOWN] {
+                if other != 0 && self.textures.get(&key) == Some(&None) {
+                    self.visible.insert(key);
+                    key = other;
+                }
             }
             let cached = self.textures.get(&key);
             if self.visible.insert(key) && cached.is_none() {
                 match compass::step_of(key) {
                     Some(step) => compasses.push((key, step)),
+                    None if key == UNKNOWN => unknown = true,
                     None => queue.push_back(key),
                 }
             }
@@ -210,6 +214,10 @@ impl SpriteCache {
         for (key, step) in compasses {
             let side = compass::SIDE;
             self.upload(ui, key, &compass::draw(step), side, side);
+        }
+        if unknown {
+            let side = UNKNOWN_ART.len() as u32;
+            self.upload(ui, UNKNOWN, &draw_unknown(), side, side);
         }
     }
 
@@ -279,8 +287,41 @@ impl SpriteCache {
     }
 }
 
+/// A question mark for things without a picture. An empty frame looks broken.
+const UNKNOWN: i32 = -30_001;
+const UNKNOWN_ART: [&str; 16] = [
+    "................",
+    "....oooooooo....",
+    "...oo######oo...",
+    "..oo########oo..",
+    "..o###oooo###o..",
+    "..o##oo..o###o..",
+    "..oooo..oo###o..",
+    ".......oo###oo..",
+    "......oo###oo...",
+    "......o###oo....",
+    "......o###o.....",
+    "......ooooo.....",
+    "......o###o.....",
+    "......o###o.....",
+    "......ooooo.....",
+    "................",
+];
+
+fn draw_unknown() -> Vec<u8> {
+    UNKNOWN_ART
+        .iter()
+        .flat_map(|row| row.bytes())
+        .flat_map(|dot| match dot {
+            b'#' => [0xb9, 0xa0, 0x74, 255],
+            b'o' => [0x4d, 0x3d, 0x2b, 255],
+            _ => [0; 4],
+        })
+        .collect()
+}
+
 /// Positive keys are item types. Below zero: `-1..-9999` Boss heads (even values the
-/// gray variant), `-10_001..` town NPC heads, `-20_001..` compasses drawn here, `-40_000 - type` monsters, `-1_000_000 - type` gray items.
+/// gray variant), `-10_001..` town NPC heads, `-20_001..` compasses drawn here, `-30_001` the question mark, `-40_000 - type` monsters, `-1_000_000 - type` gray items.
 fn is_gray(key: i32) -> bool {
     key <= -1_000_000 || (key > -10_000 && key < 0 && key % 2 == 0)
 }
@@ -454,6 +495,12 @@ mod tests {
             assert_eq!(rgba.len() as u32, side * side * 4);
             assert!(rgba.len() * CACHE_LIMIT <= 24 * 1024 * 1024);
         }
+    }
+
+    #[test]
+    fn the_question_mark_is_square() {
+        assert!(UNKNOWN_ART.iter().all(|row| row.len() == UNKNOWN_ART.len()));
+        assert!(!is_gray(UNKNOWN));
     }
 
     #[test]

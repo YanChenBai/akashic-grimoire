@@ -128,7 +128,7 @@ function Slot(props: { spriteKey: number; size: number; frame?: number; pad?: nu
     ops.setProp(image, P_WIDTH, size - 2 * inset);
     ops.setProp(image, P_HEIGHT, size - 2 * inset);
     ops.setProp(image, P_DISPLAY, 0);
-    bindSprite(image, spriteKey);
+    bindSprite(image, spriteKey || UNKNOWN);
   };
 
   createRenderEffect(update);
@@ -161,6 +161,8 @@ const GRAY_ITEMS = -1_000_000;
 const NPC_HEADS = -10_001;
 const COMPASSES = -20_001;
 const MONSTERS = -40_000;
+/** 问号，没有图时用它占位，空着像坏了。游戏里没有对应贴图时，原生端也会换成它。 */
+const UNKNOWN = -30_001;
 
 /** 罗盘，红针指向 angle（正东为 0，顺时针）。原生端按 5° 一档画好；贴图四周留了 9 的空边。 */
 export function Compass(props: { angle: number }) {
