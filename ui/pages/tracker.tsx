@@ -1,5 +1,5 @@
 // 追踪清单：左边目标和进度，右边材料缺口和下一步。
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, mapArray, Show } from "solid-js";
 import { HStack, Scroll, TextEditor, useUI, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { getItemDetail, itemRef, playClick, type OreSummaryItem, type TrackedGoal, type TrackedMaterial } from "../bridge.ts";
 import { F } from "../fonts.ts";
@@ -58,42 +58,55 @@ function GoalDetail(props: { goal: TrackedGoal }) {
   const gathering = () => app.isGathering(goal());
   const item = createMemo(() => getItemDetail(goal().id));
   const lacking = createMemo(() => goal().materials.filter((material) => !enough(material)));
-  const steps = createMemo<Step[]>(() => lacking().map((material) => {
-    const ore = app.oreFor(material);
-    const detail = material.id ? getItemDetail(material.id) : null;
-    const crafted = Boolean(detail?.tree.length && !detail.gathered);
-    const target = ore ? ore.itemName : material.name;
-    const ref = ore ? itemRef(ore.itemName) : null;
-    const missing = material.count - app.have(material.itemType);
-    const guiding = Boolean(ore && goal().active && goal().preferredOre === ore.id);
-    const pin = guiding && app.pin()?.ore === ore!.id ? app.pin() : undefined;
-    const block = pin && app.blockOf(pin.ore, pin.x, pin.y);
-    const station = detail?.station ? `在 ${detail.station} 合成` : "徒手合成";
-    const say = block ? `点选的那一处在 ${wayText(block)}` : ore ? ore.spots.length ? `最近的一处在 ${spotText(ore)}` : "这个世界还没扫描到它。" : crafted ? station : detail?.sources?.[0]?.text ?? "看图鉴里的来源";
+  // 每种材料一张卡，跟着材料留着，数量和方位变了只换字
+  const steps = mapArray(lacking, (material): Step => {
+    const ore = createMemo(() => app.oreFor(material));
+    const detail = createMemo(() => material.id ? getItemDetail(material.id) : null);
+    const crafted = () => Boolean(detail()?.tree.length && !detail()!.gathered);
+    const target = () => ore()?.itemName ?? material.name;
+    const ref = createMemo(() => ore() ? itemRef(ore()!.itemName) : null);
+    const missing = () => material.count - app.have(material.itemType);
+    const guiding = createMemo(() => Boolean(ore() && goal().active && goal().preferredOre === ore()!.id));
+    const block = createMemo(() => {
+      const pin = guiding() ? app.pin() : undefined;
+      return pin && pin.ore === ore()!.id ? app.blockOf(pin.ore, pin.x, pin.y) : undefined;
+    });
+    const pinned = createMemo(() => Boolean(block()));
+    const say = () => {
+      const [at, mine] = [block(), ore()];
+      if (at) return `点选的那一处在 ${wayText(at)}`;
+      if (mine) return mine.spots.length ? `最近的一处在 ${spotText(mine)}` : "这个世界还没扫描到它。";
+      if (crafted()) return detail()!.station ? `在 ${detail()!.station} 合成` : "徒手合成";
+      return detail()?.sources?.[0]?.text ?? "看图鉴里的来源";
+    };
     return {
       id: String(material.itemType),
       state: "now",
-      title: `${ore ? "去挖 " : crafted ? "先做 " : "去找 "}${target}`,
-      mod: ref ? itemMod(ref.id) : material.id ? itemMod(material.id) : undefined,
-      icon: () => <ItemIcon itemType={ref?.itemType ?? material.itemType} size={34} />,
-      eyebrow: guiding ? block ? "◆ 导航中 · 点选的一处" : "◆ 导航中" : `还差 ${missing} 个${ore && target !== material.name ? ` ${material.name}` : ""}`,
-      note: say,
-      body: say,
-      action: () => ore ? (
-        <HStack spacing={7}>
-          <Button label="看地图" onPress={() => app.showOre(ore.id)} />
-          <Show when={block}><Button label="改去最近的" onPress={() => app.navigateGoal(goal(), ore)} /></Show>
-          <Show when={!guiding}><Button label="导航到这" onPress={() => app.navigateGoal(goal(), ore)} /></Show>
-        </HStack>
-      ) : <Button label={crafted ? "看合成" : "看来源"} onPress={() => app.openItem(material.id)} />,
+      get title() { return `${ore() ? "去挖 " : crafted() ? "先做 " : "去找 "}${target()}`; },
+      get mod() { return ref() ? itemMod(ref()!.id) : material.id ? itemMod(material.id) : undefined; },
+      icon: () => <ItemIcon itemType={ref()?.itemType ?? material.itemType} size={34} />,
+      get eyebrow() { return guiding() ? pinned() ? "◆ 导航中 · 点选的一处" : "◆ 导航中" : `还差 ${missing()} 个${ore() && target() !== material.name ? ` ${material.name}` : ""}`; },
+      get note() { return say(); },
+      get body() { return say(); },
+      action: () => (
+        <Show when={ore()} fallback={<Button label={crafted() ? "看合成" : "看来源"} onPress={() => app.openItem(material.id)} />}>
+          <HStack spacing={7}>
+            <Button label="看地图" onPress={() => app.showOre(ore()!.id)} />
+            <Show when={pinned()}><Button label="改去最近的" onPress={() => app.navigateGoal(goal(), ore()!)} /></Show>
+            <Show when={!guiding()}><Button label="导航到这" onPress={() => app.navigateGoal(goal(), ore()!)} /></Show>
+          </HStack>
+        </Show>
+      ),
       footLabel: "材料",
-      foot: !ore && crafted ? () => (
-        <Wrap gap={9}>
-          <For each={detail!.tree}>{(part) => <Chip target={part.name} id={part.id ?? undefined} itemType={part.itemType}><Need itemType={part.itemType} count={part.count * missing} /></Chip>}</For>
-        </Wrap>
-      ) : undefined,
-    } satisfies Step;
-  }));
+      get foot() {
+        return !ore() && crafted() ? () => (
+          <Wrap gap={9}>
+            <For each={detail()!.tree}>{(part) => <Chip target={part.name} id={part.id ?? undefined} itemType={part.itemType}><Need itemType={part.itemType} count={part.count * missing()} /></Chip>}</For>
+          </Wrap>
+        ) : undefined;
+      },
+    };
+  });
   return (
     <Scroll grow={1} padding={[0, 10, 18, 0]} spacing={16} handle={(handle) => { scroll = handle; }}>
       <Plate icon={<ItemIcon itemType={goal().itemType} size={46} />} title={goal().name} mod={itemMod(goal().id)}

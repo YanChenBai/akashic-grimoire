@@ -312,11 +312,13 @@ export const app = createRoot(() => {
   });
   const materials = createMemo<Requirement[]>(() => plan()?.materials ?? detail()?.totalMaterials ?? []);
 
-  const [goals, writeGoals] = createSignal<TrackedGoal[]>(loadTrackedGoals());
+  // 按 id 合并，改数量只更新变了的数字，整列和图标不重建。
+  const [tracked, writeGoals] = createStore({ goals: loadTrackedGoals() });
+  const goals = () => tracked.goals;
   const [goalId, setGoalId] = createSignal("");
   const saveGoals = (next: TrackedGoal[]) => {
-    writeGoals(next);
     saveTrackedGoals(next);
+    writeGoals("goals", reconcile(next, { key: "id" }));
   };
   const goalOf = (id: string) => goals().find((goal) => goal.id === id);
   const isGathering = (goal: TrackedGoal) => goal.materials.length === 1 && goal.materials[0]!.itemType === goal.itemType;

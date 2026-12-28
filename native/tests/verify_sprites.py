@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from verify_map import TABS, click, dll, frame, mouse, pkb, root, tick
+from verify_map import TABS, click, dll, frame, mouse, pkb, push, root, tick
 
 poll = dll.akashic_grimoire_poll_sprite_request
 upload = dll.akashic_grimoire_upload_sprite_rgba
@@ -39,6 +39,35 @@ def scroll(delta):
     tick(6)
 
 
+GOALS = [{"id": f"Vanilla:{kind}", "itemType": kind, "name": name, "active": kind == 1, "quantity": 1,
+          "materials": [{"id": "Vanilla:22", "itemType": 22, "name": "铁锭", "count": 12},
+                        {"id": "Vanilla:9", "itemType": 9, "name": "木材", "count": 4}]}
+         for kind, name in [(1, "铁镐"), (4, "铁阔剑")]]
+# The columns of icons in the list, the materials and the open step.
+GOAL_ICONS = [(186, 170, 266, 430), (720, 450, 764, 700), (846, 660, 914, 800)]
+
+
+def verify_amount():
+    """Changing the amount only changes numbers: no icon may go away, not even for a frame."""
+    push({"type": "crafting_stock", "counts": {"9": 1}})
+    click(*TABS["tracker"])
+    settle()
+    before = frame("tracker")
+    for _ in range(3):
+        mouse(522, 155, True)
+        tick(1)
+        mouse(522, 155)
+        for _ in range(6):
+            tick(1)
+            now = frame()
+            for area in GOAL_ICONS:
+                assert now.crop(area).tobytes() == before.crop(area).tobytes(), ("icons were rebuilt", area)
+    after = frame("tracker-amount")
+    numbers = (892, 280, 1004, 340)
+    assert after.crop(numbers).tobytes() != before.crop(numbers).tobytes(), "the amount did not change"
+    assert not settle()
+
+
 def verify():
     # Negative request keys are positions in these lists, so both sides need the same order.
     source = Path("mod/AkashicGrimoire/AkashicPortraits.cs").read_text(encoding="utf8")
@@ -70,12 +99,20 @@ def verify():
     returned = settle()
     assert returned & initial, "expected evicted icons to be requested again"
     assert 4956 not in returned, "the permanently visible detail icon was evicted"
+    verify_amount()
     print(f"items {len(initial)}, bosses {len(heads)}, unique {len(seen)}, reloaded {len(returned)}")
 
 
 if __name__ == "__main__":
-    assert dll.akashic_grimoire_init(root, len(root), pkb, len(pkb)) == 0
+    goals = Path(root.decode()) / "data/tracked_goals.json"
+    kept = goals.read_bytes() if goals.exists() else None
+    goals.write_text(json.dumps(GOALS), encoding="utf8")
     try:
+        assert dll.akashic_grimoire_init(root, len(root), pkb, len(pkb)) == 0
         verify()
     finally:
         dll.akashic_grimoire_shutdown()
+        if kept is None:
+            goals.unlink(missing_ok=True)
+        else:
+            goals.write_bytes(kept)
