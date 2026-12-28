@@ -40,6 +40,7 @@ public partial class AkashicOverlaySystem
         _prevHudLeftDown = false;
         _toggleKey = _escapeKey = default;
         _stock.Reset();
+        _crafting.Reset();
     }
 
     public override void OnWorldUnload()

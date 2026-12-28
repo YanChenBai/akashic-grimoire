@@ -29,6 +29,7 @@ public partial class AkashicOverlaySystem : ModSystem
     private const int LogicalH = 760;
 
     private readonly CraftingStock _stock = new();
+    private readonly AkashicCrafting _crafting = new();
     private Texture2D? _texture;
     private byte[]? _rgbaBuffer;
     private int _texW;
@@ -199,6 +200,8 @@ public partial class AkashicOverlaySystem : ModSystem
             return;
 
         DrainLiveSpriteRequests();
+        // 合成后马上重数材料
+        if (_crafting.Update(_stock, AkashicNative.TakeCraftRequest())) _stock.Reset();
         _stock.Update(Main.LocalPlayer, pushToUi: true);
 
         int w = (int)AkashicNative.Width();

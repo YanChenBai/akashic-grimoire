@@ -9,7 +9,7 @@ use std::{
     rc::Rc,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering},
         mpsc,
     },
     thread::{self, JoinHandle},
@@ -571,6 +571,14 @@ impl Guest for AkashicGuest {
                     ORE_SCAN_REQUESTED.store(true, Ordering::Release);
                 })?;
                 api.set("requestOreScan", f)?;
+            }
+
+            // requestCraft(itemType) -> asks the game to craft it once with a recipe available right now
+            {
+                let f = Function::new(ctx.clone(), move |item_type: i32| {
+                    CRAFT_REQUESTED.store(item_type, Ordering::Release);
+                })?;
+                api.set("requestCraft", f)?;
             }
 
             // reloadOreScan() -> reloads `resources/data/ore_scan.json` after C# scan completes
@@ -1164,6 +1172,7 @@ pub(crate) fn dismiss_filter() -> bool {
 static INITIALIZED: AtomicBool = AtomicBool::new(false);
 static PENDING_SFX: AtomicU32 = AtomicU32::new(0);
 static ORE_SCAN_REQUESTED: AtomicBool = AtomicBool::new(false);
+static CRAFT_REQUESTED: AtomicI32 = AtomicI32::new(0);
 static TICK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static COMPLETED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
 static CONSUMED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
@@ -1210,6 +1219,10 @@ fn write_save(path: &Path, json: &str) {
         let _ = fs::write(path, json);
         let _ = fs::remove_file(&tmp);
     }
+}
+
+pub(crate) fn take_craft_request() -> i32 {
+    CRAFT_REQUESTED.swap(0, Ordering::AcqRel)
 }
 
 pub(crate) fn take_ore_scan_request() -> bool {

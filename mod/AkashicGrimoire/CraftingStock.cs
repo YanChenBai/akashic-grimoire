@@ -15,10 +15,13 @@ internal sealed class CraftingStock
     public int Revision { get; private set; }
     private int _pushed = -1;
     private string? _rules;
+    /// <summary>每个物品在书里展开的那条配方，Main.recipe 里的位置。</summary>
+    public Dictionary<int, int> Shown { get; } = new();
 
     // 与图鉴导出器用同一条配方。
     public void PrepareRules()
     {
+        Shown.Clear();
         var yields = new Dictionary<int, int>();
         var groups = new Dictionary<int, List<int>>();
         var members = new Dictionary<int, HashSet<int>>();
@@ -27,6 +30,7 @@ internal sealed class CraftingStock
         {
             var recipe = choice.Recipes[0];
             var result = recipe.createItem;
+            Shown[result.type] = recipe.RecipeIndex;
             if (result.stack > 1)
                 yields[result.type] = result.stack;
 

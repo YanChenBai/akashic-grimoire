@@ -20,6 +20,7 @@ import {
   pollGameEvent,
   reloadOreScan,
   readSave,
+  requestCraft,
   requestOreScan,
   searchItems,
   searchMonsters,
@@ -350,6 +351,7 @@ export const app = createRoot(() => {
   const [rules, setRules] = createSignal<CraftingRules>({ yields: {}, groups: {}, members: {} });
   const [stock, setStock] = createSignal<Record<number, number>>();
   const have = (itemType: number) => stock()?.[itemType] ?? 0;
+  const [craftable, setCraftable] = createSignal<ReadonlySet<number>>(new Set());
   // 同一页库存更新时复用深层配方，切换物品时才丢掉。
   const deepRecipes = createMemo(() => {
     void selectedId();
@@ -549,6 +551,10 @@ export const app = createRoot(() => {
     } else if (event?.type === "crafting_stock") {
       setStock(event.counts);
       staleGoals = goals().map((goal) => goal.id);
+    } else if (event?.type === "craftable") {
+      setCraftable(new Set(event.items));
+    } else if (event?.type === "crafted") {
+      say(event.text);
     } else if (event?.type === "lookup" && event.target?.name) {
       const { name, kind, mod, boss, town } = event.target;
       if (kind === "npc") {
@@ -630,6 +636,7 @@ export const app = createRoot(() => {
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,
     summary: () => scan.summary, scanRevision, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
     view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
+    canCraft: (itemType: number) => craftable().has(itemType), craft: requestCraft,
     stock, have, goals, goalOf, goalId, setGoalId, isGathering, addGoal, trackOre, removeGoal, setActiveGoal, navigateGoal, quantityOf, setQuantity, clearGoals,
   };
 });

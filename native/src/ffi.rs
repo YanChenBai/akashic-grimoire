@@ -181,6 +181,12 @@ pub extern "C" fn akashic_grimoire_take_scan_request() -> i32 {
     panic::catch_unwind(|| i32::from(engine::take_ore_scan_request())).unwrap_or(0)
 }
 
+/// Takes the item type the player asked to craft (`0` = none).
+#[unsafe(no_mangle)]
+pub extern "C" fn akashic_grimoire_take_craft_request() -> i32 {
+    panic::catch_unwind(engine::take_craft_request).unwrap_or(0)
+}
+
 /// Positive keys are items, negative keys are boss icons, zero means idle.
 #[unsafe(no_mangle)]
 pub extern "C" fn akashic_grimoire_poll_sprite_request() -> i32 {

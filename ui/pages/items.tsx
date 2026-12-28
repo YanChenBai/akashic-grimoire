@@ -470,6 +470,7 @@ function Detail() {
     <Show when={item()} fallback={<VStack grow={1} align="center" justify="center"><Label text="从左边选一件物品" tone="muted" /></VStack>}>
       <VStack grow={1} spacing={8}>
         <Plate icon={<ItemIcon itemType={item()!.itemType} size={46} />} title={item()!.name} mod={itemMod(item()!.id)} sub={<Label text={facts()} tone="muted" />}>
+          <Show when={app.canCraft(item()!.itemType)}><Button label="合成" primary onPress={() => app.craft(item()!.itemType)} /></Show>
           <Show when={ore()}>{(found) => <Button label="占卜矿脉" onPress={() => app.showOre(found().id)} />}</Show>
           <ListButton name={item()!.name} primary />
         </Plate>

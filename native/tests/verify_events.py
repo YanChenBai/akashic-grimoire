@@ -9,11 +9,14 @@ import tempfile
 import time
 from pathlib import Path
 
+from PIL import ImageChops
+
 from verify_map import TABS, click, dll, frame, mouse, pkb, push, root, same, tick
 
 TABS["npcs"] = (601, 31)
 TABS["events"] = (751, 31)
 PAGE = (154, 120, 2008, 1390)
+PLATE = (740, 220, 2008, 350)
 MAP = (610, 470, 2000, 900)
 
 
@@ -99,6 +102,30 @@ def verify(world):
     push({"type": "crafting_stock", "counts": {"154": 999, "331": 999, "209": 999}})
     tick(12)
     assert not same(before, frame("stock"), PAGE), "The stock must reach the item page"
+
+    # What the game can craft right here gets a button; a click asks for it once.
+    kind = int(shown["itemType"])
+    push({"type": "crafting_stock", "counts": {}})
+    push({"type": "lookup", "target": {"kind": "item", "name": shown["name"]}})
+    tick(150)
+    mouse(700, 740)
+    without = frame()
+    push({"type": "craftable", "items": [kind]})
+    tick(12)
+    ready = frame("craftable")
+    assert not same(without, ready, PLATE)
+    changed = ImageChops.difference(without.crop(PLATE).convert("RGB"), ready.crop(PLATE).convert("RGB")).getbbox()
+    x, y = (PLATE[0] + (changed[0] + changed[2]) / 2) / 2, (PLATE[1] + (changed[1] + changed[3]) / 2) / 2
+    click(x, y)
+    assert dll.akashic_grimoire_take_craft_request() == kind
+    assert dll.akashic_grimoire_take_craft_request() == 0, "One click crafts once"
+    push({"type": "crafted", "text": "已合成"})
+    push({"type": "craftable", "items": []})
+    mouse(700, 740)
+    tick(150)
+    assert same(without, frame(), PLATE), "Without materials the button must go"
+    push({"type": "crafting_stock", "counts": {"154": 999, "331": 999, "209": 999}})
+    tick(12)
 
     # Goals follow the recipe and the stock, whatever an older version saved.
     listed = json.loads(goals.read_text(encoding="utf8"))
@@ -203,6 +230,7 @@ if __name__ == "__main__":
     old = json.loads(saved)
     wrong = next(goal for goal in old if len(goal["materials"]) > 1)
     wrong["materials"][0]["count"] = 7777
+    shown = wrong
     goals.write_text(json.dumps(old, ensure_ascii=False), encoding="utf8")
     assert dll.akashic_grimoire_init(root, len(root), pkb, len(pkb)) == 0
     # The UI runtime reports script errors on stderr and carries on.

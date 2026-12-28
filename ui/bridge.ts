@@ -223,6 +223,7 @@ interface NativeAkashicApi {
   pollEvent(): string;
   playSfx(mask: number): void;
   requestOreScan(): void;
+  requestCraft?(itemType: number): void;
   reloadOreScan(): boolean;
   updateOres(json: string): boolean;
   setPlayerPos(x: number, y: number): void;
@@ -358,6 +359,10 @@ export function rasterAtlasBytes(
 export type GameEvent =
   | ({ type: "crafting_rules" } & CraftingRules)
   | { type: "crafting_stock"; counts: Record<number, number> }
+  /** 站在这里、用身上的材料能合成的物品 */
+  | { type: "craftable"; items: number[] }
+  /** 一次合成的结果 */
+  | { type: "crafted"; text: string }
   /** 开着书时矿被挖掉或放下，只带有变化的几种矿 */
   | { type: "ore_tiles"; worldId: number; ores: unknown[] }
   | { type: "ore_scan_state"; busy: boolean }
@@ -402,6 +407,11 @@ export function playVictory(): void {
 /** 占卜完成 */
 export function playDivined(): void {
   api()?.playSfx(4);
+}
+
+/** 让游戏合成一次，材料、站台和条件都由游戏判断。 */
+export function requestCraft(itemType: number): void {
+  api()?.requestCraft?.(itemType);
 }
 
 export function requestOreScan(): void {
