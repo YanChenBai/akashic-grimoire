@@ -183,6 +183,7 @@ interface NativeAkashicApi {
   setPlayerPos(x: number, y: number): void;
   oreScanSummary(): string;
   renderOreMapInfo(oreId: string, zoom?: number, centerX?: number, centerY?: number): number[];
+  oreHoverLabel?(): string | null;
   pollMapGesture?(imageId: number, width: number, height: number): number[];
   loadTrackedGoals?(): string;
   saveTrackedGoals?(json: string): void;
@@ -385,6 +386,10 @@ export interface MapGestureState {
   height: number;
   pressed: boolean;
   wheel: number;
+}
+
+export function oreHoverLabel(): string {
+  return api()?.oreHoverLabel?.() ?? "";
 }
 
 export function pollMapGesture(imageId: number, width = 0, height = 0): MapGestureState[] {

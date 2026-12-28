@@ -221,6 +221,55 @@ impl OreMapStore {
         self.player_y = y.clamp(0.0, 1.0);
     }
 
+    pub(crate) fn hover_label(&self, u: f32, v: f32) -> Option<String> {
+        let scan = self.scan.as_ref()?;
+        let (id, _, _, _, zoom, cx, cy) = self.last_render_key.as_ref()?;
+        let ore = scan
+            .ores
+            .iter()
+            .find(|o| &o.id == id && o.points.is_empty())?;
+        let view = MapViewport::clamped(
+            f32::from_bits(*zoom),
+            f32::from_bits(*cx),
+            f32::from_bits(*cy),
+        );
+        let (x0, y0, span) = view.bounds();
+        let (nx, ny) = (x0 + u * span, y0 + v * span);
+        if !(0.0..1.0).contains(&nx) || !(0.0..1.0).contains(&ny) {
+            return None;
+        }
+        let gx = (nx * scan.grid_w as f32).floor();
+        let gy = (ny * scan.grid_h as f32).floor();
+        let count = *ore.grid.get(gy as usize * scan.grid_w + gx as usize)?;
+        if count == 0 {
+            return None;
+        }
+        let x = (gx + 0.5) / scan.grid_w as f32;
+        let y = (gy + 0.5) / scan.grid_h as f32;
+        let coord = world_coord_label(
+            x,
+            y,
+            scan.max_tiles_x,
+            scan.max_tiles_y,
+            scan.surface_y,
+            scan.rock_y,
+            scan.hell_y,
+        );
+        let dx = (x - self.player_x) * scan.max_tiles_x as f32;
+        let dy = (y - self.player_y) * scan.max_tiles_y as f32;
+        let width = scan.max_tiles_x as f32 / scan.grid_w as f32;
+        let height = scan.max_tiles_y as f32 / scan.grid_h as f32;
+        Some(format!(
+            "{}    本区 {} 块    范围约 {:.0}×{:.0} 格    区域中心 {}    距你约 {:.0} 格",
+            ore.name,
+            count,
+            width,
+            height,
+            coord,
+            dx.hypot(dy)
+        ))
+    }
+
     pub(crate) fn summary(&self) -> OreScanSummary {
         let Some(scan) = &self.scan else {
             return OreScanSummary {
@@ -431,8 +480,7 @@ impl OreMapStore {
     }
 
     /// Renders (or updates in-place) the `1536x768` RGBA8 map texture for `(ore_id, view)`.
-    /// Reuses a single GPU/software texture slot via `update_texture_rect` so smooth 60 FPS
-    /// zooming and dragging never leaks texture handles.
+    /// Reuse the six atlas tiles across pans and zooms.
     pub(crate) fn render_texture(
         &mut self,
         ui: &mut Ui,
@@ -912,6 +960,140 @@ fn parse_hex_rgb(hex: &str) -> [f32; 3] {
     [245.0, 200.0, 75.0]
 }
 
+/// Padded cell centers let us interpolate coverage and richness independently.
+/// Empty samples clip the contour at the survey boundary, even beside a rich vein.
+struct VeinField {
+    stride: usize,
+    samples: Vec<[f32; 2]>,
+    palette: [[f32; 3]; 4],
+    rich: f32,
+}
+
+impl VeinField {
+    fn new(scan: &RawOreScan, ore: &RawOreEntry, zoom: f32) -> Self {
+        let mut counts: Vec<_> = ore.grid.iter().copied().filter(|&n| n > 0).collect();
+        let percentile = counts.len() * 95 / 100;
+        let rich = if counts.is_empty() {
+            1.0
+        } else {
+            *counts.select_nth_unstable(percentile).1 as f32
+        };
+        let stride = scan.grid_w + 2;
+        let mut samples = vec![[0.0; 2]; stride * (scan.grid_h + 2)];
+        for (i, &n) in ore.grid.iter().take(scan.grid_w * scan.grid_h).enumerate() {
+            if n > 0 {
+                let index = (i / scan.grid_w + 1) * stride + i % scan.grid_w + 1;
+                samples[index] = [1.0, (n as f32 / rich).min(1.25)];
+            }
+        }
+        let color = match ore.id.as_str() {
+            "iron" => [180.0, 194.0, 209.0],
+            "diamond" => [125.0, 211.0, 252.0],
+            _ => parse_hex_rgb(&ore.color),
+        };
+        let low = if zoom < 2.0 { 0.31 } else { 0.43 };
+        let palette = [
+            color.map(|v| v * low),
+            color.map(|v| v * 0.67),
+            color,
+            color.map(|v| v + (255.0 - v) * 0.62),
+        ];
+        Self {
+            stride,
+            samples,
+            palette,
+            rich,
+        }
+    }
+
+    fn band(&self, x: f32, y: f32) -> u8 {
+        let cell = (y as usize + 1) * self.stride + x as usize + 1;
+        if self.samples[cell][0] == 0.0 {
+            return 0;
+        }
+        let x = x + 0.5;
+        let y = y + 0.5;
+        let i = y as usize * self.stride + x as usize;
+        let [a, b] = [self.samples[i], self.samples[i + 1]];
+        let [c, d] = [
+            self.samples[i + self.stride],
+            self.samples[i + self.stride + 1],
+        ];
+        let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+        let u = smooth(x.fract());
+        let v = smooth(y.fract());
+        let sample = |k: usize| {
+            let top = a[k] + (b[k] - a[k]) * u;
+            let bottom = c[k] + (d[k] - c[k]) * u;
+            top + (bottom - top) * v
+        };
+        let coverage = sample(0);
+        if coverage < 0.5 {
+            return 0;
+        }
+        let density = sample(1) * coverage;
+        1 + u8::from(density >= 0.16) + u8::from(density >= 0.4) + u8::from(density >= 0.75)
+    }
+
+    fn paint(&self, rgba: &mut [u8], bands: &[u8], width: usize) {
+        for (i, &band) in bands.iter().enumerate() {
+            if band == 0 {
+                continue;
+            }
+            let rim = (i >= width && bands[i - width] == 0)
+                || (i + width < bands.len() && bands[i + width] == 0)
+                || (!i.is_multiple_of(width) && bands[i - 1] == 0)
+                || (!(i + 1).is_multiple_of(width) && bands[i + 1] == 0);
+            let color = self.palette[band as usize - 1];
+            for (base, tint) in rgba[i * 4..i * 4 + 3].iter_mut().zip(color) {
+                let ink = if rim { tint * 0.6 + 68.0 } else { tint };
+                *base = (*base as f32 * 0.18 + ink * 0.82).round() as u8;
+            }
+        }
+    }
+}
+
+// Tiny 3×5 glyphs at 3x scale, with a dark backing for bright ore cores.
+fn draw_cell_count(rgba: &mut [u8], w: usize, h: usize, cx: i32, cy: i32, count: u32) {
+    const DIGITS: [[u8; 5]; 10] = [
+        [7, 5, 5, 5, 7],
+        [2, 6, 2, 2, 7],
+        [7, 1, 7, 4, 7],
+        [7, 1, 7, 1, 7],
+        [5, 5, 7, 1, 1],
+        [7, 4, 7, 1, 7],
+        [7, 4, 7, 5, 7],
+        [7, 1, 1, 2, 2],
+        [7, 5, 7, 5, 7],
+        [7, 5, 7, 1, 7],
+    ];
+    let text = count.to_string();
+    let left = cx - text.len() as i32 * 6 + 1;
+    for y in cy - 10..=cy + 10 {
+        for x in left - 3..=2 * cx - left + 3 {
+            put_px(rgba, w, h, x, y, [33, 30, 28]);
+        }
+    }
+    for (i, digit) in text.bytes().enumerate() {
+        for (row, mask) in DIGITS[(digit - b'0') as usize].iter().enumerate() {
+            for x in 0..9 {
+                if mask & (4 >> (x / 3)) != 0 {
+                    for dy in 0..3 {
+                        put_px(
+                            rgba,
+                            w,
+                            h,
+                            left + i as i32 * 12 + x,
+                            cy - 7 + row as i32 * 3 + dy,
+                            [255, 243, 204],
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn rasterize_map(
     scan: &RawOreScan,
     ore: &RawOreEntry,
@@ -926,13 +1108,11 @@ fn rasterize_map(
     let (nx0, ny0, span) = vp.bounds();
     let is_point_treasure = ore.points.len() >= 2;
 
-    // Smoothing is useful for ranking clusters, but must not paint adjacent empty cells.
-    let mut counts: Vec<_> = ore.grid.iter().copied().filter(|&n| n > 0).collect();
-    let percentile = counts.len() * 95 / 100;
-    let rich = if counts.is_empty() {
-        1.0
+    let field = (!is_point_treasure).then(|| VeinField::new(scan, ore, vp.zoom));
+    let mut bands = if field.is_some() {
+        vec![0; w * h]
     } else {
-        *counts.select_nth_unstable(percentile).1 as f32
+        Vec::new()
     };
 
     let ore_rgb = parse_hex_rgb(&ore.color);
@@ -975,9 +1155,6 @@ fn rasterize_map(
         let is_strata_line = py_i == surf_px || py_i == rock_px || py_i == hell_px;
 
         let row = ny * scan.grid_h as f32;
-        let cell_h = h as f32 / (span * scan.grid_h as f32);
-        let cell_w = w as f32 / (span * scan.grid_w as f32);
-
         for px in 0..w {
             let nx = nx0 + (px as f32 + 0.5) / w as f32 * span;
             // Keep the cursor anchor when zooming out near an edge. Never stretch terrain.
@@ -1031,33 +1208,8 @@ fn rasterize_map(
                 b = b * 0.86 + 56.0 * 0.14;
             }
 
-            // Each inset tile represents a survey area, never a fabricated exact location.
-            if !is_point_treasure {
-                let col = nx * scan.grid_w as f32;
-                let index = row as usize * scan.grid_w + col as usize;
-                if let Some(&count) = ore.grid.get(index).filter(|&&n| n > 0) {
-                    let dx = (0.5 - (col.fract() - 0.5).abs()) * cell_w;
-                    let dy = (0.5 - (row.fract() - 0.5).abs()) * cell_h;
-                    let edge = dx
-                        .min(dy)
-                        .min((dx + dy - 2.0) * std::f32::consts::FRAC_1_SQRT_2);
-                    if edge >= 0.5 {
-                        let density = (count as f32 / rich).min(1.0).sqrt();
-                        let rim = edge < 1.5;
-                        let alpha = if rim {
-                            0.46 + 0.46 * density
-                        } else {
-                            0.24 + 0.64 * density
-                        };
-                        let light = if rim { 0.32 } else { density * 0.15 };
-                        let blend = |base: f32, tint: f32| {
-                            base * (1.0 - alpha) + (tint + (255.0 - tint) * light) * alpha
-                        };
-                        r = blend(r, ore_rgb[0]);
-                        g = blend(g, ore_rgb[1]);
-                        b = blend(b, ore_rgb[2]);
-                    }
-                }
+            if let Some(field) = &field {
+                bands[py * w + px] = field.band(nx * scan.grid_w as f32, row);
             }
 
             // Subtle antique sepia map vignette on outer 6px frame
@@ -1075,6 +1227,10 @@ fn rasterize_map(
             rgba[idx + 2] = b.round().clamp(0.0, 255.0) as u8;
             rgba[idx + 3] = 255;
         }
+    }
+
+    if let Some(field) = &field {
+        field.paint(&mut rgba, &bands, w);
     }
 
     // 2b. Exact Point-Treasure Beacons (Life Crystal crisp ♥ / Life Fruit ♦ — ZERO blurry cloud!)
@@ -1120,8 +1276,36 @@ fn rasterize_map(
         draw_dotted_line(&mut rgba, w, h, (plx, ply), (tx, ty));
     }
 
-    // 4. World spawn diamond marker (pale gold)
     let (sx, sy) = vp.to_px(scan.spawn_x, scan.spawn_y, w, h);
+    if let Some(field) = &field
+        && vp.zoom >= 4.0
+        && scan.ores.iter().any(|entry| entry.id == ore.id)
+    {
+        for (i, &count) in ore.grid.iter().take(scan.grid_w * scan.grid_h).enumerate() {
+            // Keep dense views readable. Hover always reports the unfiltered count.
+            if count == 0 || (vp.zoom < 6.0 && (count as f32) < field.rich * 0.55) {
+                continue;
+            }
+            let nx = (i % scan.grid_w) as f32 + 0.5;
+            let ny = (i / scan.grid_w) as f32 + 0.5;
+            let (x, y) = vp.to_px(nx / scan.grid_w as f32, ny / scan.grid_h as f32, w, h);
+            if x < 22 || y < 11 || x >= w as i32 - 22 || y >= h as i32 - 11 {
+                continue;
+            }
+            let overlaps = |(px, py): (i32, i32)| (px - x).abs() < 36 && (py - y).abs() < 28;
+            if overlaps((plx, ply))
+                || overlaps((sx, sy))
+                || pin_targets
+                    .iter()
+                    .any(|&(tx, ty)| overlaps(vp.to_px(tx, ty, w, h)))
+            {
+                continue;
+            }
+            draw_cell_count(&mut rgba, w, h, x, y, count);
+        }
+    }
+
+    // 4. World spawn diamond marker (pale gold)
     draw_diamond(&mut rgba, w, h, (sx, sy), 10, [250, 224, 132], [58, 35, 18]);
 
     // 5. Numbered vintage map pins (`1`, `2`, `3`) matching the 3 recommendation cards below!
@@ -1492,6 +1676,24 @@ mod tests {
         assert_eq!(summary.ores[0].top_zones[0].biome_label, "未探索暗域");
         assert_eq!(summary.ores[0].top_zones[0].dir_label, "右下方");
 
+        let mut store = store;
+        let x = 54.5 / gw as f32;
+        let y = 16.5 / gh as f32;
+        for zoom in [1.0f32, 2.0, 4.0, 8.0] {
+            store.last_render_key = Some((
+                "platinum".into(),
+                1,
+                0,
+                0,
+                zoom.to_bits(),
+                x.to_bits(),
+                y.to_bits(),
+            ));
+            let cursor = if zoom == 1.0 { (x, y) } else { (0.5, 0.5) };
+            let label = store.hover_label(cursor.0, cursor.1).unwrap();
+            assert!(label.contains("本区 100 块"));
+        }
+        assert!(store.hover_label(0.99, 0.99).is_none());
         let rgba = rasterize_map(
             &scan,
             &scan.ores[0],
@@ -1499,7 +1701,22 @@ mod tests {
             0.24,
             MapViewport::clamped(1.0, 0.5, 0.5),
         );
-        // Empty unexplored corner stays dark charcoal fog (no terrain leak)
+        let field = VeinField::new(&scan, &scan.ores[0], 1.0);
+        // Continuous interior across adjacent occupied cells; no spill into an empty neighbor.
+        for step in 0..=50 {
+            assert_eq!(field.band(50.5 + step as f32 / 10.0, 15.5), 4);
+        }
+        assert_eq!(field.band(56.0, 15.5), 0);
+        assert_eq!(field.band(gw as f32, gh as f32), 0);
+        let mut varied = scan.ores[0].clone();
+        varied.grid[15 * gw + 50..15 * gw + 54].copy_from_slice(&[5, 25, 60, 100]);
+        let varied_field = VeinField::new(&scan, &varied, 2.0);
+        assert_eq!(
+            [50.5, 51.5, 52.5, 53.5].map(|x| varied_field.band(x, 15.5)),
+            [1, 2, 3, 4]
+        );
+
+        // Empty unexplored corner stays black.
         let dark_idx = (180 * MAP_W as usize + 40) * 4;
         assert_eq!(&rgba[dark_idx..dark_idx + 3], &[0, 0, 0]);
         // The first empty survey cell beside the vein must not receive blurred color.
@@ -1511,7 +1728,7 @@ mod tests {
         );
         let idx = (adjacent.1 as usize * MAP_W as usize + adjacent.0 as usize) * 4;
         assert_eq!(&rgba[idx..idx + 3], &[0, 0, 0]);
-        // Sample the cell interior, away from the deliberate separator and rank pin.
+        // Sample the cell interior, away from the rank pin.
         let ore_px = ((54.5 / gw as f32) * MAP_W as f32) as usize;
         let ore_py = ((16.5 / gh as f32) * MAP_H as f32) as usize;
         let ore_idx = (ore_py * MAP_W as usize + ore_px) * 4;

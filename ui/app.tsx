@@ -22,6 +22,7 @@ import {
   getItemDetail,
   getOreScanSummary,
   loadTrackedGoals,
+  oreHoverLabel,
   MOD_GUIDES,
   playClick,
   playVictory,
@@ -617,6 +618,7 @@ export default function App() {
   const [selectedOreId, setSelectedOreId] = createSignal<string>("");
   const [oreModFilter, setOreModFilter] = createSignal<string>("all");
   const [scanningOre, setScanningOre] = createSignal(false);
+  const [mapHint, setMapHint] = createSignal("");
   const [mapZoom, setMapZoom] = createSignal(1);
   const [mapCx, setMapCx] = createSignal(0.5);
   const [mapCy, setMapCy] = createSignal(0.5);
@@ -733,6 +735,7 @@ export default function App() {
   };
 
   onFrame(() => {
+    setMapHint(tab() === "ores" && oreMode() === "ores" ? oreHoverLabel() : "");
     const panel = filterPanel();
     if (panel) {
       const pos = filterPointer();
@@ -3501,40 +3504,48 @@ export default function App() {
                         />
 
                         {/* Visual Color-Swatch Biome, Fog-of-War & Pin Legend */}
-                        <HStack justify="between" align="center">
-                          <HStack spacing={7} align="center">
-                            <HStack spacing={3} align="center">
-                              <VStack width={9} height={9} background="#161413" borderColor="#3a2312" borderWidth={1} />
-                              <Text role="caption" color="#5a391c" lines={1}>未探索</Text>
+                        <Show when={mapHint()} fallback={
+                          <HStack justify="between" align="center">
+                            <HStack spacing={7} align="center">
+                              <HStack spacing={3} align="center">
+                                <VStack width={9} height={9} background="#161413" borderColor="#3a2312" borderWidth={1} />
+                                <Text role="caption" color="#5a391c" lines={1}>未探索</Text>
+                              </HStack>
+                              <HStack spacing={3} align="center">
+                                <VStack width={9} height={9} background="#567c46" borderColor="#3a2312" borderWidth={1} />
+                                <Text role="caption" color="#5a391c" lines={1}>丛林</Text>
+                              </HStack>
+                              <HStack spacing={3} align="center">
+                                <VStack width={9} height={9} background="#a4bac6" borderColor="#3a2312" borderWidth={1} />
+                                <Text role="caption" color="#5a391c" lines={1}>雪原</Text>
+                              </HStack>
+                              <HStack spacing={3} align="center">
+                                <VStack width={9} height={9} background="#ceb076" borderColor="#3a2312" borderWidth={1} />
+                                <Text role="caption" color="#5a391c" lines={1}>沙漠</Text>
+                              </HStack>
+                              <HStack spacing={3} align="center">
+                                <VStack width={9} height={9} background="#7c5272" borderColor="#3a2312" borderWidth={1} />
+                                <Text role="caption" color="#5a391c" lines={1}>邪恶</Text>
+                              </HStack>
                             </HStack>
-                            <HStack spacing={3} align="center">
-                              <VStack width={9} height={9} background="#567c46" borderColor="#3a2312" borderWidth={1} />
-                              <Text role="caption" color="#5a391c" lines={1}>丛林</Text>
-                            </HStack>
-                            <HStack spacing={3} align="center">
-                              <VStack width={9} height={9} background="#a4bac6" borderColor="#3a2312" borderWidth={1} />
-                              <Text role="caption" color="#5a391c" lines={1}>雪原</Text>
-                            </HStack>
-                            <HStack spacing={3} align="center">
-                              <VStack width={9} height={9} background="#ceb076" borderColor="#3a2312" borderWidth={1} />
-                              <Text role="caption" color="#5a391c" lines={1}>沙漠</Text>
-                            </HStack>
-                            <HStack spacing={3} align="center">
-                              <VStack width={9} height={9} background="#7c5272" borderColor="#3a2312" borderWidth={1} />
-                              <Text role="caption" color="#5a391c" lines={1}>邪恶</Text>
+                            <HStack spacing={4} align="center">
+                              <Show when={ore().isPointTreasure}>
+                                <VStack width={9} height={9} background="#ff477e" borderColor="#360c1a" borderWidth={1} />
+                              </Show>
+                              <Text role="caption" color="#7c3f0c" lines={1}>
+                                {ore().isPointTreasure
+                                  ? "精确点位 · 滚轮缩放 · 左键拖拽 · 点下方聚焦"
+                                  : oreMode() === "structures"
+                                    ? "滚轮缩放 · 左键拖拽 · 点下方聚焦"
+                                    : mapZoom() >= 4
+                                    ? "区域矿量 · 4× 标富矿 · 6× 标全部 · 悬停查看"
+                                    : "越亮越密集 · 悬停查看矿量 · 4× 标富矿"}
+                              </Text>
                             </HStack>
                           </HStack>
-                          <HStack spacing={4} align="center">
-                            <Show when={ore().isPointTreasure}>
-                              <VStack width={9} height={9} background="#ff477e" borderColor="#360c1a" borderWidth={1} />
-                            </Show>
-                            <Text role="caption" color="#7c3f0c" lines={1}>
-                              {ore().isPointTreasure
-                                ? "精确点位 · 滚轮缩放 · 左键拖拽 · 点下方聚焦"
-                                : "色块越亮越密集 · 滚轮缩放 · 左键拖拽"}
-                            </Text>
-                          </HStack>
-                        </HStack>
+                        }>
+                          <Text role="caption" color="#68401c" lines={1}>{mapHint()}</Text>
+                        </Show>
                       </VStack>
 
                       {/* 推荐行编号与地图标记对应（点击可直接聚焦缩放至该点位） */}

@@ -467,6 +467,24 @@ impl Guest for AkashicGuest {
                 api.set("oreScanSummary", f)?;
             }
 
+            {
+                let b = Rc::clone(&bridge);
+                api.set(
+                    "oreHoverLabel",
+                    Function::new(ctx.clone(), move || {
+                        let bridge = b.borrow();
+                        let input = bridge.input.borrow();
+                        let [x, y, w, h] = input.map_capture_rect?;
+                        let u = (input.pointer_x - x) / w;
+                        let v = (input.pointer_y - y) / h;
+                        if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                            return None;
+                        }
+                        bridge.ore_map.hover_label(u, v)
+                    })?,
+                )?;
+            }
+
             // renderOreMapInfo(oreId, zoom?, centerX?, centerY?) -> six texture handles in row order
             {
                 let b = Rc::clone(&bridge);
