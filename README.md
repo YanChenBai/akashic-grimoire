@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/readme-banner.png" alt="阿卡西魔典：查配方，找矿脉，追踪下一件装备。" width="1600" />
+  <img src="docs/brand/readme-banner.webp" alt="阿卡西魔典 Akashic Grimoire" width="1600" />
 </p>
 
 <p align="center">
