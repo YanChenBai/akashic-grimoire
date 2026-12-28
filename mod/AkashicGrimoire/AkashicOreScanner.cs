@@ -323,7 +323,7 @@ public static class AkashicOreScanner
         };
     }
 
-    private static OreSpec?[] BuildOreLookupTable()
+    internal static OreSpec?[] BuildOreLookupTable()
     {
         int count = Math.Max(TileLoader.TileCount, (int)TileID.Count);
         var table = new OreSpec?[count];

@@ -245,3 +245,36 @@ unsafe fn utf8_from_raw<'a>(ptr: *const u8, len: usize) -> Option<&'a str> {
     let bytes = unsafe { slice::from_raw_parts(ptr, len) };
     str::from_utf8(bytes).ok()
 }
+
+/// Renders a cached local map without touching the PocketJS render thread.
+///
+/// # Safety
+/// The snapshot and output must be valid, non-overlapping buffers of the supplied sizes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn akashic_grimoire_hud_map(
+    json: *const u8,
+    len: usize,
+    ore: usize,
+    x: i32,
+    y: i32,
+    scale: f32,
+    output: *mut u8,
+    capacity: usize,
+) -> i32 {
+    use crate::ore_map::{HUD_HEIGHT, HUD_WIDTH, draw_hud_map};
+    const SIZE: usize = HUD_WIDTH * HUD_HEIGHT * 4;
+    if json.is_null() || output.is_null() || capacity < SIZE || len > isize::MAX as usize {
+        return 0;
+    }
+    panic::catch_unwind(|| {
+        // SAFETY: Both buffers are borrowed only during this synchronous call.
+        let (scan, rgba) = unsafe {
+            (
+                slice::from_raw_parts(json, len),
+                slice::from_raw_parts_mut(output, SIZE),
+            )
+        };
+        i32::from(draw_hud_map(scan, ore, (x, y), scale, rgba).is_some())
+    })
+    .unwrap_or(0)
+}

@@ -8,6 +8,9 @@ internal static class AkashicNative
 {
     private const string DllName = "akashic_grimoire_native";
 
+    [DllImport(DllName, EntryPoint = "akashic_grimoire_hud_map", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern int HudMap(byte[] scan, nuint length, nuint oreIndex, int x, int y, float scale, [Out] byte[] pixels, nuint capacity);
+
     [DllImport(DllName, EntryPoint = "akashic_grimoire_init", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern int Init(byte[] resource_root_utf8, nuint resource_root_len, byte[] pkb_path_utf8, nuint pkb_path_len);
 

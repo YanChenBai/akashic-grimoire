@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+using System.Text.Json;
 using ReLogic.Graphics;
 using Terraria;
 using Terraria.GameContent;
@@ -33,10 +35,26 @@ public partial class AkashicOverlaySystem
     private static readonly Color Muted = new(181, 195, 192);
     private readonly Dictionary<HudOreEntry, Destination> _destinations = new();
     private Point _lastTile;
-    private readonly List<(HudTrackedMat Item, long Have, Destination? Target)> _missing = new(6);
+    public override void OnWorldUnload()
+    {
+        _mapBounds = default;
+        _cachedOre = null;
+        _scanBytes = Array.Empty<byte>();
+        _planGoal = null;
+        _planScan = null;
+        _hudOreScan = null;
+        _destinations.Clear();
+        var old = _mapTexture;
+        _mapTexture = null;
+        if (old != null) Main.QueueMainThreadAction(old.Dispose);
+    }
 
     public override void OnWorldLoad()
     {
+        if (Main.dedServ) return;
+        ResetHudPlan();
+        _mapWheel = Mouse.GetState().ScrollWheelValue;
+        _mapUnavailable = false;
         _hudPollCounter = 30;
         _destinations.Clear();
         _hudOreScan = null;
@@ -49,8 +67,11 @@ public partial class AkashicOverlaySystem
 
     private void DrawNavigationHud()
     {
+        _mapBounds = default;
         if (Main.dedServ || Main.gameMenu || Main.LocalPlayer == null) return;
-
+        int scroll = Mouse.GetState().ScrollWheelValue;
+        int wheel = scroll - _mapWheel;
+        _mapWheel = scroll;
         if (++_hudPollCounter >= 30)
         {
             _hudPollCounter = 0;
@@ -68,8 +89,9 @@ public partial class AkashicOverlaySystem
         }
 
         var goal = ActiveGoal();
+        if (goal == null) _planGoal = null;
         bool showCoordinates = ModContent.GetInstance<AkashicConfig>().ShowCoordinates;
-        const int width = 264, header = 42, coordinateRow = 24;
+        const int width = MapWidth + 20, header = 42, coordinateRow = 24;
         if (AkashicBridge.IsOpen || (goal == null && !showCoordinates))
         {
             _hudDragging = false;
@@ -88,95 +110,121 @@ public partial class AkashicOverlaySystem
         }
 
         _stock.Update(player, pushToUi: false);
-        var target = FindDestination(goal.Name, tx, ty);
-        Destination? materialTarget = null;
+        UpdatePlan(goal);
+        var current = _plan.Current;
+        var ore = current == null ? null : _hudOreScan?.Ores.Find(o => o.Id == current.OreId);
+        var target = ore == null ? null : FindDestination(ore, tx, ty);
         bool direct = goal.Materials.Count == 1 && goal.Materials[0].ItemType == goal.ItemType;
-        _missing.Clear();
-        long have = 0;
-        long need = goal.Materials.Count;
-        if (direct)
-        {
-            have = _stock.GetOwnedCount(goal.ItemType);
-            need = goal.Materials[0].Count;
-        }
-        else
-        {
-            foreach (var mat in goal.Materials)
-            {
-                long count = _stock.GetOwnedCount(mat.ItemType);
-                if (count >= mat.Count) have++;
-                else
-                {
-                    var materialLocation = FindDestination(mat.Name, tx, ty);
-                    materialTarget ??= materialLocation;
-                    if (_missing.Count < 6) _missing.Add((mat, count, materialLocation));
-                }
-            }
-        }
-
-        var primaryTarget = target ?? materialTarget;
-        int coordinates = showCoordinates ? coordinateRow * (primaryTarget.HasValue ? 2 : 1) : 0;
-        int body = target.HasValue && !showCoordinates ? 26 : 0;
-        foreach (var row in _missing) body += row.Target.HasValue ? 44 : 26;
-        if (body == 0 && !target.HasValue) body = 26;
-        int height = header + coordinates + (_hudCollapsed ? 0 : body) + 4;
+        bool single = direct && !_plan.NeedsSmelting;
+        bool done = _plan.Total > 0 && _plan.Ready == _plan.Total;
+        bool navigating = target.HasValue && current != null;
+        bool showMap = navigating && !_mapHidden && !_hudCollapsed;
+        int missingRows = navigating || single ? 0 : Math.Min(6, _plan.Missing.Count);
+        int body = navigating ? (single ? 30 : 40) + coordinateRow + (showMap ? MapHeight + 6 : 0)
+            : done || single ? 30 : missingRows * 26 + (_plan.Missing.Count > 6 ? 24 : 0);
+        int height = header + (showCoordinates ? coordinateRow : 0) + (_hudCollapsed ? 0 : body) + 6;
+        bool pressed = Main.mouseLeft && !_prevHudLeftDown && !_hudDragging;
         bool collapsed = _hudCollapsed;
         var pos = PositionTracker(width, height, header);
         if (collapsed != _hudCollapsed) return;
 
         int x = pos.X, y = pos.Y;
-        Color accent = have >= need ? Mint : Gold;
+        if (new Rectangle(x,y,width,height).Contains(Main.mouseX,Main.mouseY))
+            Main.LocalPlayer.mouseInterface = true;
+        Color accent = done ? Mint : Gold;
         Panel(x, y, width, height);
         Icon(goal.ItemType, x + 10, y + 7, 26);
-        string progress = direct ? $"{have} / {need}" : $"{have} / {need} 种";
-        int qtyWidth = Math.Min(86, TextWidth(progress, .77f));
+        long have = single ? _stock.GetOwnedCount(goal.ItemType) : _plan.Ready;
+        long need = single ? goal.Materials[0].Count : _plan.Total;
+        string progress = single ? $"{have} / {need}" : $"{have} / {need} 种";
+        int qtyWidth = Math.Min(98, TextWidth(progress, .77f));
         Label(goal.Name, x + 44, y + 9, width - qtyWidth - 82, Ivory, .85f);
         Label(progress, x + width - qtyWidth - 31, y + 10, qtyWidth, accent, .77f);
         Fill(x + width - 21, y + 18, 10, 2, Muted);
         if (_hudCollapsed) Fill(x + width - 17, y + 14, 2, 10, Muted);
-        Fill(x + 10, y + 37, width - 20, 2, new Color(65, 78, 78));
-        int filled = (int)((width - 20) * Math.Clamp((double)have / Math.Max(1, need), 0, 1));
-        if (filled > 0) Fill(x + 10, y + 37, filled, 2, accent);
+        Progress(x + 10, y + 37, width - 20, have, need, accent);
         int rowY = y + header;
-        if (showCoordinates)
+        if (_hudCollapsed)
         {
-            CoordinateCell(x, rowY, width, "当前位置", FormatWorldCoord(tx, ty), Mint);
-            rowY += coordinateRow;
-            if (primaryTarget is { } point)
-            {
-                CoordinateCell(x, rowY, width, target.HasValue ? "追踪目标" : "所需材料", point.Label, Gold);
-                rowY += coordinateRow;
-            }
+            if (showCoordinates) CoordinateCell(x, rowY, width, "当前位置", FormatWorldCoord(tx, ty), Mint);
+            return;
         }
-        if (_hudCollapsed) return;
 
-        rowY += 2;
-        if (!showCoordinates && target is { } location)
+        if (current != null && target is { } location && ore != null)
         {
-            Label(location.Direction(tx, ty),
-                x + 12, rowY, width - 24, Gold, .78f);
-            rowY += 26;
-        }
-        else if (!target.HasValue && _missing.Count == 0)
-        {
-            string status = direct ? (have >= need ? "采集目标已达成" : $"还需采集 {need - have} 个") : "合成材料已备齐";
-            Label(status, x + 12, rowY, width - 24, accent, .78f);
-        }
-        foreach (var (mat, count, destination) in _missing)
-        {
-            Icon(mat.ItemType, x + 11, rowY, 19);
-            string qty = $"{count} / {mat.Count}";
-            int right = Math.Min(88, TextWidth(qty, .74f));
-            Label(mat.Name, x + 38, rowY, width - right - 56, Ivory, .77f);
-            Label(qty, x + width - right - 11, rowY, right, Muted, .74f);
-            if (destination is { } hint)
+            if (!single)
             {
-                Label(showCoordinates && hint == materialTarget && !target.HasValue ? hint.Direction(tx, ty) : hint.Label,
-                    x + 38, rowY + 19, width - 50, Gold, .71f);
-                rowY += 18;
+                bool multiple = _plan.PendingMinerals > 1;
+                if (multiple && HudButton(x + 10, rowY + 3, 24, "<", pressed)) _plan.Cycle(-1);
+                if (multiple && HudButton(x + width - 34, rowY + 3, 24, ">", pressed)) _plan.Cycle(1);
+                int left = x + (multiple ? 40 : 10);
+                int right = x + width - (multiple ? 40 : 10);
+                Icon(current.Item.Type, left, rowY + 4, 20);
+                string qty = $"{current.Have} / {current.Item.Count}";
+                int qw = Math.Min(90, TextWidth(qty, .72f));
+                Label(ore.Name, left + 25, rowY + 5, right - left - qw - 30, Ivory, .76f);
+                Label(qty, right - qw, rowY + 5, qw, Gold, .72f);
+                Progress(x + 10, rowY + 31, width - 20, current.Have, current.Item.Count, Mint);
+                rowY += 40;
             }
-            rowY += 26;
+            string title = location.Exact ? "最近点位" : "最近矿区";
+            bool overMap = showMap && new Rectangle(x + 10, rowY + (single ? 30 : 24), MapWidth, MapHeight)
+                .Contains(Main.mouseX, Main.mouseY);
+            string hint = showCoordinates && (overMap || !showMap) ? location.Label : location.Direction(tx, ty);
+            Label($"{title}  {hint}", x + 10, rowY + 3, width - 72, Gold, .69f);
+            if (HudButton(x + width - 60, rowY, 50, _mapHidden ? "展开" : "收起", pressed))
+                _mapHidden = !_mapHidden;
+            rowY += single ? 30 : 24;
+            if (showMap)
+            {
+                DrawTrackerMap(x + 10, rowY, tx, ty, ore, location, wheel);
+                rowY += MapHeight + 6;
+            }
         }
+        else if (done || single)
+        {
+            string status = done ? single ? "采集目标已达成" : _plan.NeedsSmelting ? "原料已齐，可冶炼" : "合成材料已备齐"
+                : $"还需采集 {Math.Max(0, need - have)} 个";
+            Label(status, x + 12, rowY + 4, width - 99, accent, .77f);
+            if (HudButton(x + width - 82, rowY + 2, 72, single ? "查物品" : "查合成", pressed))
+                AkashicBridge.SendLookup(JsonSerializer.Serialize(new { type = "lookup", target = new { kind = "item", name = goal.Name } }));
+            rowY += 30;
+        }
+        else
+        {
+            for (int i = 0; i < missingRows; i++)
+            {
+                var missing = _plan.Missing[i];
+                Icon(missing.Item.Type, x + 11, rowY + 2, 19);
+                string qty = $"{missing.Have} / {missing.Item.Count}";
+                int right = Math.Min(90, TextWidth(qty, .74f));
+                Label(missing.Item.Name, x + 38, rowY, width - right - 56, Ivory, .77f);
+                Label(qty, x + width - right - 11, rowY, right, Muted, .74f);
+                rowY += 26;
+            }
+            if (_plan.Missing.Count > 6)
+            {
+                Label($"另缺 {_plan.Missing.Count - 6} 种材料", x + 12, rowY, width - 24, Muted, .72f);
+                rowY += 24;
+            }
+        }
+        if (showCoordinates)
+            CoordinateCell(x, rowY, width, "当前位置", FormatWorldCoord(tx, ty), Mint);
+    }
+
+    private static void Progress(int x, int y, int width, long have, long need, Color color)
+    {
+        Fill(x, y, width, 2, new Color(65, 78, 78));
+        int filled = (int)(width * Math.Clamp((double)have / Math.Max(1, need), 0, 1));
+        if (filled > 0) Fill(x, y, filled, 2, color);
+    }
+
+    private static bool HudButton(int x, int y, int width, string text, bool pressed)
+    {
+        bool hover = new Rectangle(x, y, width, 21).Contains(Main.mouseX, Main.mouseY);
+        Fill(x, y, width, 21, hover ? new Color(58, 90, 88) : new Color(43, 58, 65));
+        Label(text, x + (width - TextWidth(text, .71f)) / 2, y + 1, width, hover ? Mint : Ivory, .71f);
+        return hover && pressed;
     }
 
     private static void CoordinateCell(int x, int y, int width, string title, string value, Color color)

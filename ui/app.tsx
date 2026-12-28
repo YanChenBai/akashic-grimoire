@@ -965,6 +965,14 @@ export default function App() {
     setTrackedGoals(next);
     saveTrackedGoals(next);
   };
+  const trackMineral = (goal: TrackedGoal, ore: OreSummaryItem) => {
+    sfxClick();
+    const next = trackedGoals().map((item) => item.id === goal.id
+      ? { ...item, active: true, preferredOre: ore.id, oreRequest: (item.oreRequest ?? 0) + 1 }
+      : { ...item, active: false });
+    setTrackedGoals(next);
+    saveTrackedGoals(next);
+  };
   const clearTrackedGoals = () => {
     sfxClick();
     setTrackedGoals([]);
@@ -4118,10 +4126,10 @@ export default function App() {
                               <VStack spacing={4} padding={[0, 14, 10, 60]}>
                                 <For each={ores()}>
                                   {(ore) => (
-                                    <HStack height={32} align="center" padding={[0, 8, 0, 8]} background="#f5e6c8"
-                                      pressedBackground="#ebd6ae" onPress={() => jumpToOreDivination(ore.id)}>
+                                    <HStack height={34} align="center" spacing={8} padding={[0, 8, 0, 8]} background="#f5e6c8">
                                       <Text grow={1} color="#462b14">{ore.name}</Text>
-                                      <Text role="caption" color="#75471f">占卜</Text>
+                                      <BookButton label="占卜" active={false} onPress={() => jumpToOreDivination(ore.id)} />
+                                      <BookButton label="追踪此矿" active={false} onPress={() => trackMineral(goal, ore)} />
                                     </HStack>
                                   )}
                                 </For>

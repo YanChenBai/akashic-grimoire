@@ -113,6 +113,8 @@ export interface TrackedMaterial {
 }
 
 export interface TrackedGoal {
+  preferredOre?: string;
+  oreRequest?: number;
   active: boolean;
   quantity?: number;
   id: string;

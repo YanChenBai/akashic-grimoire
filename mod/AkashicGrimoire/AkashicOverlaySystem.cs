@@ -67,6 +67,8 @@ public partial class AkashicOverlaySystem : ModSystem
     private sealed class HudTrackedGoal
     {
         public bool Active { get; set; }
+        public string? PreferredOre { get; set; }
+        public int OreRequest { get; set; }
         public string Id { get; set; } = "";
         public int ItemType { get; set; }
         public string Name { get; set; } = "";
@@ -75,6 +77,7 @@ public partial class AkashicOverlaySystem : ModSystem
 
     private sealed class HudOreEntry
     {
+        public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public string ItemName { get; set; } = "";
         public int[] Grid { get; set; } = Array.Empty<int>();
@@ -110,6 +113,9 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         if (!Main.dedServ)
         {
+            var map = _mapTexture;
+            _mapTexture = null;
+            Main.QueueMainThreadAction(() => map?.Dispose());
             var tex = _texture;
             _texture = null;
             Main.QueueMainThreadAction(() => tex?.Dispose());
@@ -135,7 +141,12 @@ public partial class AkashicOverlaySystem : ModSystem
         // book must leave the next inventory press entirely to Terraria.
         bool escape = Keyboard.GetState().IsKeyDown(Keys.Escape);
         if (!escape) _handlingEscape = false;
-        if (!AkashicBridge.IsOpen) return;
+        if (!AkashicBridge.IsOpen)
+        {
+            if (!Main.gameMenu && _mapBounds.Contains((int)(Main.mouseX / Main.UIScale), (int)(Main.mouseY / Main.UIScale)))
+                PlayerInput.LockVanillaMouseScroll("AkashicGrimoire");
+            return;
+        }
         if (escape)
         {
             PlayerInput.Triggers.Current.Inventory = false;
@@ -400,27 +411,10 @@ public partial class AkashicOverlaySystem : ModSystem
         return $"{h} · {v}";
     }
 
-    private Destination? FindDestination(string matName, int playerTx, int playerTy)
+    private Destination? FindDestination(HudOreEntry ore, int playerTx, int playerTy)
     {
         var scan = _hudOreScan;
-        if (scan == null || scan.Ores.Count == 0 || scan.MaxTilesX <= 0 || scan.MaxTilesY <= 0)
-            return null;
-
-        string? alias = matName.EndsWith("锭", StringComparison.Ordinal) ? matName[..^1] + "矿" : null;
-        HudOreEntry? ore = null;
-        foreach (var o in scan.Ores)
-        {
-            if (string.Equals(o.ItemName, matName, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(o.Name, matName, StringComparison.OrdinalIgnoreCase)
-                || (alias != null && (o.ItemName == alias || o.Name == alias)))
-            {
-                ore = o;
-                break;
-            }
-        }
-        if (ore == null)
-            return null;
-
+        if (scan == null) return null;
         if (_destinations.TryGetValue(ore, out var cached)) return cached;
 
         int bestTx = -1;
@@ -529,9 +523,11 @@ public partial class AkashicOverlaySystem : ModSystem
             DateTime mtime = File.GetLastWriteTimeUtc(path);
             if (mtime == _hudOreScanMtime) return;
             var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var scan = JsonSerializer.Deserialize<HudOreScan>(File.ReadAllText(path), opts);
+            var bytes = File.ReadAllBytes(path);
+            var scan = JsonSerializer.Deserialize<HudOreScan>(bytes, opts);
             _hudOreScan = scan?.WorldId == Main.worldID ? scan : null;
             _destinations.Clear();
+            _scanBytes = _hudOreScan == null ? Array.Empty<byte>() : bytes;
             _hudOreScanMtime = mtime;
         }
         catch

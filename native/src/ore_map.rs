@@ -1094,6 +1094,75 @@ fn draw_cell_count(rgba: &mut [u8], w: usize, h: usize, cx: i32, cy: i32, count:
     }
 }
 
+/// Overscan by half a viewport on each side. The game scrolls a 256×144
+/// source rectangle within this texture and draws the live compass separately.
+pub(crate) const HUD_WIDTH: usize = 512;
+pub(crate) const HUD_HEIGHT: usize = 288;
+
+pub(crate) fn draw_hud_map(
+    json: &[u8],
+    ore_index: usize,
+    center: (i32, i32),
+    scale: f32,
+    rgba: &mut [u8],
+) -> Option<()> {
+    let scan: RawOreScan = serde_json::from_slice(json).ok()?;
+    let ore = scan.ores.get(ore_index)?;
+    if scan.max_tiles_x == 0
+        || scan.max_tiles_y == 0
+        || scan.grid_w == 0
+        || scan.grid_h == 0
+        || scan.grid_w.checked_mul(scan.grid_h)? > ore.grid.len()
+        || !(0.25..=4.0).contains(&scale)
+    {
+        return None;
+    }
+    let (w, h) = (HUD_WIDTH, HUD_HEIGHT);
+    let origin_x = center.0 as f32 - w as f32 * 0.5 * scale;
+    let origin_y = center.1 as f32 - h as f32 * 0.5 * scale;
+    let field = ore
+        .points
+        .is_empty()
+        .then(|| VeinField::new(&scan, ore, 4.0));
+    let mut bands = vec![0; w * h];
+    for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let x = (origin_x + (i % w) as f32 * scale) / scan.max_tiles_x as f32;
+        let y = (origin_y + (i / w) as f32 * scale) / scan.max_tiles_y as f32;
+        pixel.copy_from_slice(&[0, 0, 0, 255]);
+        if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) {
+            continue;
+        }
+        if let Some(field) = &field {
+            bands[i] = field.band(x * scan.grid_w as f32, y * scan.grid_h as f32);
+        }
+        if !scan.biome_map.is_empty() {
+            let code = sample_biome_code(&scan, x, y);
+            if code != 11 {
+                let rgb = biome_rgb(code, y, scan.surface_y, scan.rock_y, scan.hell_y);
+                pixel[..3].copy_from_slice(&rgb.map(|v| (v * 0.38) as u8));
+            }
+        }
+    }
+    if let Some(field) = field {
+        field.paint(rgba, &bands, w);
+    } else {
+        let color = parse_hex_rgb(&ore.color).map(|v| v as u8);
+        for &[tx, ty] in ore.points.as_chunks::<2>().0 {
+            let x = ((tx as f32 + 1.0 - origin_x) / scale).round() as i32;
+            let y = ((ty as f32 + 1.0 - origin_y) / scale).round() as i32;
+            if !(-10..w as i32 + 10).contains(&x) || !(-10..h as i32 + 10).contains(&y) {
+                continue;
+            }
+            if ore.id == "life_crystal" {
+                draw_heart_beacon(rgba, w, h, (x, y), false);
+            } else {
+                draw_diamond(rgba, w, h, (x, y), 4, color, [17, 32, 25]);
+            }
+        }
+    }
+    Some(())
+}
+
 fn rasterize_map(
     scan: &RawOreScan,
     ore: &RawOreEntry,

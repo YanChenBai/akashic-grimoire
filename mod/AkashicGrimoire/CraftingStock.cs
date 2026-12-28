@@ -12,6 +12,7 @@ internal sealed class CraftingStock
     private Dictionary<int, long> _last = new();
     private Dictionary<int, long> _current = new();
     private int _frames;
+    public int Revision { get; private set; }
     private string? _rules;
 
     // 与图鉴导出器保持一致，每个产物只取第一条配方。
@@ -90,6 +91,7 @@ internal sealed class CraftingStock
         {
             if (pushToUi)
                 AkashicBridge.PushState(JsonSerializer.Serialize(new { type = "crafting_stock", counts = _current }));
+            Revision++;
             (_last, _current) = (_current, _last);
         }
         _frames = 15;
