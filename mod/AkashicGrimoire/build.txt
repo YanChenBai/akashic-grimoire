@@ -1,6 +1,6 @@
 displayName = 阿卡西魔典 (AkashicGrimoire)
 author = Antigravity
-version = 0.0.9
+version = 0.0.10
 homepage = https://github.com/YanChenBai/akashic-grimoire
 side = Both
 buildIgnore = bin/*, obj/*, .vs/*, *.csproj, *.user
