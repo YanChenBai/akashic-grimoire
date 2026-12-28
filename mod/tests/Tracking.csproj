@@ -15,5 +15,6 @@
     <Compile Include="../AkashicGrimoire/BossKills.cs" />
     <Compile Include="../AkashicGrimoire/RecipeChoice.cs" />
     <Compile Include="../AkashicGrimoire/BiomeGrid.cs" />
+    <Compile Include="../AkashicGrimoire/FogChunk.cs" />
   </ItemGroup>
 </Project>

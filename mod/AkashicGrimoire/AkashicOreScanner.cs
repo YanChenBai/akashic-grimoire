@@ -156,7 +156,7 @@ public static class AkashicOreScanner
     {
         int maxX = Main.maxTilesX, maxY = Main.maxTilesY;
         bool isMultiplayerClient = Main.netMode == NetmodeID.MultiplayerClient;
-        byte[] terrainCodes = BuildBiomeClassTable();
+        byte[] terrainCodes = BuildBiomeClassTable(), mapCodes = isMultiplayerClient ? BuildMapClassTable(terrainCodes) : Array.Empty<byte>();
         // The live specs swap their tile arrays when the world changes; hold on to these.
         static OreSpec[] Freeze(OreSpec[] list, int least) => list.Where(o => o.Tiles.Length >= least).Select(o => o.Copy()).ToArray();
         OreSpec[] ores = Freeze(snapshot.Ores, 1), structures = Freeze(snapshot.Structures, 16);
@@ -170,7 +170,7 @@ public static class AkashicOreScanner
             var payload = new
             {
                 worldId, worldName, maxTilesX = maxX, maxTilesY = maxY, TerrainStep,
-                terrain = ReadTerrain(maxX, maxY, isMultiplayerClient, terrainCodes, token),
+                terrain = ReadTerrain(maxX, maxY, isMultiplayerClient, terrainCodes, mapCodes, token),
                 surfaceY, rockY, hellY = (maxY - 200f) / maxY, spawnX, spawnY, playerX, playerY,
                 scannedAt = DateTime.Now.ToString("HH:mm:ss"),
                 ores, structures, biomes = snapshot.Biomes
@@ -187,7 +187,7 @@ public static class AkashicOreScanner
     private const byte Sky = 0, Surface = 1, Water = 7, Stone = 9, Underworld = 10, Unexplored = 11, Cave = 12;
 
     /// <summary>Explored terrain as (code, run length) pairs, row by row.</summary>
-    private static byte[] ReadTerrain(int maxX, int maxY, bool isMultiplayerClient, byte[] codes, CancellationToken token)
+    private static byte[] ReadTerrain(int maxX, int maxY, bool isMultiplayerClient, byte[] codes, byte[] mapCodes, CancellationToken token)
     {
         int surface = (int)Main.worldSurface, hell = maxY - 200;
         byte Classify(int x, int y)
@@ -198,10 +198,20 @@ public static class AkashicOreScanner
                 byte code = tile.TileType < codes.Length ? codes[tile.TileType] : Stone;
                 return code != Stone ? code : y >= hell ? Underworld : y < surface + 16 ? Surface : Stone;
             }
-            // Explored chunks far away may be unloaded in multiplayer. Their emptiness means nothing.
-            if (isMultiplayerClient && Main.sectionManager?.SectionLoaded(x / 200, y / 150) != true)
-                return y >= hell ? Underworld : y < surface ? Sky : y < surface + 16 ? Surface : Stone;
             bool coast = x < maxX * 0.065f || x > maxX * 0.935f;
+            // Chunks explored earlier or by a friend may be unloaded in multiplayer. Their emptiness
+            // means nothing, but the game's map remembers what was there.
+            if (isMultiplayerClient && Main.sectionManager?.SectionLoaded(x / 200, y / 150) != true)
+            {
+                int type = Main.Map[x, y].Type;
+                byte code = type < mapCodes.Length ? mapCodes[type] : Stone;
+                return code switch
+                {
+                    Stone => y >= hell ? Underworld : y < surface + 16 ? Surface : Stone,
+                    Water => coast || y < surface + 90 ? Water : Cave,
+                    _ => code,
+                };
+            }
             if (tile.LiquidAmount > 100 && tile.LiquidType == LiquidID.Water && (coast || y < surface + 90)) return Water;
             return y < surface + 12 && tile.WallType == WallID.None ? Sky : Cave;
         }
@@ -238,6 +248,27 @@ public static class AkashicOreScanner
         bytes.Add(last);
         OreTiles.Write(bytes, run);
         return bytes.ToArray();
+    }
+
+    /// <summary>What each kind of tile on the game's map stands for. One kind of block takes a run of entries.</summary>
+    private static byte[] BuildMapClassTable(byte[] tileCodes)
+    {
+        var starts = new SortedDictionary<int, byte> { [0] = Cave };
+        for (int tile = 0; tile < Math.Min(tileCodes.Length, MapHelper.tileLookup.Length); tile++)
+            starts[MapHelper.tileLookup[tile]] = MapHelper.tileLookup[tile] == 0 ? Cave : tileCodes[tile];
+        for (int wall = 0; wall < MapHelper.wallLookup.Length; wall++) starts[MapHelper.wallLookup[wall]] = Cave;
+        // Behind the game's own walls: four liquids, then 256 shades each of sky, dirt and rock, then the underworld.
+        int last = Enumerable.Range(0, WallID.Count).Where(wall => MapHelper.wallLookup[wall] > 0).MaxBy(wall => MapHelper.wallLookup[wall]);
+        int liquid = MapHelper.wallLookup[last] + MapHelper.wallOptionCounts[last];
+        starts[liquid] = Water;
+        starts[liquid + 1] = Cave;
+        starts[liquid + 4] = Sky;
+        starts[liquid + 260] = Cave;
+
+        var table = new byte[MapHelper.LookupCount()];
+        foreach (var (start, code) in starts)
+            if (start < table.Length) Array.Fill(table, code, start, table.Length - start);
+        return table;
     }
 
     /// <summary>

@@ -50,3 +50,4 @@ CropTests.Run(Check);
 BossTests.Run(Check);
 RecipeTests.Run(Check);
 BiomeTests.Run(Check);
+FogTests.Run(Check);

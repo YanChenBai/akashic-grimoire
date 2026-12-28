@@ -42,7 +42,7 @@ public sealed class AkashicOreBosses : GlobalNPC
 }
 
 /// <summary>这个模组发的每个包的第一个字节。</summary>
-internal enum Message : byte { RequestSnapshot, RequestRescan, Full, Delta, BossKill, Target }
+internal enum Message : byte { RequestSnapshot, RequestRescan, Full, Delta, BossKill, Target, FogJoin, FogReady, Fog }
 
 public sealed class AkashicOreNetSync : ModSystem
 {
@@ -60,6 +60,8 @@ public sealed class AkashicOreNetSync : ModSystem
     private int rescanIn, flushIn, revision, scanFailures, publishFailures;
     private bool publishing, scanned, unpublished, published, bookWasOpen, busyShown;
     private long nextRequest, nextPublish, awaitingUntil;
+    /// <summary>上次写底图时站在哪。</summary>
+    private Vector2 drawnFrom;
     private readonly record struct Progress(bool HardMode, int Altars, bool Eye, bool EvilBoss,
         bool Skeletron, bool Destroyer, bool Twins, bool Prime, bool Plantera, bool Golem, bool MoonLord);
 
@@ -252,6 +254,8 @@ public sealed class AkashicOreNetSync : ModSystem
         if (Main.dedServ || lifetime == null) return;
         if (Main.netMode != NetmodeID.MultiplayerClient) FinishScan();
         bool open = AkashicBridge.IsOpen;
+        // 走远了，沿途又探索出一片
+        if (open && !bookWasOpen && Vector2.Distance(drawnFrom, Main.LocalPlayer.Center) > 30 * 16) TerrainGrew();
         if (open && !bookWasOpen && publishFailures == 0) nextPublish = 0;
         if (open && unpublished && Environment.TickCount64 >= nextPublish) Publish();
 
@@ -264,9 +268,19 @@ public sealed class AkashicOreNetSync : ModSystem
         bookWasOpen = open;
     }
 
+    /// <summary>探索过的地方多了，占卜底图要跟上。书开着时隔一阵才重写一次。</summary>
+    internal static void TerrainGrew()
+    {
+        var sync = Instance;
+        if (sync.current == null) return;
+        sync.unpublished = true;
+        if (sync.nextPublish <= Environment.TickCount64) sync.nextPublish = Environment.TickCount64 + FullPublishGap;
+    }
+
     private void Publish()
     {
         if (Main.dedServ || lifetime == null || current == null || publishing) return;
+        drawnFrom = Main.LocalPlayer.Center;
         publishing = true;
         unpublished = false;
         var token = lifetime.Token;
@@ -348,6 +362,11 @@ public sealed class AkashicOreNetSync : ModSystem
         if (kind == Message.Target)
         {
             AkashicMapMarks.Receive(reader, who);
+            return;
+        }
+        if (kind is Message.FogJoin or Message.FogReady or Message.Fog)
+        {
+            AkashicFog.Receive(kind, reader, who);
             return;
         }
         if (Main.dedServ)

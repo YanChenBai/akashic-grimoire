@@ -32,6 +32,11 @@ Configs: {
 			Tooltip: "Keep your position and destination in the tracker even when collapsed. Without a target, only your position is shown."
 		}
 
+		ShareExploration: {
+			Label: "共享地图探索"
+			Tooltip: "联机时和同样开着这一项的玩家共享探索过的地图，小地图、全屏地图和地脉占卜一起更新。关闭后不再发送和接收，已经得到的不会消失。"
+		}
+
 		BookScale: {
 			Label: "Book scale (%)"
 			Tooltip: "100% uses automatic scaling (2x at 4K). Hold Ctrl and scroll over the book to adjust for this session."

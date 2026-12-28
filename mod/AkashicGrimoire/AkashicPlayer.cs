@@ -45,11 +45,13 @@ public class AkashicPlayer : ModPlayer
         AkashicBossKills.EnterWorld();
         AkashicOreNetSync.EnterWorld();
         AkashicMapMarks.EnterWorld();
+        AkashicFog.Join();
     }
 
     public override void PlayerDisconnect()
     {
         AkashicMapMarks.Leave(Player.whoAmI);
+        AkashicFog.Leave(Player.whoAmI);
     }
 
     public override void ProcessTriggers(TriggersSet triggersSet)
