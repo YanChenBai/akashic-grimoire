@@ -6,7 +6,7 @@ import { filterPointer, getUpgrades, playClick, type ItemSource, type TreeNode, 
 import type { Requirement } from "../crafting.ts";
 import { ALL_BOSSES } from "../data/bosses.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, contentTop, Grid, Label, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
+import { Button, Chip, contentTop, Gradual, Grid, Label, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
 import { itemMod, MODS, type ModKey } from "../mods.ts";
 import { ItemIcon } from "../sprite.tsx";
@@ -284,7 +284,7 @@ function CraftTree() {
   const keep = keepRows();
   const rows = createMemo(() => keep(craftRows(app.selectedId(), app.detail()?.tree ?? [])));
   return (
-    <For each={rows()}>
+    <Gradual each={rows()} first={2} step={3}>
       {(row) => (
         <TreeLine row={row} color={CRAFT_LINE} onToggle={() => { playClick(); setCraftOpen(`${app.selectedId()}/${row.path}`, !row.open); }}>
           <Chip target={row.name} id={row.id} itemType={row.itemType} count={row.count}>
@@ -293,7 +293,7 @@ function CraftTree() {
           </Chip>
         </TreeLine>
       )}
-    </For>
+    </Gradual>
   );
 }
 
@@ -303,7 +303,7 @@ function UpgradeTree() {
   const total = () => upgradesOf(app.selectedId()).length;
   return (
     <>
-      <For each={rows()}>
+      <Gradual each={rows()} first={2} step={3}>
         {(row) => (
           <TreeLine row={row} color={UPGRADE_LINE} onToggle={() => { playClick(); setUpgradeOpen(`${app.selectedId()}/${row.path}`, !row.open); }}>
             <Chip target={row.name} id={row.id} itemType={row.itemType}>
@@ -312,7 +312,7 @@ function UpgradeTree() {
             </Chip>
           </TreeLine>
         )}
-      </For>
+      </Gradual>
       <Show when={total() > upgradeLimit()}>
         <HStack padding={[6, 0, 6, 0]}>
           <Button label={`再显示 ${Math.min(24, total() - upgradeLimit())} 种（共 ${total()} 种）`} onPress={() => { playClick(); setUpgradeLimit((n) => n + 24); }} />

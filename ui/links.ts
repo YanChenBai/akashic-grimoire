@@ -40,6 +40,8 @@ for (const npc of TOWN_NPCS) if (npc.name !== "牧师") learn(npc.name, "npc", n
 for (const place of PLACE_NAMES) learn(place, "place", place);
 /** 名字正好是书里的 Boss 或 NPC 时返回它。 */
 export const linkOf = (name: string): Link | undefined => known.get(name);
+/** 固定名字的第一个字。正文里大多数位置不在其中，不用逐个长度去试。 */
+const FIRST = new Set([...known.keys()].map((label) => label[0]));
 const LONGEST = Math.max(16, ...[...known.keys()].map((label) => label.length));
 
 const cache = new Map<string, readonly Segment[]>();
@@ -68,6 +70,12 @@ export function linkify(text: string, self = ""): readonly Segment[] {
   const out: Segment[] = [];
   let plain = "";
   for (let at = 0; at < text.length;) {
+    const letter = text[at]!;
+    if (!FIRST.has(letter) && !items.has(at) && !monsters.has(at) && self[0] !== letter) {
+      plain += letter;
+      at++;
+      continue;
+    }
     let link: Link | undefined;
     let skip = 1;
     for (let size = Math.min(LONGEST, text.length - at); size > 1; size--) {

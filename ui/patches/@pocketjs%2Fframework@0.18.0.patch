@@ -1,0 +1,84 @@
+diff --git a/framework/src/host.ts b/framework/src/host.ts
+index 9136a04e0633c806409a8968edca44d6ce620df3..18eb47de1b861b74f0813dbb8ab286f368cccfe6 100644
+--- a/framework/src/host.ts
++++ b/framework/src/host.ts
+@@ -564,7 +564,19 @@ export function installResizeViewportHook(
+ // ---------------------------------------------------------------------------
+ 
+ /** Parse '#rgb' | '#rgba' | '#rrggbb' | '#rrggbbaa' into u32 ABGR. */
++const parsedColors = new Map<string, number>();
+ export function parseHexColor(s: string): number {
++  // a theme has a few hundred colours and paints with them thousands of times
++  let color = parsedColors.get(s);
++  if (color === undefined) {
++    color = readHexColor(s);
++    if (parsedColors.size >= 2048) parsedColors.clear();
++    parsedColors.set(s, color);
++  }
++  return color;
++}
++
++function readHexColor(s: string): number {
+   let hex = s.slice(1);
+   if (hex.length === 3 || hex.length === 4) {
+     hex = [...hex].map(character => character + character).join("");
+diff --git a/framework/src/pocketui/ui/engine.ts b/framework/src/pocketui/ui/engine.ts
+index 6d9887ec3dd3be74eea5a5198963710b32f750c5..e7c3cf472c5c3d9cc0e48c55a69327cf9a61de09 100644
+--- a/framework/src/pocketui/ui/engine.ts
++++ b/framework/src/pocketui/ui/engine.ts
+@@ -250,7 +250,7 @@ export abstract class Instance {
+   private cacheA: [number, number, number, number] | null = null;
+   private cacheB: [number, number, number, number] | null = null;
+   private frameStyle: Style = {};
+-  private paintStyle: Style = {};
++  private paintStyle: Style = FRESH;
+   private disposer: (() => void) | undefined;
+ 
+   constructor(props: BoxProps, parent: Instance | null, root: UIRoot, tag: "view" | "text" | "image" = "view") {
+@@ -402,6 +402,8 @@ export abstract class Instance {
+   reseam(_from: Instance): void {}
+ 
+   /** The rectangles the part paints under its content: one native node each, before the content's. */
++  /** what each rectangle was given last */
++  private decorStyles: Style[] = [];
+   private setLayers(given: readonly Layer[]): void {
+     if (given === this.given) return;
+     this.given = given;
+@@ -425,6 +427,7 @@ export abstract class Instance {
+     const decor = this.decor;
+     while (decor.length > layers.length) {
+       const node = decor.pop()!;
++      this.decorStyles.pop();
+       if (node.parent) detachNode(node.parent, node);
+     }
+     while (decor.length < layers.length) {
+@@ -432,6 +435,7 @@ export abstract class Instance {
+       setProp(node, "style", { posType: 1, hitPass: 1 });
+       insertNode(this.node, node, this.node.children[decor.length] ?? null);
+       decor.push(node);
++      this.decorStyles.push(FRESH);
+     }
+     for (let i = 0; i < layers.length; i++) {
+       const layer = layers[i]!;
+@@ -454,7 +458,8 @@ export abstract class Instance {
+       style.bevelInnerLight = bevel?.innerLight ?? CLEAR;
+       style.bevelInnerDark = bevel?.innerDark ?? CLEAR;
+       style.bevelWidth = bevel?.width ?? 1;
+-      setProp(decor[i]!, "style", style);
++      setProp(decor[i]!, "style", style, this.decorStyles[i]);
++      this.decorStyles[i] = style;
+     }
+     if (this.placed) this.placeLayers();
+   }
+@@ -679,6 +684,11 @@ const CLEAR = "#00000000";
+ /** PROP.gradDir (contracts/spec/spec.ts ENUMS.GradDir); any other value draws the flat fill */
+ const GRAD_DIR = { up: 0, down: 1, left: 2, right: 3 } as const;
+ const NO_GRADIENT = -1;
++/** What a new node looks like in the core (style.rs Resolved::default), so its first paint sends only what differs. */
++const FRESH: Style = {
++  bgColor: CLEAR, gradDir: NO_GRADIENT, radius: 0, opacity: 1, overflow: 0, shadow: 0, translateX: 0, translateY: 0,
++  borderWidth: 0, borderColor: CLEAR, bevelOuterLight: CLEAR, bevelOuterDark: CLEAR, bevelInnerLight: CLEAR, bevelInnerDark: CLEAR, bevelWidth: 1,
++};
+ 
+ /** A layer that is a filled rounded box with an edge, pinned on all four sides: the kind drawn as two boxes. */
+ function rimmed(layer: Layer): boolean {

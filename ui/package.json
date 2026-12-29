@@ -16,5 +16,8 @@
   },
   "devDependencies": {
     "@pocketjs/cli": "^0.18.0"
+  },
+  "patchedDependencies": {
+    "@pocketjs/framework@0.18.0": "patches/@pocketjs%2Fframework@0.18.0.patch"
   }
 }

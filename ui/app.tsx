@@ -1,5 +1,5 @@
 // 书的骨架：顶部书签页签、当前页、下拉框和提示条。封面与纸张由原生合成在底下。
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { batch, createSignal, For, Show, type JSX } from "solid-js";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { HStack, VStack, ZStack } from "@pocketjs/framework/ui";
 import { searchItems, searchMonsters } from "./bridge.ts";
@@ -57,10 +57,16 @@ export default function App() {
   app.start();
   // 页签先变，隔一帧再换内容，这样点下去马上有反应，不用等新页面建完。
   const [page, setPage] = createSignal(app.tab());
+  // 旧页面先藏着，下一帧再拆，新页面能早一点露面
+  const [leaving, setLeaving] = createSignal<TabId>();
   let waited = false;
   onFrame(() => {
+    if (leaving()) setLeaving(undefined);
     const changed = page() !== app.tab();
-    if (changed && waited) setPage(app.tab());
+    if (changed && waited) batch(() => {
+      setLeaving(page());
+      setPage(app.tab());
+    });
     waited = changed && !waited;
   });
   return (
@@ -71,7 +77,9 @@ export default function App() {
       {/* 底色要铺满纸面的合成区域（y 56–686），内容再往里收 4 */}
       <VStack padding={[56, 76, 74, 77]}>
         <VStack grow={1} padding={[4, 0, 2, 0]} background="#edd9b4">
-          <For each={TABS.filter((tab) => tab.id === page())}>{(tab) => tab.page()}</For>
+          <For each={TABS.filter((tab) => tab.id === page() || tab.id === leaving())}>
+            {(tab) => <VStack grow={1} hidden={tab.id !== page()}>{tab.page()}</VStack>}
+          </For>
         </VStack>
       </VStack>
       {/* 斜边图形第一次用要逐像素画。空闲时先画好流程图的菱形钉，打开流程页就不用等。 */}
