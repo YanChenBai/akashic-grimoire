@@ -5,7 +5,9 @@ param(
     # tModLoader 的安装位置，默认从 Steam 的安装目录里找
     [string]$Game,
     # 界面和原生库沿用上次的构建结果
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # 沿用 dist 里上次的 .tmod。进服时要比对它的哈希，重新编译就会变；只改了界面和原生库时用这个，服务器不必更新
+    [switch]$KeepMod
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,19 +33,24 @@ if (-not $SkipBuild) {
     Invoke-In (Join-Path $root 'native') { cargo build --release }
 }
 
+$kept = Join-Path $dist 'tModLoader/Mods/AkashicGrimoire.tmod'
+if ($KeepMod -and -not (Test-Path $kept)) { throw "没有在 $kept 找到上次的模组文件。" }
+
 $stage = Join-Path ([IO.Path]::GetTempPath()) "AkashicGrimoire-$([guid]::NewGuid())"
 try {
-    $source = Join-Path $stage 'ModSources/AkashicGrimoire'
-    $null = New-Item -ItemType Directory $source
-    Copy-Item (Join-Path $root 'mod/AkashicGrimoire/*') $source -Recurse
-    Invoke-In $Game { dotnet tModLoader.dll -build $source -savedirectory $stage }
+    if (-not $KeepMod) {
+        $source = Join-Path $stage 'ModSources/AkashicGrimoire'
+        $null = New-Item -ItemType Directory $source
+        Copy-Item (Join-Path $root 'mod/AkashicGrimoire/*') $source -Recurse
+        Invoke-In $Game { dotnet tModLoader.dll -build $source -savedirectory $stage }
+    }
 
     # 包里的 tModLoader 与“文档/My Games/Terraria/tModLoader”一一对应
     $files = @{
-        "$stage/tModLoader/Mods/AkashicGrimoire.tmod"                    = 'Mods'
         "$root/native/target/release/akashic_grimoire_native.dll"        = 'AkashicGrimoireHost/pocket'
         "$root/ui/dist/ui.pkb"                                           = 'AkashicGrimoireHost/pocket'
     }
+    if (-not $KeepMod) { $files["$stage/tModLoader/Mods/AkashicGrimoire.tmod"] = 'Mods' }
     foreach ($file in $files.Keys) {
         $folder = Join-Path $dist 'tModLoader' $files[$file]
         $null = New-Item -ItemType Directory $folder -Force
