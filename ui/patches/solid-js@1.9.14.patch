@@ -1,0 +1,42 @@
+diff --git a/dist/solid.js b/dist/solid.js
+index 29bbf671e35b317a0fd0f37314dbe6066d79265e..aca8bbcedce1adac8d33f08c001006e39733b54a 100644
+--- a/dist/solid.js
++++ b/dist/solid.js
+@@ -215,9 +215,21 @@ function createComputed(fn, value, options) {
+   const c = createComputation(fn, value, true, STALE);
+   if (Scheduler && Transition && Transition.running) Updates.push(c);else updateComputation(c);
+ }
++/** A computation that read nothing reactive, owns nothing and cleans nothing up never runs again: its owner need not keep it. */
++function settled(c) {
++  if (c.state || c.sources || c.owned || c.cleanups) return false;
++  const owned = Owner && Owner.owned;
++  if (owned && owned[owned.length - 1] === c) {
++    if (owned.length > 1) owned.pop();else Owner.owned = null;
++  }
++  return true;
++}
+ function createRenderEffect(fn, value, options) {
+   const c = createComputation(fn, value, false, STALE);
+-  if (Scheduler && Transition && Transition.running) Updates.push(c);else updateComputation(c);
++  if (Scheduler && Transition && Transition.running) Updates.push(c);else {
++    updateComputation(c);
++    settled(c);
++  }
+ }
+ function createEffect(fn, value, options) {
+   runEffects = runUserEffects;
+@@ -250,7 +262,13 @@ function createMemo(fn, value, options) {
+   if (Scheduler && Transition && Transition.running) {
+     c.tState = STALE;
+     Updates.push(c);
+-  } else updateComputation(c);
++  } else {
++    updateComputation(c);
++    if (settled(c)) {
++      const fixed = c.value;
++      return () => fixed;
++    }
++  }
+   return readSignal.bind(c);
+ }
+ function isPromise(v) {

@@ -22,29 +22,359 @@ index 9136a04e0633c806409a8968edca44d6ce620df3..18eb47de1b861b74f0813dbb8ab286f3
    let hex = s.slice(1);
    if (hex.length === 3 || hex.length === 4) {
      hex = [...hex].map(character => character + character).join("");
+diff --git a/framework/src/index.ts b/framework/src/index.ts
+index 73bb46edaf9fd68b7730a601d414f45d7488086e..1a238e206abe4dad03a97115818dd23962623c24 100644
+--- a/framework/src/index.ts
++++ b/framework/src/index.ts
+@@ -377,6 +377,7 @@ export function mount(code: () => unknown, opts: MountOptions = {}): () => void
+ 
+ export type { HostOps, Host } from "./host.ts";
+ export { detectHost, installHost, getOps, onViewport } from "./host.ts";
++export { adoptNative } from "./native-tree.ts";
+ export { expandTape, type Tape, type DevtoolsTransport } from "./devtools.ts";
+ export type { NodeMirror } from "./renderer.ts";
+ export { retain, release, runSweep, registerTexture, missCounters } from "./renderer.ts";
+diff --git a/framework/src/input.ts b/framework/src/input.ts
+index 6051ce44d33d4eec06e95d3c5c1f937548b2e2d2..68cb11b072110c4d7fd80c322a9f5a3616fb9387 100644
+--- a/framework/src/input.ts
++++ b/framework/src/input.ts
+@@ -733,11 +733,13 @@ function uploadImgFallback(ops: HostOps, blob: Uint8Array): number {
+   return ops.uploadTexture(blob.subarray(8), dv.getUint16(0, true), dv.getUint16(2, true), blob[4]);
+ }
+ 
+-/** Mirror-tree lookup by native id (the hit-test result). O(subtree), but
+- *  only runs once per frame on UI-sized trees. */
++/** Mirror-tree lookup by native id (the hit-test result). O(what is shown):
++ *  nothing below a node with display none was hit, and pages kept there can
++ *  hold many times the nodes of the one in view. */
+ function findMirror(node: NodeMirror | null, id: number): NodeMirror | null {
+   if (!node || id === 0) return null;
+   if (node.id === id) return node;
++  if (node.displayNone) return null;
+   const kids = node.children;
+   if (!Array.isArray(kids)) return null;
+   for (let i = 0; i < kids.length; i++) {
+diff --git a/framework/src/native-tree.ts b/framework/src/native-tree.ts
+index 4ae1363b08c2cba427d9300fcf91e77f43dc55bd..adf84b45fc81e178d6e77a174ff476e432615f41 100644
+--- a/framework/src/native-tree.ts
++++ b/framework/src/native-tree.ts
+@@ -17,6 +17,13 @@ export interface NodeMirror {
+   children: NodeMirror[];
+   /** Current text (text nodes only). */
+   text?: string;
++  /** Its native node is a child of its parent's. While a subtree is put
++   *  together outside the tree only the mirror knows its shape: the core
++   *  cannot tell which layout region a detached node will belong to, so each
++   *  native change to one made it lay out every page again. */
++  linked?: boolean;
++  /** Native children without a mirror that wait for this node to be linked. */
++  adopted?: number[];
+   /** The `class` prop, for the DevTools tree. */
+   class?: string;
+   /** Base display for focus traversal. An inline value takes precedence. */
+@@ -63,6 +70,8 @@ export function setDebugName(node: NodeMirror, name: string | undefined): void {
+   treeMutated();
+ }
+ 
++const NO_CHILDREN: NodeMirror[] = [];
++
+ /** The mirror of a native node owns its data and nothing else: a guest keeps
+  *  one per node. */
+ interface NativeNode extends NodeMirror {}
+@@ -71,7 +80,9 @@ class NativeNode {
+     this.id = id;
+     this.type = type;
+     this.parent = null;
+-    this.children = [];
++    this.linked = false;
++    // the text of a text element holds nothing, ever
++    this.children = text === undefined ? [] : NO_CHILDREN;
+     if (text !== undefined) this.text = text;
+   }
+ }
+@@ -193,7 +204,12 @@ function subtreeHasRetained(node: NodeMirror): boolean {
+  *  accept what such a renderer then passes. */
+ function severSubtree(node: NodeMirror): void {
+   const children = node.children;
+-  for (let i = 0; i < children.length; i++) severSubtree(children[i]!);
++  for (let i = 0; i < children.length; i++) {
++    const child = children[i]!;
++    // destroying the native parent does not reach a child it never got
++    if (!child.linked) getOps().destroyNode(child.id);
++    severSubtree(child);
++  }
+   children.length = 0;
+ }
+ 
+@@ -225,6 +241,7 @@ export function runSweep(): void {
+ export function resetRendererState(): void {
+   sweepSet.clear();
+   retained.clear();
++  bin = 0;
+   rootMirror.children.length = 0;
+   nativeRoots.clear();
+   nativeRoots.add(rootMirror);
+@@ -267,10 +284,8 @@ export function createElement(tag: string): NodeMirror {
+ export function createTextNode(value: string): NodeMirror {
+   // Solid universal also passes primitive numbers to the host text boundary.
+   value = String(value);
+-  const ops = getOps();
+-  const id = ops.createNode(NODE_TYPE.text);
+-  ops.setText(id, value);
+-  const node = new NativeNode(id, NODE_TYPE.text, value);
++  // the native node gets its text when it is linked
++  const node = new NativeNode(getOps().createNode(NODE_TYPE.text), NODE_TYPE.text, value);
+   extension?.created(node, "#text");
+   return node;
+ }
+@@ -286,8 +301,8 @@ export function replaceText(node: NodeMirror | undefined, value: string): void {
+   // Solid names a lone text child as its parent's first child, and a destroyed parent has none.
+   if (!node) return;
+   value = String(value);
+-  getOps().replaceText(node.id, value);
+   node.text = value;
++  if (inTree(node)) getOps().replaceText(node.id, value);
+   treeMutated();
+ }
+ 
+@@ -326,6 +341,57 @@ function unlink(node: NodeMirror): void {
+   node.parent = null;
+ }
+ 
++function inTree(node: NodeMirror): boolean {
++  while (node.parent) node = node.parent;
++  return nativeRoots.has(node);
++}
++
++let bin = 0;
++
++/**
++ * Takes a native node out of its parent. It waits in a hidden layout region of its own for the
++ * sweep, or to be inserted again: the core lays out every page anew when a node goes that has
++ * no parent.
++ */
++function discard(node: NodeMirror): void {
++  const ops = getOps();
++  if (!bin) {
++    bin = ops.createNode(NODE_TYPE.view);
++    ops.setProp(bin, PROP.posType, 1);
++    ops.setProp(bin, PROP.display, ENUMS.Display.None);
++    ops.setProp(bin, PROP.contain, 1);
++    ops.insertBefore(ROOT_ID, bin, 0);
++  }
++  ops.insertBefore(bin, node.id, 0);
++  node.linked = false;
++}
++
++/** Gives a node that the tree now holds, and all below it, what was held back while it was detached. */
++function linkBelow(node: NodeMirror): void {
++  const ops = getOps();
++  if (node.text !== undefined) ops.setText(node.id, node.text);
++  const children = node.children;
++  // from the last, so that the next one is there to be the anchor
++  for (let i = children.length - 1; i >= 0; i--) {
++    const child = children[i]!;
++    if (!child.linked) {
++      ops.insertBefore(node.id, child.id, children[i + 1]?.id ?? 0);
++      child.linked = true;
++    }
++    linkBelow(child);
++  }
++  if (node.adopted) {
++    for (const id of node.adopted) ops.insertBefore(node.id, id, 0);
++    node.adopted = undefined;
++  }
++}
++
++/** Appends a native node that has no mirror to `parent`, once the tree holds that. */
++export function adoptNative(parent: NodeMirror, id: number): void {
++  if (inTree(parent)) getOps().insertBefore(parent.id, id, 0);
++  else (parent.adopted ??= []).push(id);
++}
++
+ export function insertNode(parent: NodeMirror, node: NodeMirror, anchor?: NodeMirror | null): void {
+   const ops = getOps();
+   if (anchor) {
+@@ -341,9 +407,13 @@ export function insertNode(parent: NodeMirror, node: NodeMirror, anchor?: NodeMi
+     sweepSet.delete(node);
+     return;
+   }
++  const moved = inTree(node);
+   unlink(node);
+   sweepSet.delete(node);
+-  ops.insertBefore(parent.id, node.id, anchor ? anchor.id : 0);
++  const live = inTree(parent);
++  if (live) ops.insertBefore(parent.id, node.id, anchor ? anchor.id : 0);
++  else if (node.linked) discard(node);
++  node.linked = live;
+   if (anchor) {
+     const i = parent.children.indexOf(anchor);
+     parent.children.splice(i, 0, node);
+@@ -351,13 +421,14 @@ export function insertNode(parent: NodeMirror, node: NodeMirror, anchor?: NodeMi
+     parent.children.push(node);
+   }
+   node.parent = parent;
++  if (live && !moved) linkBelow(node);
+   treeMutated();
+ }
+ 
+ export function removeNode(parent: NodeMirror, node: NodeMirror): void {
+   if (!node) return;
+   notifyDetached(node);
+-  getOps().removeChild(parent.id, node.id);
++  if (node.linked) discard(node);
+   unlink(node);
+   sweepSet.add(node);
+   treeMutated();
 diff --git a/framework/src/pocketui/ui/engine.ts b/framework/src/pocketui/ui/engine.ts
-index 6d9887ec3dd3be74eea5a5198963710b32f750c5..e7c3cf472c5c3d9cc0e48c55a69327cf9a61de09 100644
+index 6d9887ec3dd3be74eea5a5198963710b32f750c5..072f8d51a57b33fbf169e3371b0ddad1b0131205 100644
 --- a/framework/src/pocketui/ui/engine.ts
 +++ b/framework/src/pocketui/ui/engine.ts
-@@ -250,7 +250,7 @@ export abstract class Instance {
+@@ -20,7 +20,7 @@
+ // size (text, padding, a child list) invalidates the path to the root and the
+ // next pass measures that path again; a prop that only paints (a colour) sets
+ // one native prop and no layout runs.
+-import { children as resolveChildren, createMemo, createRenderEffect, createRoot, createSignal, getOwner, onCleanup, runWithOwner, untrack, type Accessor, type JSX, type Owner } from "solid-js";
++import { createMemo, createRenderEffect, createRoot, createSignal, getOwner, onCleanup, runWithOwner, untrack, type Accessor, type JSX, type Owner } from "solid-js";
+ import { createElement, detachNode, getNextSibling, insertNode, setProp, type NodeMirror } from "../../renderer.ts";
+ import { assignSeams, isTrack, joinLayers, NO_SEAM, opaque, sameSeam, type Seam } from "./join.ts";
+ import { inkOf, type Ink, type Layer, type Paint, type Part, type TextRole, type Theme, type Tone } from "./theme.ts";
+@@ -93,6 +93,8 @@ export interface BoxProps {
+   padding?: Edges;
+   /** takes no room and paints nothing */
+   hidden?: boolean;
++  /** laid out as ever, so it can be shown at once, but neither drawn nor hit */
++  parked?: boolean;
+ 
+   /** what this is, for the theme to paint: its fill, edge, the ink and the
+    *  padding of what is inside come from the active theme, in the state the
+@@ -120,6 +122,8 @@ export interface BoxProps {
+ 
+   /** a tap, a click, or confirm while focused */
+   onPress?: () => void;
++  /** a finger or a button of the pointer went down on it; the press that follows still calls onPress */
++  onDown?: () => void;
+   onLongPress?: () => void;
+   /** takes the d-pad's focus; default: whether it has an onPress */
+   focusable?: boolean;
+@@ -197,6 +201,13 @@ const clamp = (value: number, min: number | undefined, max: number | undefined)
+ 
+ type Style = Record<string, number | string>;
+ 
++/** Props that `paint` reads: without any of them a box without a part looks like a new node, and stays so. */
++const PAINTED = ["background", "borderColor", "borderWidth", "clip", "disabled", "focusedBackground", "offset", "opacity", "pressedBackground", "radius", "selected", "shadow"] as const;
++/** What instances that never needed a list of their own share. Never written to. */
++const NO_NODES: NodeMirror[] = [];
++const NO_STYLES: Style[] = [];
++const NO_SIZES: Size[] = [];
++
+ export abstract class Instance {
+   readonly node: NodeMirror;
+   parent: Instance | null;
+@@ -222,6 +233,7 @@ export abstract class Instance {
+   alignSelf: Align | undefined;
+   anchor: Anchor | undefined;
+   hidden = false;
++  parked = false;
+   protected pad: Pad = NO_PAD;
+ 
+   // interaction
+@@ -234,7 +246,7 @@ export abstract class Instance {
+   look: Accessor<Paint> | undefined;
+   private bump: ((value: number) => void) | undefined;
+   private ticks = 0;
+-  private decor: NodeMirror[] = [];
++  private decor: NodeMirror[] = NO_NODES;
+   private layers: readonly Layer[] = NO_LAYERS;
+   private given: readonly Layer[] = NO_LAYERS;
+   /** a view node: it can hold the layers a part paints under its content (a text node cannot) */
+@@ -249,8 +261,10 @@ export abstract class Instance {
+   private dirty = true;
    private cacheA: [number, number, number, number] | null = null;
    private cacheB: [number, number, number, number] | null = null;
-   private frameStyle: Style = {};
+-  private frameStyle: Style = {};
 -  private paintStyle: Style = {};
++  /** what differs from a new node, over FRESH */
 +  private paintStyle: Style = FRESH;
++  /** the element its container made it for */
++  element: UIElement | undefined;
    private disposer: (() => void) | undefined;
  
    constructor(props: BoxProps, parent: Instance | null, root: UIRoot, tag: "view" | "text" | "image" = "view") {
-@@ -402,6 +402,8 @@ export abstract class Instance {
+@@ -262,17 +276,18 @@ export abstract class Instance {
+     setProp(this.node, "style", { posType: 1 });
+     let lookPad: Accessor<Paint["pad"]> | undefined;
+     if ("part" in props) {
+-      const [tick, setTick] = createSignal(0);
+-      this.bump = setTick;
++      // only what takes the pointer or the focus is ever hovered, pressed or focused
++      let tick: Accessor<number> | undefined;
++      if ("onPress" in props || "onLongPress" in props || "focusable" in props) [tick, this.bump] = createSignal(0);
+       const look = createMemo<Paint>(() => {
+         const part = props.part;
+         if (!part) return NO_PAINT;
+-        tick();
++        tick?.();
+         return root.theme.paint(part, { pressed: this.pressed, focused: this.focused, hovered: this.hovered, disabled: props.disabled === true, selected: props.selected === true, active: props.active !== false, variant: props.variant, tone: props.tone });
+       });
+-      this.look = look;
+       // a state that only repaints (pressed) leaves the padding, and so the layout, alone
+       lookPad = createMemo(() => look().pad, undefined, { equals: sameEdges });
++      this.look = look;
+     }
+     createRenderEffect(() => {
+       const width = props.width;
+@@ -296,6 +311,15 @@ export abstract class Instance {
+       }
+       this.invalidate();
+     });
++    // apart from the layout's effect: showing what is laid out already moves nothing
++    if ("parked" in props) {
++      // solved as a tree of its own: a change on one page never walks the pages kept beside it
++      this.style({ contain: 1 });
++      createRenderEffect(() => {
++        this.parked = props.parked === true;
++        this.style({ display: this.parked || this.hidden ? 1 : 0 });
++      });
++    }
+   }
+ 
+   /** Called once the constructors have run (instantiate): the effects that
+@@ -305,11 +329,16 @@ export abstract class Instance {
+    *  initialised. */
+   mounted(): void {
+     const props = this.props;
+-    createRenderEffect(() => this.paint());
++    if (this.look || !this.plain() || PAINTED.some((key) => key in props)) createRenderEffect(() => this.paint());
+     if (props.name) createRenderEffect(() => setProp(this.node, "debugName", props.name));
+     if (props.ref) props.ref(this);
+   }
+ 
++  /** Whether its paint is this class's alone, so that nothing is lost without a first one. */
++  protected plain(): boolean {
++    return this.paint === Instance.prototype.paint;
++  }
++
+   /** Paint-only props onto the node: the theme's paint for the part, under the props that name a paint themselves. */
+   protected paint(): void {
+     const props = this.props;
+@@ -402,6 +431,8 @@ export abstract class Instance {
    reseam(_from: Instance): void {}
  
    /** The rectangles the part paints under its content: one native node each, before the content's. */
 +  /** what each rectangle was given last */
-+  private decorStyles: Style[] = [];
++  private decorStyles: Style[] = NO_STYLES;
    private setLayers(given: readonly Layer[]): void {
      if (given === this.given) return;
      this.given = given;
-@@ -425,6 +427,7 @@ export abstract class Instance {
+@@ -422,9 +453,14 @@ export abstract class Instance {
+     }
+     this.layers = layers;
+     if (!this.box) return;
++    if (layers.length && this.decor === NO_NODES) {
++      this.decor = [];
++      this.decorStyles = [];
++    }
      const decor = this.decor;
      while (decor.length > layers.length) {
        const node = decor.pop()!;
@@ -52,7 +382,7 @@ index 6d9887ec3dd3be74eea5a5198963710b32f750c5..e7c3cf472c5c3d9cc0e48c55a69327cf
        if (node.parent) detachNode(node.parent, node);
      }
      while (decor.length < layers.length) {
-@@ -432,6 +435,7 @@ export abstract class Instance {
+@@ -432,6 +468,7 @@ export abstract class Instance {
        setProp(node, "style", { posType: 1, hitPass: 1 });
        insertNode(this.node, node, this.node.children[decor.length] ?? null);
        decor.push(node);
@@ -60,7 +390,7 @@ index 6d9887ec3dd3be74eea5a5198963710b32f750c5..e7c3cf472c5c3d9cc0e48c55a69327cf
      }
      for (let i = 0; i < layers.length; i++) {
        const layer = layers[i]!;
-@@ -454,7 +458,8 @@ export abstract class Instance {
+@@ -454,7 +491,8 @@ export abstract class Instance {
        style.bevelInnerLight = bevel?.innerLight ?? CLEAR;
        style.bevelInnerDark = bevel?.innerDark ?? CLEAR;
        style.bevelWidth = bevel?.width ?? 1;
@@ -70,7 +400,52 @@ index 6d9887ec3dd3be74eea5a5198963710b32f750c5..e7c3cf472c5c3d9cc0e48c55a69327cf
      }
      if (this.placed) this.placeLayers();
    }
-@@ -679,6 +684,11 @@ const CLEAR = "#00000000";
+@@ -495,13 +533,17 @@ export abstract class Instance {
+   protected style(next: Style): void {
+     // A patch: what it leaves out stays as it was. The renderer reads a key
+     // that the previous style had and the next one lacks as removed (display
+-    // back to the class's, hit-testing back on), so it is shown only the old
+-    // values of the keys it changes. (Given the whole of paintStyle, the
+-    // first paint of an instance mounted hidden showed it again.)
+-    const before: Style = {};
+-    for (const key in next) (before as Record<string, unknown>)[key] = (this.paintStyle as Record<string, unknown>)[key];
+-    setProp(this.node, "style", next, before);
+-    this.paintStyle = { ...this.paintStyle, ...next };
++    // back to the class's, hit-testing back on), so it is given the changed
++    // keys alone and no previous style.
++    let changed: Style | undefined;
++    for (const key in next) {
++      const value = next[key]!;
++      if (value === undefined || value === this.paintStyle[key]) continue;
++      if (this.paintStyle === FRESH) this.paintStyle = Object.create(FRESH) as Style;
++      this.paintStyle[key] = value;
++      (changed ??= {})[key] = value;
++    }
++    if (changed) setProp(this.node, "style", changed);
+   }
+ 
+   /** The size this wants when offered at most `maxW` x `maxH` (Infinity: unbounded). */
+@@ -532,13 +574,16 @@ export abstract class Instance {
+     const moved = x !== this.x || y !== this.y;
+     const resized = w !== this.w || h !== this.h;
+     if (moved || resized || !this.placed) {
++      const next: Style = {};
++      if (!this.placed || x !== this.x) next.insetL = x;
++      if (!this.placed || y !== this.y) next.insetT = y;
++      if (!this.placed || w !== this.w) next.width = w;
++      if (!this.placed || h !== this.h) next.height = h;
+       this.x = x;
+       this.y = y;
+       this.w = w;
+       this.h = h;
+-      const next: Style = { insetL: x, insetT: y, width: w, height: h };
+-      setProp(this.node, "style", next, this.frameStyle);
+-      this.frameStyle = next;
++      setProp(this.node, "style", next);
+       if (resized && this.decor.length > 0) this.placeLayers();
+     }
+     if (this.dirty || resized || !this.placed) {
+@@ -679,6 +724,11 @@ const CLEAR = "#00000000";
  /** PROP.gradDir (contracts/spec/spec.ts ENUMS.GradDir); any other value draws the flat fill */
  const GRAD_DIR = { up: 0, down: 1, left: 2, right: 3 } as const;
  const NO_GRADIENT = -1;
@@ -82,3 +457,229 @@ index 6d9887ec3dd3be74eea5a5198963710b32f750c5..e7c3cf472c5c3d9cc0e48c55a69327cf
  
  /** A layer that is a filled rounded box with an edge, pinned on all four sides: the kind drawn as two boxes. */
  function rimmed(layer: Layer): boolean {
+@@ -710,7 +760,6 @@ export function instantiate(el: UIElement, parent: Instance | null, root: UIRoot
+  *  in the order the child list resolves to. */
+ export abstract class Container extends Instance {
+   protected list: Instance[] = [];
+-  private live = new Map<UIElement, Instance>();
+   /** the native node children go under (a scroll view's moving content) */
+   protected host: NodeMirror;
+ 
+@@ -723,15 +772,15 @@ export abstract class Container extends Instance {
+     super.mounted();
+     const props = this.props as BoxProps & { children?: UINode };
+     const owner = getOwner();
+-    const resolved = resolveChildren(() => props.children as never);
++    if (!("children" in props)) return;
++    const given = createMemo(() => props.children as unknown);
+     createRenderEffect(() => {
+-      const elements = elementsOf(resolved());
++      const elements = elementsOf(given());
+       untrack(() => this.reconcile(this.adopt(elements), owner));
+     });
+     onCleanup(() => {
+       for (const child of this.list) child.dispose();
+       this.list = [];
+-      this.live.clear();
+     });
+   }
+ 
+@@ -747,16 +796,17 @@ export abstract class Container extends Instance {
+   }
+ 
+   private reconcile(elements: UIElement[], owner: Owner | null): void {
+-    const next = new Map<UIElement, Instance>();
++    const live = this.list.length ? new Map(this.list.map((instance) => [instance.element, instance])) : undefined;
++    const next = new Set<UIElement>();
+     const list: Instance[] = [];
+     for (const el of elements) {
+       if (next.has(el)) continue; // the same element twice: one instance
+-      const instance = this.live.get(el) ?? instantiate(el, this, this.root, owner);
+-      next.set(el, instance);
++      next.add(el);
++      const instance = live?.get(el) ?? instantiate(el, this, this.root, owner);
++      instance.element = el;
+       list.push(instance);
+     }
+-    for (const [el, instance] of this.live) if (!next.has(el)) instance.dispose();
+-    this.live = next;
++    for (const instance of this.list) if (!next.has(instance.element!)) instance.dispose();
+     this.list = list;
+     // native order follows the list: later children paint over earlier ones
+     let anchor: NodeMirror | undefined;
+@@ -803,7 +853,8 @@ class StackInstance extends Container {
+   private seamed = false;
+   private align: Align;
+   private justify: NonNullable<StackProps["justify"]> = "start";
+-  private sizes: Size[] = [];
++  /** the children's sizes, between solve and arrange */
++  private sizes: Size[] = NO_SIZES;
+ 
+   constructor(props: StackProps, parent: Instance | null, root: UIRoot, private readonly axis: "v" | "h") {
+     super(props, parent, root);
+@@ -821,8 +872,7 @@ class StackInstance extends Container {
+   private solve(main: number, cross: number): [number, number] {
+     const v = this.axis === "v";
+     const list = this.list;
+-    const sizes = this.sizes;
+-    sizes.length = list.length;
++    const sizes: Size[] = (this.sizes = []);
+     let used = 0;
+     let shown = 0;
+     let growing = 0;
+@@ -869,9 +919,14 @@ class StackInstance extends Container {
+     const innerH = maxH === Infinity ? Infinity : Math.max(0, maxH - pad.t - pad.b);
+     const v = this.axis === "v";
+     const [main, across] = v ? this.solve(innerH, innerW) : this.solve(innerW, innerH);
++    this.sizes = NO_SIZES;
+     return v ? { w: across + pad.l + pad.r, h: main + pad.t + pad.b } : { w: main + pad.l + pad.r, h: across + pad.t + pad.b };
+   }
+ 
++  protected override plain(): boolean {
++    return !("joined" in this.props);
++  }
++
+   protected override paint(): void {
+     super.paint();
+     // a theme that gives the group a ground of its own makes it a track
+@@ -908,6 +963,7 @@ class StackInstance extends Container {
+     const [used] = this.solve(main, cross);
+     const list = this.list;
+     const sizes = this.sizes;
++    this.sizes = NO_SIZES;
+     let shown = 0;
+     for (const child of list) if (!child.hidden) shown++;
+     const free = Math.max(0, main - used);
+@@ -996,12 +1052,13 @@ export class UIRoot {
+   private readonly writeTheme: (theme: Theme) => void;
+   passes = 0;
+ 
+-  constructor(host: NodeMirror, width: number, height: number, theme: Theme) {
++  /** `fixedTheme`: the theme never changes, so nothing has to watch it. */
++  constructor(host: NodeMirror, width: number, height: number, theme: Theme, fixedTheme = false) {
+     this.host = host;
+     this.width = width;
+     this.height = height;
+     const [read, write] = createSignal(theme);
+-    this.themeSignal = read;
++    this.themeSignal = fixedTheme ? () => theme : read;
+     this.writeTheme = write;
+   }
+ 
+@@ -1087,7 +1144,7 @@ export class UIRoot {
+ }
+ 
+ function hitInto(instance: Instance, x: number, y: number, path: Instance[]): boolean {
+-  if (instance.hidden || !instance.placed) return false;
++  if (instance.hidden || instance.parked || !instance.placed) return false;
+   const lx = x - instance.x;
+   const ly = y - instance.y;
+   const inside = lx >= 0 && ly >= 0 && lx < instance.w && ly < instance.h;
+diff --git a/framework/src/pocketui/ui/input.ts b/framework/src/pocketui/ui/input.ts
+index 4f1194d6d620aa3a28cc294ec56255d905a425ca..abcc01dd9dff0899ef64a8b0e8f002ed84a6faa9 100644
+--- a/framework/src/pocketui/ui/input.ts
++++ b/framework/src/pocketui/ui/input.ts
+@@ -104,7 +104,7 @@ function contains(ancestor: Instance, instance: Instance | null): boolean {
+  *  A control scrolled out of its scroll view's window counts only in the view the focus is in
+  *  (`home`): focus moves to it and the view follows. Controls out of sight in other views do not. */
+ function collect(instance: Instance, ox: number, oy: number, out: { instance: Instance; rect: FocusRect }[], home: Instance | null, clip: FocusRect | null): void {
+-  if (instance.hidden || !instance.placed) return;
++  if (instance.hidden || instance.parked || !instance.placed) return;
+   const x = ox + instance.x;
+   const y = oy + instance.y;
+   if (instance.takesFocus) {
+@@ -402,6 +402,7 @@ export function attachInput(root: UIRoot, options: InputOptions): UIInput {
+         lifted = null;
+         pressTarget = moving ? null : (path.find((instance) => instance.interactive) ?? null);
+         pressTarget?.setPressed(true);
++        pressTarget?.props.onDown?.();
+       },
+       onTap(c: GestureContact) {
+         // the up edge arrives before the tap it completes
+diff --git a/framework/src/pocketui/ui/mount.ts b/framework/src/pocketui/ui/mount.ts
+index 7090570b1b4263083a7cf295207ca16057494b22..3cc56f3c3c962be90a02b96bcdf256a303d41946 100644
+--- a/framework/src/pocketui/ui/mount.ts
++++ b/framework/src/pocketui/ui/mount.ts
+@@ -69,6 +69,8 @@ export interface PocketUIProps {
+   children: () => UINode;
+   /** the theme to start in (default the Pocket theme); ui.setTheme changes it */
+   theme?: Theme;
++  /** the theme never changes: nothing watches it, which saves a subscription for every text and part (ui.setTheme does nothing) */
++  fixedTheme?: boolean;
+   /** facts the build does not carry: a keyboard the host shows, run-time glyphs */
+   facts?: Partial<SurfaceFacts>;
+   /** an application's own choice of idiom, over what the surface would get */
+@@ -137,7 +139,7 @@ export function PocketUI(props: PocketUIProps): JSX.Element {
+     style: { width: initial.width, height: initial.height, overflow: 1, bgColor: first.color.canvas },
+     debugName: "PocketUI",
+   });
+-  const root = new UIRoot(host, initial.width, initial.height, first);
++  const root = new UIRoot(host, initial.width, initial.height, first, props.fixedTheme);
+   const metric = createMemo<Metrics>(() => (idioms().density === "compact" ? root.theme.compact : root.theme.metric));
+   createRenderEffect(() => setProp(host, "style", { bgColor: root.theme.color.canvas }));
+   // a pointer's press arrives as a contact (pointer.ts), so a surface with a pointer takes contacts too
+diff --git a/framework/src/pocketui/ui/raster.ts b/framework/src/pocketui/ui/raster.ts
+index 12590ad55a8f5ca3dc191900714007baaf54eb19..fb2b5bcc4c8c8e3848ec705bf8f091d74e8d2ff8 100644
+--- a/framework/src/pocketui/ui/raster.ts
++++ b/framework/src/pocketui/ui/raster.ts
+@@ -113,6 +113,26 @@ function inside(shape: GlyphShape, px: number, py: number): boolean {
+   return true;
+ }
+ 
++/** Whether a whole texel is in or out of `shape`, its centre at (px, py) and
++ *  no sample of it further than `reach` from there; undefined: it takes the samples to tell. */
++function whole(shape: GlyphShape, px: number, py: number, reach: number): boolean | undefined {
++  if (shape.tri) return undefined;
++  let x = px - (shape.x + shape.w / 2);
++  let y = py - (shape.y + shape.h / 2);
++  if (shape.rot) {
++    const { cos, sin } = turnOf(shape);
++    const turned = x * cos - y * sin;
++    y = x * sin + y * cos;
++    x = turned;
++  }
++  const dx = (x < 0 ? -x : x) - shape.w / 2;
++  const dy = (y < 0 ? -y : y) - shape.h / 2;
++  if (dx > reach || dy > reach) return false;
++  if (shape.ring) return undefined;
++  const inner = -reach - Math.max(0, Math.min(shape.r ?? 0, shape.w / 2, shape.h / 2));
++  return dx < inner && dy < inner ? true : undefined;
++}
++
+ /** An RGBA picture `side` texels square of `shapes`, whose box is `w` x `h` points, as a host image entry. */
+ function entryOf(shapes: readonly GlyphShape[], w: number, h: number, side: number, ink: string): Uint8Array {
+   const out = new Uint8Array(8 + side * side * 4);
+@@ -129,6 +149,7 @@ function entryOf(shapes: readonly GlyphShape[], w: number, h: number, side: numb
+     return [Math.floor((x0 / w) * side) - 1, Math.floor((y0 / h) * side) - 1, Math.ceil((x1 / w) * side) + 1, Math.ceil((y1 / h) * side) + 1];
+   });
+   const samples = SUB * SUB;
++  const reach = Math.hypot(w, h) / side / 2;
+   for (let ty = 0; ty < side; ty++) {
+     for (let tx = 0; tx < side; tx++) {
+       let r = 0;
+@@ -139,8 +160,10 @@ function entryOf(shapes: readonly GlyphShape[], w: number, h: number, side: numb
+         const shape = shapes[i]!;
+         const box = boxes[i]!;
+         if (tx < box[0]! || ty < box[1]! || tx > box[2]! || ty > box[3]!) continue;
+-        let hits = 0;
+-        for (let sy = 0; sy < SUB; sy++) {
++        const all = whole(shape, ((tx + 0.5) / side) * w, ((ty + 0.5) / side) * h, reach);
++        if (all === false) continue;
++        let hits = all ? samples : 0;
++        if (!all) for (let sy = 0; sy < SUB; sy++) {
+           const py = ((ty + (sy + 0.5) / SUB) / side) * h;
+           for (let sx = 0; sx < SUB; sx++) if (inside(shape, ((tx + (sx + 0.5) / SUB) / side) * w, py)) hits++;
+         }
+diff --git a/framework/src/pocketui/ui/textview.ts b/framework/src/pocketui/ui/textview.ts
+index 4c1d160622afc5c9aad5ec445d9736f1455bd10a..3f8ef82f98b8ba55d63103e0a696676b75077c7d 100644
+--- a/framework/src/pocketui/ui/textview.ts
++++ b/framework/src/pocketui/ui/textview.ts
+@@ -408,6 +408,8 @@ class TextInstance extends Instance {
+     const pad = this.pad;
+     const inner = Math.max(0, w - pad.l - pad.r);
+     const rows = this.layout(inner);
++    // the nodes hold it from here on; while a glyph is on its way it tells whether its arrival moves anything
++    if (!this.pending) this.laid = null;
+     const line = this.line;
+     if (this.flat || this.runs.length <= 1) {
+       // one node for the paragraph: the core breaks it at "\n" and aligns it in the node's width
