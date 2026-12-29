@@ -1158,14 +1158,17 @@ fn compose_row(backdrop: Option<&BookBackdrop4k>, row: &mut [u8], x0: usize, y: 
     } else {
         (0, 0)
     };
-    for (x, (d, &b)) in pixels.iter_mut().zip(book).enumerate() {
-        let bare = if (left..right).contains(&x) {
-            *d == [237, 217, 180, 255]
+    // Written without branches, so the compiler handles many pixels at a time.
+    for (d, &b) in pixels[left..right].iter_mut().zip(&book[left..right]) {
+        *d = if u32::from_ne_bytes(*d) == u32::from_ne_bytes([237, 217, 180, 255]) {
+            b
         } else {
-            is_chroma_px(*d)
+            *d
         };
-        if bare {
-            *d = b;
+    }
+    for side in [0..left, right..pixels.len()] {
+        for (d, &b) in pixels[side.clone()].iter_mut().zip(&book[side]) {
+            *d = if is_chroma_px(*d) { b } else { *d };
         }
     }
 }
@@ -1237,9 +1240,9 @@ static CONSUMED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
 fn is_chroma_px(px: [u8; 4]) -> bool {
+    // Covers the exact key (254, 1, 254) as well. `&` keeps it free of branches.
     let min_rb = px[0].min(px[2]);
-    (px[0] == 254 && px[1] == 1 && px[2] == 254)
-        || (min_rb > 75 && min_rb.saturating_sub(px[1]) > 55 && px[0].abs_diff(px[2]) < 30)
+    (min_rb > 75) & (min_rb.saturating_sub(px[1]) > 55) & (px[0].abs_diff(px[2]) < 30)
 }
 
 #[inline]
