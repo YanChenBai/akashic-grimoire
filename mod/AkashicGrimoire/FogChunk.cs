@@ -22,9 +22,14 @@ internal sealed class FogChunk
     {
         data[at] = (byte)type;
         data[Tiles + at] = (byte)(type >> 8);
-        data[2 * Tiles + at] = light == 0 ? (byte)0 : (byte)(light | 15);
+        data[2 * Tiles + at] = Round(light);
         data[3 * Tiles + at] = color;
     }
+
+    private static byte Round(byte light) => light == 0 ? (byte)0 : (byte)(light | 15);
+
+    /// <summary>收到的亮度是不是真的比已知的亮。自己发出去的取整后会略亮，转回来不算。</summary>
+    public static bool Brighter(byte received, byte known) => received > Round(known);
 
     /// <summary>走近时同一格会越来越亮。只在跨过一档时才值得再发一次。</summary>
     public static int Level(byte light) => light switch { 0 => 0, < 96 => 1, < 192 => 2, _ => 3 };

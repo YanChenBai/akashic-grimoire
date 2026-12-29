@@ -30,6 +30,9 @@ static class FogTests
         // 收到的格子不该再发回去
         check(Enumerable.Range(1, 255).All(light => { var one = new FogChunk(); one.Set(0, 1, (byte)light, 0); return FogChunk.Level(one.Light(0)) >= FogChunk.Level((byte)light); }), "rounding never dims a tile");
 
+        check(Enumerable.Range(0, 256).All(light => { var one = new FogChunk(); one.Set(0, 1, (byte)light, 0); return !FogChunk.Brighter(one.Light(0), (byte)light); }), "a tile sent and returned is not redrawn");
+        check(FogChunk.Brighter(15, 0) && FogChunk.Brighter(63, 47) && !FogChunk.Brighter(47, 63), "new and brighter tiles are taken");
+
         // 一块全探索过的地图也不大
         var full = new FogChunk();
         var random = new Random(1);

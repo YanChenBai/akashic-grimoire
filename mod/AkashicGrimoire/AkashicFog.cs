@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using Terraria;
 using Terraria.ID;
 using Terraria.Map;
@@ -198,7 +197,7 @@ public sealed class AkashicFog : ModSystem
             if (light == 0 || x >= Main.maxTilesX || y >= Main.maxTilesY || chunk.Type(i) >= MapHelper.LookupCount()) continue;
             ledger!.Raise(at, i, FogChunk.Level(light));
             var known = Main.Map[x, y];
-            if (known.Light >= light) continue;
+            if (!FogChunk.Brighter(light, known.Light)) continue;
             // 自己见过的保留自己见到的样子，只补亮度
             var tile = known.Light > 0 ? known.WithLight(light) : MapTile.Create(chunk.Type(i), light, chunk.Color(i));
             Main.Map.SetTile(x, y, ref tile);
@@ -208,25 +207,11 @@ public sealed class AkashicFog : ModSystem
         if (grew) AkashicOreNetSync.TerrainGrew();
     }
 
-    private static readonly FieldInfo? Sections = typeof(WorldSections).GetField("data", BindingFlags.Instance | BindingFlags.NonPublic);
-    private static readonly FieldInfo? SectionsLeft = typeof(WorldSections).GetField("mapSectionsLeft", BindingFlags.Instance | BindingFlags.NonPublic);
-
     /// <summary>让游戏重画变过的那几块地图。取不到它的记录时整张重画，只是慢一些。</summary>
     private void Redraw()
     {
         if (stale.Count == 0) return;
-        if (Sections?.GetValue(Main.sectionManager) is BitsByte[] sections && SectionsLeft?.GetValue(Main.sectionManager) is int waiting)
-        {
-            foreach (var (x, y) in stale)
-            {
-                int at = y * Main.maxSectionsX + x;
-                if (at >= sections.Length || !sections[at][WorldSections.BitIndex_SectionMapDrawn]) continue;
-                sections[at][WorldSections.BitIndex_SectionMapDrawn] = false;
-                waiting++;
-            }
-            SectionsLeft.SetValue(Main.sectionManager, waiting);
-        }
-        else Main.refreshMap = Main.updateMap = true;
+        if (!MapRedraw.Reopen(Main.sectionManager, stale, Main.maxSectionsX)) Main.refreshMap = Main.updateMap = true;
         stale.Clear();
     }
 }
