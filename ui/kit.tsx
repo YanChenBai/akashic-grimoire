@@ -1,5 +1,5 @@
 // 全书共用的组件。物品、Boss、NPC 和晶塔只有 Chip 一种写法：左右排（默认）、上下排、正文里的小号。
-import { type Accessor, createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { type Accessor, createComputed, createMemo, createSignal, For, Index, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { pointer } from "@pocketjs/framework/input";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { Glyph, HStack, Scroll, Text, VStack, ZStack, type Face, type GlyphName, type Instance, type ScrollHandle, type Tone } from "@pocketjs/framework/ui";
@@ -9,6 +9,7 @@ import { bossOf } from "./data/bosses.ts";
 import { npcOf, PYLONS } from "./data/npcs.ts";
 import { Grid, Prose, Wrap } from "./flow.ts";
 import { F } from "./fonts.ts";
+import { fillIn, later, restThisFrame, Shown, useShown } from "./frames.ts";
 import { HoldRepeat } from "./holdRepeat.ts";
 import { linkify, type LinkKind } from "./links.ts";
 import { itemMod, modStyle, type ModStyle } from "./mods.ts";
@@ -28,16 +29,92 @@ export function Held<T extends object>(props: { when: T | undefined; fallback?: 
   return <Show when={props.when !== undefined} fallback={props.fallback}>{props.children(last as () => T)}</Show>;
 }
 
-/**
- * 分帧建的长列表：先建 first 个（要盖满看得见的部分），其余每帧补 step 个，打开页面不用等整页建完。
- */
-export function Gradual<T>(props: { each: readonly T[]; first: number; step: number; children: (item: T, index: Accessor<number>) => Child }) {
-  const [count, setCount] = createSignal(props.first);
-  // 传进来的条件表达式每读一次都会新建一个不释放的计算，每帧读会把内存漏光，所以只在这里读
+/** 稍后再搭的一块。`last` 用在首屏以下，等看得见的都搭完才轮到它。 */
+export function Later(props: { last?: boolean; children: Child }) {
+  const [ready, setReady] = createSignal(false);
+  let waiting = props.last;
+  onCleanup(later(() => {
+    if (waiting) {
+      waiting = false;
+      return "later";
+    }
+    setReady(true);
+  }, useShown()));
+  return <Show when={ready()}>{props.children}</Show>;
+}
+
+/** 分帧搭的列表，每次摆上 step 个。换了内容也一个个换，没轮到的先留着原来的。 */
+export function Gradual<T>(props: { each: readonly T[]; step?: number; /** 又摆上几个之后 */ onFill?: () => void; children: (item: T, index: Accessor<number>) => Child }) {
+  const shown = useShown();
+  // 传进来的条件表达式每读一次都会新建一个不释放的计算，所以只在这里读
   const each = createMemo(() => props.each);
-  onFrame(() => { if (count() < each().length) setCount((now) => now + props.step); });
-  const ready = createMemo(() => count() < each().length ? each().slice(0, count()) : each());
-  return <For each={ready()}>{props.children}</For>;
+  const [placed, setPlaced] = createSignal<readonly T[]>([]);
+  let cancel: (() => void) | undefined;
+  const fill = () => {
+    setPlaced((old) => fillIn(each(), old, props.step ?? 1));
+    props.onFill?.();
+    if (placed() !== each()) return "later";
+    cancel = undefined;
+  };
+  createComputed(() => {
+    const all = each();
+    if (untrack(() => setPlaced((old) => fillIn(all, old, 0))) !== all) cancel ??= later(fill, shown);
+  });
+  onCleanup(() => cancel?.());
+  return <For each={placed()}>{props.children}</For>;
+}
+
+/**
+ * 一组只露出一页的页面。搭好的停在原处，换回来马上就能看；`ahead` 为真时，空闲时把没看过的也搭好。
+ */
+export function Views<T extends string>(props: { ids: readonly T[]; value: T; ahead?: boolean; children: (id: T) => Child }) {
+  const outer = useShown();
+  const value = createMemo(() => props.value);
+  const [built, setBuilt] = createSignal<readonly T[]>([]);
+  const build = (id: T) => { if (!built().includes(id)) setBuilt((ids) => [...ids, id]); };
+  createComputed(() => {
+    const id = value();
+    untrack(() => {
+      if (built().length && outer()) restThisFrame();
+      build(id);
+    });
+  });
+  let cancel: (() => void) | undefined;
+  createComputed(() => {
+    if (props.ahead) cancel ??= later(() => {
+      const next = props.ids.find((id) => !built().includes(id));
+      if (next === undefined) return;
+      build(next);
+      return "later";
+    }, () => false);
+  });
+  onCleanup(() => cancel?.());
+  return (
+    <ZStack grow={1}>
+      <For each={built()}>
+        {(id) => (
+          <VStack parked={value() !== id}>
+            <Shown.Provider value={() => outer() && value() === id}><Later>{props.children(id)}</Later></Shown.Provider>
+          </VStack>
+        )}
+      </For>
+    </ZStack>
+  );
+}
+
+/** 按下就算，不等松开。跟着来的那次点击不重复算；手柄确认没有按下这一步，仍走 onPress。 */
+export function atOnce(run: () => void) {
+  let taken = false;
+  return {
+    down: () => {
+      taken = true;
+      run();
+    },
+    press: () => {
+      if (!taken) run();
+      taken = false;
+    },
+  };
 }
 
 export const Mark = (props: { name: MarkName | `stud:${string}`; size: number; color?: string; tone?: Tone }) => (
@@ -58,10 +135,10 @@ export function ModTag(props: { mod: ModStyle; dim?: boolean }) {
   );
 }
 
-export function Button(props: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; width?: number; small?: boolean; ref?: (instance: Instance) => void }) {
+export function Button(props: { label: string; onPress: () => void; onDown?: () => void; primary?: boolean; disabled?: boolean; width?: number; small?: boolean; ref?: (instance: Instance) => void }) {
   return (
     <HStack part="button" variant={props.primary ? "filled" : undefined} height={props.small ? 20 : 26} width={props.width} padding={props.width ? 0 : props.small ? [0, 6, 0, 6] : [0, 9, 0, 9]} justify="center"
-      disabled={props.disabled} onPress={props.onPress} ref={props.ref}>
+      disabled={props.disabled} onPress={props.onPress} onDown={props.onDown} ref={props.ref}>
       <Label text={props.label} face={props.small ? (props.primary ? F.smallBold : F.small) : props.primary ? F.strong : F.body} />
     </HStack>
   );
@@ -93,9 +170,12 @@ export function StepButton(props: { label: string; disabled: boolean; onStep: (s
 export function Segments<T extends string | number>(props: { options: readonly (readonly [T, string])[]; value: T; onSelect: (value: T) => void }) {
   return (
     <Wrap gap={8}>
-      <For each={props.options}>
-        {([id, label]) => <Button label={label} primary={props.value === id} onPress={() => props.onSelect(id)} />}
-      </For>
+      <Index each={props.options}>
+        {(option) => {
+          const { down, press } = atOnce(() => props.onSelect(option()[0]));
+          return <Button label={option()[1]} primary={props.value === option()[0]} onDown={down} onPress={press} />;
+        }}
+      </Index>
     </Wrap>
   );
 }
@@ -105,17 +185,18 @@ export function TabBar<T extends string>(props: { options: readonly (readonly [T
   return (
     <VStack>
       <HStack height={33} align="end" spacing={5}>
-        <For each={props.options}>
-          {([id, label]) => {
-            const on = () => props.value === id;
+        <Index each={props.options}>
+          {(option) => {
+            const on = () => props.value === option()[0];
+            const { down, press } = atOnce(() => props.onSelect(option()[0]));
             return (
-              <HStack part="card" variant="tab" selected={on()} height={on() ? 30 : 26} padding={on() ? [1, 13, 0, 11] : [1, 13, 0, 13]} spacing={6} onPress={() => props.onSelect(id)}>
+              <HStack part="card" variant="tab" selected={on()} height={on() ? 30 : 26} padding={on() ? [1, 13, 0, 11] : [1, 13, 0, 13]} spacing={6} onDown={down} onPress={press}>
                 <Show when={on()}><Mark name="diamond" size={8} tone="accent" /></Show>
-                <Label text={label} face={on() ? F.strong : F.body} />
+                <Label text={option()[1]} face={on() ? F.strong : F.body} />
               </HStack>
             );
           }}
-        </For>
+        </Index>
         <HStack grow={1} height={33} justify="end" spacing={8}>{props.children}</HStack>
       </HStack>
       <VStack height={1} background="#8d6335" />
@@ -222,10 +303,10 @@ export function Chip(props: ChipProps) {
 }
 
 export const Chips = (props: { names: readonly string[]; kind?: ChipKind }) => (
-  <Wrap gap={9}><For each={props.names}>{(name) => <Chip kind={props.kind} target={name} />}</For></Wrap>
+  <Wrap gap={9}><Gradual each={props.names} step={2}>{(name) => <Chip kind={props.kind} target={name} />}</Gradual></Wrap>
 );
 export const ChipStacks = (props: { names: readonly string[] }) => (
-  <Wrap gap={9}><For each={props.names}>{(name) => <Chip target={name} form="stack" />}</For></Wrap>
+  <Wrap gap={9}><Gradual each={props.names} step={2}>{(name) => <Chip target={name} form="stack" />}</Gradual></Wrap>
 );
 
 /** 正文。提到的物品、怪物、Boss、NPC、晶塔自动变成条目。`monsters` 是已知会提到的怪物，不同模组有同名怪时以它为准。 */
@@ -301,21 +382,23 @@ export const ShelfFrame = (props: { width?: number; grow?: number; children: Chi
 
 export function Entry(props: { icon?: Child; title: string; selected: boolean; dim?: boolean; /** 上下多留一些空，给带进度的条目用 */ roomy?: boolean; mod?: ModStyle; sub?: Child; trailing?: Child; onPress: () => void }) {
   const [top, bottom] = props.roomy ? [10, 11] : [5, 6];
+  // 下面要读好几次，换选中项时整列都会重算
+  const selected = createMemo(() => props.selected);
   return (
-    <HStack part="card" variant="entry" selected={props.selected} tone={props.dim ? "faint" : undefined} minHeight={40}
-      padding={[top, props.roomy ? 12 : 8, bottom, (props.selected ? 11 : 7) + (props.roomy ? 3 : 0)]} spacing={props.roomy ? 12 : 10} onPress={props.onPress}>
-      <Show when={props.icon}><VStack opacity={props.dim && !props.selected ? 0.55 : 1}>{props.icon}</VStack></Show>
-      <VStack grow={1} spacing={props.roomy ? 8 : 3} opacity={props.dim && !props.selected ? 0.6 : 1}>
-        <Show when={props.roomy} fallback={<Label text={props.title} face={props.selected ? F.strong : F.body} />}>
+    <HStack part="card" variant="entry" selected={selected()} tone={props.dim ? "faint" : undefined} minHeight={40}
+      padding={[top, props.roomy ? 12 : 8, bottom, (selected() ? 11 : 7) + (props.roomy ? 3 : 0)]} spacing={props.roomy ? 12 : 10} onPress={props.onPress}>
+      <Show when={props.icon}><VStack opacity={props.dim && !selected() ? 0.55 : 1}>{props.icon}</VStack></Show>
+      <VStack grow={1} spacing={props.roomy ? 8 : 3} opacity={props.dim && !selected() ? 0.6 : 1}>
+        <Show when={props.roomy} fallback={<Label text={props.title} face={selected() ? F.strong : F.body} />}>
           <HStack spacing={8}>
-            <Label grow={1} text={props.title} face={props.selected ? F.strong : F.body} />
+            <Label grow={1} text={props.title} face={selected() ? F.strong : F.body} />
             <Show when={props.mod}>{(mod) => <ModTag mod={mod()} />}</Show>
           </HStack>
         </Show>
         {props.sub}
       </VStack>
       {props.trailing}
-      <Show when={!props.roomy && props.mod}>{(mod) => <ModTag mod={mod()} dim={props.dim && !props.selected} />}</Show>
+      <Show when={!props.roomy && props.mod}>{(mod) => <ModTag mod={mod()} dim={props.dim && !selected()} />}</Show>
     </HStack>
   );
 }
@@ -412,7 +495,7 @@ export function Steps(props: { name: string; steps: readonly Step[]; initial?: s
   };
   return (
     <VStack>
-      <For each={props.steps}>
+      <Gradual each={props.steps}>
         {(step, index) => {
           const isOpen = () => open() === step.id;
           const badge = () => step.state === "past" ? "✓" : String(index() + 1);
@@ -485,7 +568,7 @@ export function Steps(props: { name: string; steps: readonly Step[]; initial?: s
             </ZStack>
           );
         }}
-      </For>
+      </Gradual>
     </VStack>
   );
 }

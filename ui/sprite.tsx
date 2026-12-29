@@ -1,8 +1,9 @@
 import { createRenderEffect, onCleanup } from "solid-js";
-import { getOps } from "@pocketjs/framework";
+import { adoptNative, getOps } from "@pocketjs/framework";
 import { MapGesture } from "./mapGesture.ts";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { VStack, type Instance } from "@pocketjs/framework/ui";
+import { later, restThisFrame, useShown } from "./frames.ts";
 import {
   bindSprite,
   itemRef,
@@ -22,13 +23,13 @@ const P_INSET_L = 28;
 const P_DISPLAY = 29;
 const P_HIT_PASS = 32;
 
-function attachNativeImage(parentId: number): number {
+function attachNativeImage(host: Instance): number {
   const ops = getOps();
   const imgId = ops.createNode(NODE_IMAGE);
   ops.setProp(imgId, P_POS_TYPE, 1);
   ops.setProp(imgId, P_HIT_PASS, 1);
   ops.setProp(imgId, P_DISPLAY, 1);
-  ops.insertBefore(parentId, imgId, 0);
+  adoptNative(host.node, imgId);
   return imgId;
 }
 
@@ -52,11 +53,19 @@ export function OreMap(props: {
   onTap?: (u: number, v: number) => void;
 }) {
   const tiles: number[] = [];
-  let hostId = 0;
+  let host: Instance | undefined;
   let alive = true;
+  let painted = "";
+  let cancel: (() => void) | undefined;
   const gesture = new MapGesture();
+  const shown = useShown();
 
   const paint = () => {
+    // 页面停在一边时不截走鼠标，也只先画好一次，不然玩家走一步就要重画
+    if (!shown()) {
+      pollMapGesture(-1);
+      if (painted) return;
+    }
     const oreId = props.oreId;
     const _rev = props.rev;
     const h = props.height;
@@ -66,12 +75,24 @@ export function OreMap(props: {
     const wide = props.wide;
     const focus = props.focus;
     void _rev;
-    if (!alive || hostId === 0) return;
+    if (!alive || !host) return;
+    // 换一种矿时旁边的文字也全要换，地图晚一帧再画；拖动和缩放马上画
+    if (shown() && painted && painted !== oreId) {
+      if (cancel) return;
+      restThisFrame();
+      cancel = later(() => {
+        cancel = undefined;
+        painted = props.oreId;
+        paint();
+      }, shown);
+      return;
+    }
 
     const ops = getOps();
     const handles = oreId ? renderOreMapInfo(oreId, zoom, cx, cy, wide, focus) : [];
+    painted = handles.length === 6 ? oreId : "";
     for (let i = 0; i < 6; i++) {
-      const id = tiles[i] ?? (tiles[i] = attachNativeImage(hostId));
+      const id = tiles[i] ?? (tiles[i] = attachNativeImage(host));
       const col = i % 3;
       const row = Math.floor(i / 3);
       ops.setProp(id, P_INSET_L, col * MAP_PART);
@@ -86,7 +107,7 @@ export function OreMap(props: {
   createRenderEffect(paint);
 
   onFrame(() => {
-    if (!alive || !tiles.length) return;
+    if (!alive || !tiles.length || !shown()) return;
     const events = pollMapGesture(tiles[0]!, props.width, props.height);
     if (!events.length) return;
     const view = gesture.apply(props.zoom, props.centerX, props.centerY, events, props.wide);
@@ -96,6 +117,7 @@ export function OreMap(props: {
 
   onCleanup(() => {
     alive = false;
+    cancel?.();
     pollMapGesture(-1);
     for (const id of tiles) getOps().destroyNode(id);
   });
@@ -108,7 +130,7 @@ export function OreMap(props: {
       borderColor="#3e2514"
       borderWidth={2}
       ref={(inst: Instance) => {
-        hostId = inst.node.id;
+        host = inst;
         paint();
       }}
     />
@@ -149,7 +171,7 @@ function Slot(props: { spriteKey: number; size: number; frame?: number; pad?: nu
       borderColor={props.frame ? "#2b1609" : undefined}
       borderWidth={props.frame ?? 0}
       ref={(host: Instance) => {
-        image = attachNativeImage(host.node.id);
+        image = attachNativeImage(host);
         update();
       }}
     />

@@ -3,7 +3,7 @@ import { createMemo, For, mapArray, Show } from "solid-js";
 import { HStack, Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { getItemDetail, itemRef, playClick, type OreSummaryItem, type TrackedGoal, type TrackedMaterial, type TrackedPlace } from "../bridge.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, Entry, Label, Meter, Need, Plate, Section, Shelf, StepButton, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
+import { Button, Chip, Entry, Gradual, Label, Later, Meter, Need, Plate, Section, Shelf, StepButton, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
 import { stepTo } from "../holdRepeat.ts";
 import { itemMod } from "../mods.ts";
 import { Compass, ItemIcon } from "../sprite.tsx";
@@ -98,12 +98,12 @@ function GoalDetail(props: { goal: TrackedGoal }) {
   });
   return (
     <Scroll grow={1} padding={[0, 10, 18, 0]} spacing={16} handle={(handle) => { scroll = handle; }}>
-      <Plate icon={<ItemIcon itemType={goal().itemType} size={46} />} title={goal().name} mod={itemMod(goal().id)}
+      <Later><Plate icon={<ItemIcon itemType={goal().itemType} size={46} />} title={goal().name} mod={itemMod(goal().id)}
         sub={<Label text={goal().active ? "◆ 已追踪 · 悬浮窗显示这一项" : "未追踪"} tone={goal().active ? "warn" : "muted"} />}>
         <Button label="查图鉴" onPress={() => app.openItem(goal().id)} />
         <Button label="移除" onPress={() => app.removeGoal(goal().id)} />
         <Button label={goal().active ? "取消追踪" : "开始追踪"} primary={!goal().active} onPress={() => app.setActiveGoal(goal().active ? null : goal().id)} />
-      </Plate>
+      </Plate></Later>
       <HStack spacing={10}>
         <Label text={gathering() ? "采集数量" : "制作数量"} face={F.strong} />
         <Quantity goal={goal()} />
@@ -112,7 +112,7 @@ function GoalDetail(props: { goal: TrackedGoal }) {
       </HStack>
       <Section title={gathering() ? "采集目标" : "材料"} />
       <VStack spacing={10}>
-        <For each={goal().materials}>
+        <Gradual each={goal().materials} step={2}>
           {(material) => (
             <Chip wide height={34} target={material.name} id={material.id ?? undefined} itemType={material.itemType}>
               <Meter width={120} value={app.have(material.itemType) / material.count} />
@@ -122,7 +122,7 @@ function GoalDetail(props: { goal: TrackedGoal }) {
               </HStack>
             </Chip>
           )}
-        </For>
+        </Gradual>
       </VStack>
       <Section title="下一步" />
       <Show when={steps().length} fallback={
@@ -164,7 +164,7 @@ export function TrackerPage() {
   const onPlace = () => Boolean(app.place() && (app.goalId() === PLACE_GOAL || !app.goals().length));
   // 和清单一样，结束导航时留着最后一处给详情读
   const place = createMemo<TrackedPlace | undefined>((before) => app.place() ?? before);
-  const chosen = () => app.goals().find((goal) => goal.id === app.goalId()) ?? app.goals().find((goal) => goal.active) ?? app.goals()[0];
+  const chosen = createMemo(() => app.goals().find((goal) => goal.id === app.goalId()) ?? app.goals().find((goal) => goal.active) ?? app.goals()[0]);
   // 清空清单时，详情里的计算可能比详情自己被移除先跑，留着最后一项给它读
   const shown = createMemo<TrackedGoal | undefined>((before) => chosen() ?? before);
   return (
@@ -185,7 +185,8 @@ export function TrackerPage() {
             <Label text="物品清单" face={F.strong} />
           </Show>
           <Shelf grow={1}>
-            <For each={app.goals()} fallback={<Label text="还没有物品" tone="muted" />}>
+            <Show when={!app.goals().length}><Label text="还没有物品" tone="muted" /></Show>
+            <Gradual each={app.goals()}>
               {(goal) => (
                 <Tracked on={goal.active}><Entry roomy icon={<ItemIcon itemType={goal.itemType} size={36} />} title={goal.name} mod={itemMod(goal.id)} selected={!onPlace() && chosen() === goal}
                   sub={
@@ -196,7 +197,7 @@ export function TrackerPage() {
                   }
                   onPress={() => { playClick(); app.setGoalId(goal.id); }} /></Tracked>
               )}
-            </For>
+            </Gradual>
           </Shelf>
           <HStack justify="between">
             <Button label="添加物品" onPress={() => app.switchTab("items")} />

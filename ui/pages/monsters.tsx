@@ -1,10 +1,10 @@
 // 怪物图鉴：左边搜索列表，右边是描述、属性、出没环境和掉落。资料由游戏导出，装了什么模组就有什么怪物。
-import { createMemo, createSignal, For, Show } from "solid-js";
-import { HStack, Scroll, TextEditor, useUI, VStack } from "@pocketjs/framework/ui";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { HStack, Scroll, TextEditor, useUI, VStack, type EditorHandle } from "@pocketjs/framework/ui";
 import { getMonster, playClick, type MonsterKind } from "../bridge.ts";
 import { placeId } from "../data/biomes.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, Label, Panel, Plate, Rich, Wrap } from "../kit.tsx";
+import { Button, Chip, Label, Later, Panel, Plate, Rich, Wrap } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
 import { itemMod, MODS } from "../mods.ts";
 import { MonsterIcon } from "../sprite.tsx";
@@ -15,8 +15,13 @@ const KINDS: readonly (readonly [MonsterKind, string])[] = [["all", "全部"], [
 
 function SearchBar() {
   const ui = useUI();
-  let editor: { clear(): void } | undefined;
+  let editor: EditorHandle | undefined;
   const source = app.monsters;
+  // 从别的页面跳来搜时，框里的字也要跟着换
+  createEffect(() => {
+    const query = source.query();
+    if (editor && editor.model.value().text !== query) editor.model.setValue(query);
+  });
   const trail = app.monsterTrail;
   const go = (step: -1 | 1) => { playClick(); trail.go(step); };
   const mods = () => [["全部", ALL_SOURCES] as const, ...app.monsterMods().map(([key, bit]) => [key === "other" ? "其他模组" : MODS[key].label, bit] as const)];
@@ -59,12 +64,12 @@ function Detail() {
     <Show when={monster()} keyed fallback={<VStack grow={1} align="center" justify="center"><Label text="从左边选一种怪物" tone="muted" /></VStack>}>
       {(now) => (
         <VStack grow={1} spacing={10}>
-          <Plate icon={<MonsterIcon npcType={now.npcType} size={46} />} title={now.name} mod={itemMod(now.id)}
+          <Later><Plate icon={<MonsterIcon npcType={now.npcType} size={46} />} title={now.name} mod={itemMod(now.id)}
             sub={<Label text={[now.boss ? "Boss" : now.rare ? "稀有怪物" : "怪物", words(now.enName)].join(" · ")} tone="muted" />}>
             <Show when={now.bossId}><Button label="Boss 攻略" primary onPress={() => app.openBoss(now.bossId!)} /></Show>
-          </Plate>
+          </Plate></Later>
           <Scroll grow={1} padding={[8, 8, 18, 1]} spacing={26}>
-            <Panel title="图鉴描述">
+            <Later><Panel title="图鉴描述">
               <VStack padding={[14, 14, 15, 14]} spacing={16}>
                 <Show when={now.text} fallback={<Label text="游戏图鉴里没有它的介绍。" tone="muted" />}><Rich text={now.text} self={now.name} leading={22} /></Show>
                 <HStack align="start" spacing={12}>
@@ -82,8 +87,8 @@ function Detail() {
                   </VStack>
                 </HStack>
               </VStack>
-            </Panel>
-            <Panel title="属性" meta={<Label text={now.variants > 1 ? `普通难度 · ${now.variants} 个变种` : "普通难度"} tone="muted" />}>
+            </Panel></Later>
+            <Later><Panel title="属性" meta={<Label text={now.variants > 1 ? `普通难度 · ${now.variants} 个变种` : "普通难度"} tone="muted" />}>
               <HStack align="stretch">
                 <For each={facts()}>
                   {([label, value], index) => (
@@ -94,14 +99,14 @@ function Detail() {
                   )}
                 </For>
               </HStack>
-            </Panel>
-            <Panel title="掉落物" meta={<Show when={now.drops.length}><Label text={`共 ${new Set(now.drops.map((drop) => drop.itemType)).size} 种`} tone="muted" /></Show>}>
+            </Panel></Later>
+            <Later><Panel title="掉落物" meta={<Show when={now.drops.length}><Label text={`共 ${new Set(now.drops.map((drop) => drop.itemType)).size} 种`} tone="muted" /></Show>}>
               <Show when={now.drops.length} fallback={<VStack padding={14}><Label text={now.boss ? "本体不掉东西，战利品在宝藏袋或其他部位上。" : "除了钱币，不掉别的东西。"} tone="muted" /></VStack>}>
-                <DropGroups drops={now.drops} first={4}>
+                <DropGroups drops={now.drops}>
                   {(drop) => <Chip wide height={34} target={drop.name} id={drop.id} itemType={drop.itemType}><Odds drop={drop} /></Chip>}
                 </DropGroups>
               </Show>
-            </Panel>
+            </Panel></Later>
           </Scroll>
         </VStack>
       )}
@@ -135,7 +140,7 @@ export function Droppers(props: { panel: Parameters<typeof Panel>[0]["ref"] }) {
           <VStack grow={1}><Wrap gap={8}><For each={places()}>{(place) => <Chip kind="place" target={place} />}</For></Wrap></VStack>
         </HStack>
       </Show>
-      <DropGroups drops={open() ? list() : list().slice(0, MOST)} first={0}>
+      <DropGroups drops={open() ? list() : list().slice(0, MOST)}>
         {(entry) => <Chip kind="monster" wide height={34} target={entry.name} id={entry.id} itemType={entry.npcType}><Odds drop={entry} /></Chip>}
       </DropGroups>
     </Panel>
@@ -156,11 +161,11 @@ export function MonstersPage() {
       </VStack>
     }>
       <VStack grow={1} spacing={10}>
-        <SearchBar />
+        <Later><SearchBar /></Later>
         <HStack grow={1} spacing={14} align="stretch">
           <SearchShelf source={app.monsters} selected={app.monsterTrail.current()} empty="没有找到匹配的怪物" hint="试试缩短关键词，或把来源换成“全部”" onOpen={app.openMonster}
             icon={(item) => <MonsterIcon npcType={item()?.npcType ?? 0} size={28} />} />
-          <Detail />
+          <Later><Detail /></Later>
         </HStack>
       </VStack>
     </Show>

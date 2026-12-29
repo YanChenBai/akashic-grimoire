@@ -25,8 +25,6 @@ export const Odds = (props: { drop: DropTerms }) => (
 
 export function DropGroups<T extends DropTerms>(props: {
   drops: readonly T[];
-  /** 打开页面时每组先建几个，不在首屏的给 0 */
-  first: number;
   children: (drop: T) => Child;
 }) {
   const groups = createMemo(() => {
@@ -45,7 +43,7 @@ export function DropGroups<T extends DropTerms>(props: {
             <Show when={name}>
               <HStack spacing={7}><VStack width={4} height={14} background="#c98a1b" /><Label text={name} face={F.strong} /></HStack>
             </Show>
-            <Grid columns={2} gap={12}><Gradual each={drops} first={props.first} step={2}>{props.children}</Gradual></Grid>
+            <Grid columns={2} gap={12}><Gradual each={drops} step={2}>{props.children}</Gradual></Grid>
           </VStack>
         )}
       </For>

@@ -1,11 +1,11 @@
 // 事件：查询、讨伐、入住、占卜的记录，每条都能直接走下一步。
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { HStack, Scroll, VStack, ZStack } from "@pocketjs/framework/ui";
 import { getItemDetail, itemRef, playClick } from "../bridge.ts";
 import { ALL_BOSSES, bossOf } from "../data/bosses.ts";
 import { npcOf, PYLONS } from "../data/npcs.ts";
 import { F } from "../fonts.ts";
-import { At, Box, Button, Label, ListButton, Mark, ModTag, TabBar, type Child } from "../kit.tsx";
+import { At, Box, Button, Gradual, Label, ListButton, Mark, ModTag, TabBar, type Child } from "../kit.tsx";
 import { itemMod, modStyle, type ModStyle } from "../mods.ts";
 import { BossIcon, ItemIcon, NpcIcon } from "../sprite.tsx";
 import { app, today, type EventKind, type EventRecord } from "../state.ts";
@@ -89,7 +89,7 @@ function Row(props: { event: EventRecord }) {
 }
 
 export function EventsPage() {
-  const list = () => app.events().filter((event) => filter() === "all" || event.kind === filter());
+  const list = createMemo(() => app.events().filter((event) => filter() === "all" || event.kind === filter()));
   const tabs = () => [["all", `全部 (${app.events().length})`], ...(Object.keys(KINDS) as EventKind[]).map((kind) => [kind, `${KINDS[kind].label} (${app.events().filter((event) => event.kind === kind).length})`] as const)] as (readonly ["all" | EventKind, string])[];
   return (
     <VStack grow={1} spacing={12}>
@@ -104,7 +104,7 @@ export function EventsPage() {
         </VStack>
       }>
         <Scroll grow={1} padding={[4, 8, 12, 2]}>
-          <For each={list()}>
+          <Gradual each={list()}>
             {(event, index) => {
               const kind = KINDS[event.kind];
               const past = () => event.day !== undefined && event.day !== today();
@@ -137,7 +137,7 @@ export function EventsPage() {
                 </ZStack>
               );
             }}
-          </For>
+          </Gradual>
         </Scroll>
       </Show>
     </VStack>

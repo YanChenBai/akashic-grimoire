@@ -2,13 +2,14 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import { Scroll, VStack, ZStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { F } from "./fonts.ts";
-import { Entry, Label, SHELF_GAP, ShelfFrame, type Child } from "./kit.tsx";
+import { Entry, Gradual, Label, SHELF_GAP, ShelfFrame, type Child } from "./kit.tsx";
 import { itemMod } from "./mods.ts";
 import type { SearchRows } from "./rows.ts";
 
 const ROW_PITCH = 49;
 /** 比窗口能露出的多几行，滚动时先备好 */
 const ROW_SLOTS = 16;
+const SLOTS = Array.from({ length: ROW_SLOTS }, (_, nth) => nth);
 
 /**
  * 只有固定的十几行，滚出去的那行挪到另一头接着用。
@@ -46,7 +47,7 @@ export function SearchShelf<T extends { id: string; name: string }>(props: {
         </VStack>
       </Show>
       <Scroll grow={1} padding={SHELF_GAP} hidden={source.rows().length === 0} onNearEnd={source.loadMore} handle={(handle) => { setScroll(handle); source.attach(handle); }}>
-        <ZStack height={height()}>{Array.from({ length: ROW_SLOTS }, (_, nth) => slot(nth))}</ZStack>
+        <ZStack height={height()}><Gradual each={SLOTS} step={2}>{slot}</Gradual></ZStack>
       </Scroll>
     </ShelfFrame>
   );

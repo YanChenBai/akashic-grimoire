@@ -1,11 +1,11 @@
 // 流程：Boss 与矿物是流程图，其余三条是步骤列表。
-import { createMemo, For, Match, Show, Switch } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import { Scroll, Text, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { playClick } from "../bridge.ts";
 import { ALL_BOSSES, bossOf } from "../data/bosses.ts";
 import { FLOW_TABS, FLOWS, flowState, type Flow } from "../data/flows.ts";
 import { F } from "../fonts.ts";
-import { Button, Chips, Label, Steps, TabBar, type Step } from "../kit.tsx";
+import { Button, Chips, Label, Later, Steps, TabBar, Views, type Step } from "../kit.tsx";
 import { modEnabled, MODS, PLAY_MODS, stepMod } from "../mods.ts";
 import { app } from "../state.ts";
 import { BossFlow } from "./bosses.tsx";
@@ -47,18 +47,16 @@ export function FlowsPage() {
   const beaten = () => ALL_BOSSES.filter((boss) => app.defeated()[boss.id]).length;
   return (
     <VStack grow={1} spacing={12}>
-      <TabBar options={FLOW_TABS.map((tab) => [tab.id, tab.label] as const)} value={app.flowId()} onSelect={(id) => { playClick(); app.setFlowId(id); }}>
+      <Later><TabBar options={FLOW_TABS.map((tab) => [tab.id, tab.label] as const)} value={app.flowId()} onSelect={(id) => { playClick(); app.setFlowId(id); }}>
         <Show when={app.flowId() === "bosses"}><Label text={`已讨伐 ${beaten()} / ${ALL_BOSSES.length}`} /></Show>
         <Label text="模组" tone="muted" />
         <For each={mods()}>
           {(mod) => <Button label={MODS[mod].label} primary={app.flowMods()[mod]} onPress={() => { playClick(); app.setFlowMods((now) => ({ ...now, [mod]: !now[mod] })); }} />}
         </For>
-      </TabBar>
-      <Switch>
-        <Match when={app.flowId() === "bosses"}><BossFlow /></Match>
-        <Match when={app.flowId() === "ores"}><OreFlow /></Match>
-        <Match when={FLOWS.find((flow) => flow.id === app.flowId())} keyed>{(flow) => <Line flow={flow} />}</Match>
-      </Switch>
+      </TabBar></Later>
+      <Views ids={FLOW_TABS.map((tab) => tab.id)} value={app.flowId()} ahead={app.warm()}>
+        {(id) => id === "bosses" ? <BossFlow /> : id === "ores" ? <OreFlow /> : <Line flow={FLOWS.find((flow) => flow.id === id)!} />}
+      </Views>
     </VStack>
   );
 }

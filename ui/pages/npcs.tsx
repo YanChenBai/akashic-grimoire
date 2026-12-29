@@ -5,7 +5,7 @@ import { itemRef, playClick } from "../bridge.ts";
 import { bossOf } from "../data/bosses.ts";
 import { NO_PYLON_SHOP, npcOf, PYLONS, TOWN_NPCS, type Pylon, type PylonGroup, type TownNpc } from "../data/npcs.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, Chips, Entry, Gradual, Label, ModTag, Panel, Plate, Rich, Section, Segments, Shelf, Steps, TabBar, Wrap, type Child, type Step } from "../kit.tsx";
+import { Button, Chip, Chips, Entry, Gradual, Label, Later, ModTag, Panel, Plate, Rich, Section, Segments, Shelf, Steps, TabBar, Views, Wrap, type Child, type Step } from "../kit.tsx";
 import { MODS, NPC_MODS, type NpcMod } from "../mods.ts";
 import { ItemIcon, NpcIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
@@ -40,9 +40,9 @@ function Combo(props: { pylon: Pylon; group: PylonGroup; index: number }) {
         <Label text={`已入住 ${inside()} / ${props.group.npcs.length}`} tone={inside() === props.group.npcs.length ? "good" : "muted"} />
       </HStack>
       <Wrap gap={9}>
-        <For each={props.group.npcs}>
+        <Gradual each={props.group.npcs} step={2}>
           {(name, index) => <Chip kind="npc" target={name}><Label text={percent(props.group.prices[index()]!)} face={F.strong} tone={props.group.sellers.includes(name) ? "good" : "muted"} /></Chip>}
-        </For>
+        </Gradual>
       </Wrap>
     </VStack>
   );
@@ -80,19 +80,19 @@ function PylonDetail(props: { pylon: Pylon }) {
   });
   return (
     <Scroll grow={1} padding={[0, 10, 16, 0]} spacing={16} handle={(handle) => { scroll = handle; }}>
-      <Plate icon={<PylonIcon pylon={pylon} size={46} />} title={pylon.name} mod={MODS[pylon.modKey]} sub={<Label text={`放在${pylon.place}`} tone="muted" />}>
+      <Later><Plate icon={<PylonIcon pylon={pylon} size={46} />} title={pylon.name} mod={MODS[pylon.modKey]} sub={<Label text={`放在${pylon.place}`} tone="muted" />}>
         <Button label="晶塔详情" onPress={() => app.openItemNamed(pylon.name)} />
-      </Plate>
+      </Plate></Later>
       <Show when={group()} fallback={<Rich text="这座晶塔 NPC 不卖。它生成在灾厄的地狱群系里，找到后敲下来就能用。" face={F.lead} />}>
         <Section title="选一组室友" note="百分比是他们的售价，绿色的会卖这座晶塔" />
-        <VStack spacing={12}><For each={pylon.combos}>{(entry, index) => <Combo pylon={pylon} group={entry} index={index()} />}</For></VStack>
+        <VStack spacing={12}><Gradual each={pylon.combos}>{(entry, index) => <Combo pylon={pylon} group={entry} index={index()} />}</Gradual></VStack>
         <Section title="这一组怎么凑齐" />
         <Show when={`${pylon.id}.${app.combo()}`} keyed>
           {(key) => <Steps name={`pylon.${key}`} steps={steps()} initial={steps().find((step) => step.state === "now")?.id} scroll={() => scroll} />}
         </Show>
       </Show>
       <Section title={pylon.rule === "find" ? "怎么使用" : "怎么买到"} />
-      <VStack spacing={12}>
+      <Later last><VStack spacing={12}>
         <Show when={pylon.rule !== "find"}>
           <Line name="购买">
             <Rich text={pylon.rule === "any"
@@ -106,7 +106,7 @@ function PylonDetail(props: { pylon: Pylon }) {
           </Line>
         </Show>
         <Line name="传送"><Rich text="晶塔附近有任意 2 位城镇 NPC 就能用，不看快乐度。" /></Line>
-      </VStack>
+      </VStack></Later>
     </Scroll>
   );
 }
@@ -142,10 +142,10 @@ function NpcDetail(props: { npc: TownNpc }) {
   const taste = [npc.biomes.length ? `喜欢住 ${npc.biomes.join("、")}` : "", npc.avoid.length ? `不喜欢 ${npc.avoid.join("、")}` : ""].filter(Boolean).join("　·　");
   return (
     <Scroll grow={1} padding={[0, 10, 18, 0]} spacing={18}>
-      <Plate icon={<NpcIcon name={npc.name} size={46} />} title={npc.name} mod={MODS[npc.modKey]} sub={<Label text={taste || "对群系没有偏好"} tone="muted" />}>
+      <Later><Plate icon={<NpcIcon name={npc.name} size={46} />} title={npc.name} mod={MODS[npc.modKey]} sub={<Label text={taste || "对群系没有偏好"} tone="muted" />}>
         <Label text={inside() ? "已入住" : "未入住"} face={F.strong} tone={inside() ? "good" : "warn"} />
-      </Plate>
-      <Panel title="入住条件" meta={<Label text={inside() ? "已满足" : "全部满足就会搬来"} tone="muted" />}>
+      </Plate></Later>
+      <Later><Panel title="入住条件" meta={<Label text={inside() ? "已满足" : "全部满足就会搬来"} tone="muted" />}>
         <VStack padding={[14, 14, 14, 14]} spacing={12}>
           <For each={conditions(npc)}>
             {(text) => (
@@ -164,8 +164,8 @@ function NpcDetail(props: { npc: TownNpc }) {
         <Show when={needs(npc)}>
           <HStack part="card" variant="footer" padding={[10, 14, 11, 14]} spacing={14}><Label text="需要" tone="muted" /><VStack grow={1}><Needs npc={npc} /></VStack></HStack>
         </Show>
-      </Panel>
-      <Panel title="和谁住" meta={<Label text="住得近的人和所在群系会影响售价" tone="muted" />}>
+      </Panel></Later>
+      <Later><Panel title="和谁住" meta={<Label text="住得近的人和所在群系会影响售价" tone="muted" />}>
         <Show when={npc.name !== "公主"} fallback={<VStack padding={14}><Label text="喜欢和所有人同住，放哪一组都行。" /></VStack>}>
           <HStack align="stretch">
             <Side good title="适合" rows={[["最爱", npc.love, "npc"], ["喜欢", npc.like, "npc"], ["群系", npc.biomes, "biome"]]} />
@@ -173,9 +173,10 @@ function NpcDetail(props: { npc: TownNpc }) {
             <Side title="避开" rows={[["讨厌", npc.hate, "npc"], ["不喜欢", npc.dislike, "npc"], ["群系", npc.avoid, "biome"]]} />
           </HStack>
         </Show>
-      </Panel>
-      <Panel title="适合的晶塔" meta={<Show when={pylons.length}><Label text={`${pylons.length} 种组合`} tone="muted" /></Show>}>
-        <For each={pylons} fallback={<VStack padding={14}><Label text="不在推荐组合里，按喜欢的群系安排即可。" tone="muted" /></VStack>}>
+      </Panel></Later>
+      <Later last><Panel title="适合的晶塔" meta={<Show when={pylons.length}><Label text={`${pylons.length} 种组合`} tone="muted" /></Show>}>
+        <Show when={!pylons.length}><VStack padding={14}><Label text="不在推荐组合里，按喜欢的群系安排即可。" tone="muted" /></VStack></Show>
+        <Gradual each={pylons}>
           {({ pylon, group, index }, at) => (
             <>
               <Show when={at()}><VStack height={1} background="#dcc394" /></Show>
@@ -188,9 +189,9 @@ function NpcDetail(props: { npc: TownNpc }) {
               </HStack>
             </>
           )}
-        </For>
-      </Panel>
-      <Show when={npc.goods.length}><Panel title="出售"><VStack padding={14}><Chips names={npc.goods} /></VStack></Panel></Show>
+        </Gradual>
+      </Panel></Later>
+      <Show when={npc.goods.length}><Later last><Panel title="出售"><VStack padding={14}><Chips names={npc.goods} /></VStack></Panel></Later></Show>
     </Scroll>
   );
 }
@@ -204,12 +205,13 @@ export function NpcsPage() {
       <TabBar options={[["list", `全部 NPC (${TOWN_NPCS.length})`], ["pylons", "晶塔最佳室友"]] as const} value={app.npcMode()} onSelect={(mode) => { playClick(); app.setNpcMode(mode); }}>
         <Label text={`已入住 ${TOWN_NPCS.filter((entry) => home(entry.name)).length} / ${TOWN_NPCS.length}`} />
       </TabBar>
-      <Show when={app.npcMode() === "pylons"} fallback={
+      <Views ids={["list", "pylons"]} value={app.npcMode()} ahead={app.warm()}>
+        {(mode) => mode === "list" ? (
         <HStack grow={1} spacing={16} align="stretch">
           <VStack width={236} spacing={9}>
             <Segments options={MOD_FILTER} value={app.npcMod()} onSelect={(mod) => { playClick(); app.setNpcMod(mod); }} />
             <Shelf grow={1}>
-              <Gradual each={list()} first={12} step={3}>
+              <Gradual each={list()} step={2}>
                 {(entry) => (
                   <Entry icon={<NpcIcon name={entry.name} size={28} />} title={entry.name} mod={MODS[entry.modKey]} selected={npc() === entry} dim={home(entry.name)}
                     trailing={<Show when={home(entry.name)}><Label text="✓" face={F.strong} tone="good" /></Show>} onPress={() => app.openNpc(entry.name)} />
@@ -219,16 +221,17 @@ export function NpcsPage() {
           </VStack>
           <Show when={npc()} keyed>{(entry) => <NpcDetail npc={entry} />}</Show>
         </HStack>
-      }>
+        ) : (
         <HStack grow={1} spacing={16} align="stretch">
           <Shelf width={236}>
-            <For each={PYLONS}>
+            <Gradual each={PYLONS} step={2}>
               {(entry) => <Entry icon={<PylonIcon pylon={entry} size={28} />} title={entry.name} mod={MODS[entry.modKey]} selected={pylon() === entry} onPress={() => app.openPylon(entry.id)} />}
-            </For>
+            </Gradual>
           </Shelf>
           <Show when={pylon()} keyed>{(entry) => <PylonDetail pylon={entry} />}</Show>
         </HStack>
-      </Show>
+        )}
+      </Views>
     </VStack>
   );
 }

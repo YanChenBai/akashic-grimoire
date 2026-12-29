@@ -1,8 +1,8 @@
 // 流程图骨架：左侧一条主线串起序号牌，每一步是横着的一排格子，阶段之间用贯穿的分隔线。
-import { For, Show } from "solid-js";
+import { createMemo, For, Index, Show } from "solid-js";
 import { HStack, Text, VStack, ZStack, type Instance } from "@pocketjs/framework/ui";
 import { F } from "../fonts.ts";
-import { At, Box, Label, Mark, ModTag, type Child, type Progress } from "../kit.tsx";
+import { At, Box, Gradual, Label, Mark, ModTag, type Child, type Progress } from "../kit.tsx";
 import type { ModStyle } from "../mods.ts";
 
 export const CHART_WIDTH = 598;
@@ -12,28 +12,28 @@ const GAP = 16;
 const LINE = { done: "#4c8255", now: "#c98a1b", idle: "#c9ab78" } as const;
 
 /** 每行三格，一条横线从主线接到这一行最后一格。 */
-export function CellRows(props: { cells: readonly Child[]; line?: keyof typeof LINE; gapY?: number }) {
-  const rows = () => {
-    const out: Child[][] = [];
-    for (let i = 0; i < props.cells.length; i += 3) out.push(props.cells.slice(i, i + 3));
+export function CellRows<T>(props: { each: readonly T[]; line?: keyof typeof LINE; gapY?: number; children: (item: T) => Child }) {
+  const rows = createMemo(() => {
+    const out: T[][] = [];
+    for (let i = 0; i < props.each.length; i += 3) out.push(props.each.slice(i, i + 3));
     return out;
-  };
+  });
   const cellWidth = (props.line ? CHART_WIDTH - RAIL - 2 : 0);
   return (
     <VStack spacing={props.gapY ?? 30}>
-      <For each={rows()}>
+      <Index each={rows()}>
         {(row) => (
           <ZStack>
             <Show when={props.line}>{(line) => (
-              <At x={0} y={26}><Box width={Math.round((row.length - 1) * (cellWidth + GAP) / 3) + 20} height={3} fill={LINE[line()]} /></At>
+              <At x={0} y={26}><Box width={Math.round((row().length - 1) * (cellWidth + GAP) / 3) + 20} height={3} fill={LINE[line()]} /></At>
             )}</Show>
             <HStack align="stretch" spacing={props.line ? GAP : 11}>
-              <For each={row}>{(cell) => cell}</For>
-              <For each={Array(3 - row.length).fill(0)}>{() => <VStack grow={1} />}</For>
+              <Gradual each={row()}>{(item) => props.children(item)}</Gradual>
+              <For each={[1, 2].slice(row().length - 1)}>{() => <VStack grow={1} />}</For>
             </HStack>
           </ZStack>
         )}
-      </For>
+      </Index>
     </VStack>
   );
 }

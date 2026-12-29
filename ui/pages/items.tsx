@@ -1,12 +1,12 @@
 // 物品图鉴：搜索筛选、左侧列表，右侧获取来源、原材料、合成树和向上升级。
-import { batch, createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
-import { createStore } from "solid-js/store";
+import { batch, createComputed, createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import { HStack, Scroll, Text, TextEditor, useUI, VStack, ZStack, type Instance, type ScrollHandle } from "@pocketjs/framework/ui";
 import { filterPointer, getUpgrades, playClick, type ItemSource, type TreeNode, type Upgrade } from "../bridge.ts";
 import type { Requirement } from "../crafting.ts";
 import { ALL_BOSSES } from "../data/bosses.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, contentTop, Gradual, Grid, Label, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
+import { Button, Chip, contentTop, Gradual, Grid, Label, Later, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
 import { itemMod, MODS, type ModKey } from "../mods.ts";
 import { ItemIcon } from "../sprite.tsx";
@@ -284,7 +284,7 @@ function CraftTree() {
   const keep = keepRows();
   const rows = createMemo(() => keep(craftRows(app.selectedId(), app.detail()?.tree ?? [])));
   return (
-    <Gradual each={rows()} first={2} step={3}>
+    <Gradual each={rows()}>
       {(row) => (
         <TreeLine row={row} color={CRAFT_LINE} onToggle={() => { playClick(); setCraftOpen(`${app.selectedId()}/${row.path}`, !row.open); }}>
           <Chip target={row.name} id={row.id} itemType={row.itemType} count={row.count}>
@@ -303,7 +303,7 @@ function UpgradeTree() {
   const total = () => upgradesOf(app.selectedId()).length;
   return (
     <>
-      <Gradual each={rows()} first={2} step={3}>
+      <Gradual each={rows()}>
         {(row) => (
           <TreeLine row={row} color={UPGRADE_LINE} onToggle={() => { playClick(); setUpgradeOpen(`${app.selectedId()}/${row.path}`, !row.open); }}>
             <Chip target={row.name} id={row.id} itemType={row.itemType}>
@@ -378,7 +378,7 @@ function Sources(props: { panel: (instance: Instance) => void }) {
   return (
     <Panel ref={props.panel} title="获取来源" meta={<Show when={list().length > 1}><Label text={`共 ${list().length} 种途径`} tone="muted" /></Show>}
       action={<Show when={list().length > 4}><Button label={all() ? "收起" : "展开全部"} onPress={() => { playClick(); setAll(!all()); }} /></Show>}>
-      <For each={all() ? list() : list().slice(0, 4)}>
+      <Gradual each={all() ? list() : list().slice(0, 4)}>
         {(source, index) => {
           const [label, color] = KINDS[source.kind] ?? KINDS.info!;
           return (
@@ -388,7 +388,7 @@ function Sources(props: { panel: (instance: Instance) => void }) {
             </HStack>
           );
         }}
-      </For>
+      </Gradual>
     </Panel>
   );
 }
@@ -420,12 +420,16 @@ function Materials(props: { panel: (instance: Instance) => void }) {
   const [open, setOpen] = createSignal(true);
   const ready = () => app.materials().filter((need) => (need.available ?? 0) >= need.count).length;
   const total = () => app.materials().length;
+  // 背包一变整张单子都是新的。按物品合并，只改变了的数字
+  const [kept, keep] = createStore<{ needs: Requirement[] }>({ needs: [] });
+  createComputed(() => keep("needs", reconcile(app.materials().map((need) => ({ ...need })), { key: "itemType" })));
+  const needs = createMemo(() => [...kept.needs]);
   return (
     <Panel ref={props.panel} title="所需原材料"
       meta={<Show when={app.stock()}><Label text={ready() === total() ? "✓ 全部备齐" : `已备齐 ${ready()} / ${total()} 种`} tone={ready() === total() ? "good" : "muted"} /></Show>}
       action={<Button label={open() ? "收起" : "展开"} onPress={() => { playClick(); setOpen(!open()); }} />}>
       <Show when={open()}>
-        <Grid columns={2} gap={12} padding={12}><For each={app.materials()}>{(need) => <Material need={need} />}</For></Grid>
+        <Grid columns={2} gap={12} padding={12}><Gradual each={needs()} step={2}>{(need) => <Material need={need} />}</Gradual></Grid>
       </Show>
     </Panel>
   );
@@ -455,9 +459,12 @@ function Detail() {
     setSection("sources");
     setUpgradeLimit(12);
   }));
+  /** 还没搭好的那几块先不算 */
+  const placed = (id: SectionId) => Boolean(panels.get(id)?.placed);
   const topOf = (id: SectionId) => Math.max(0, contentTop(panels.get(id)!, scroll!) - 6);
   const jump = (id: SectionId) => {
     playClick();
+    if (!scroll || !placed(id)) return;
     setSection(id);
     target = Math.min(scroll!.max(), id === "sources" ? 0 : topOf(id));
     scroll!.scrollTo(target);
@@ -468,10 +475,10 @@ function Detail() {
       if (Math.abs(offset - target) < 2) target = null;
       return;
     }
-    const ids = sections().map(([id]) => id);
+    const ids = sections().map(([id]) => id).filter(placed);
     const passed = ids.filter((id) => topOf(id) <= offset + 60);
     const end = offset > 4 && offset >= scroll.max() - 4;
-    setSection(end ? ids[ids.length - 1]! : passed[passed.length - 1] ?? "sources");
+    setSection(end ? ids[ids.length - 1] ?? "sources" : passed[passed.length - 1] ?? "sources");
   };
   const facts = () => {
     const now = item();
@@ -486,30 +493,30 @@ function Detail() {
   return (
     <Show when={item()} fallback={<VStack grow={1} align="center" justify="center"><Label text="从左边选一件物品" tone="muted" /></VStack>}>
       <VStack grow={1} spacing={8}>
-        <Plate icon={<ItemIcon itemType={item()!.itemType} size={46} />} title={item()!.name} mod={itemMod(item()!.id)} sub={<Label text={facts()} tone="muted" />}>
+        <Later><Plate icon={<ItemIcon itemType={item()!.itemType} size={46} />} title={item()!.name} mod={itemMod(item()!.id)} sub={<Label text={facts()} tone="muted" />}>
           <Show when={crafted() || app.canCraft(item()!.itemType)}><Button label="合成" primary disabled={!app.canCraft(item()!.itemType)} onPress={() => app.craft(item()!.itemType)} /></Show>
           <Show when={ore()}>{(found) => <Button label="占卜矿脉" onPress={() => app.showOre(found().id)} />}</Show>
           <ListButton name={item()!.name} primary />
-        </Plate>
-        <TabBar options={sections()} value={section()} onSelect={jump} />
+        </Plate></Later>
+        <Later><TabBar options={sections()} value={section()} onSelect={jump} /></Later>
         <Scroll grow={1} padding={[8, 8, 18, 1]} spacing={26} onScroll={follow} handle={(handle) => { scroll = handle; app.setDetailScroll(handle); }}>
           <Show when={summary()}><Text role={F.body} tone="muted">{summary()}</Text></Show>
-          <Sources panel={keep("sources")} />
+          <Later><Sources panel={keep("sources")} /></Later>
           <Show when={crafted()}>
-            <Materials panel={keep("materials")} />
+            <Later><Materials panel={keep("materials")} /></Later>
           </Show>
-          <Show when={app.droppers().length}><Droppers panel={keep("droppers")} /></Show>
+          <Show when={app.droppers().length}><Later last><Droppers panel={keep("droppers")} /></Later></Show>
           <Show when={crafted()}>
-            <Panel ref={keep("tree")} title="完整合成树" meta={<Label text={`在 ${item()!.station || "徒手"} 合成`} tone="muted" />}
+            <Later last><Panel ref={keep("tree")} title="完整合成树" meta={<Label text={`在 ${item()!.station || "徒手"} 合成`} tone="muted" />}
               action={<HStack spacing={8}><Button label="全部展开" onPress={() => expandCraft(true)} /><Button label="全部收起" onPress={() => expandCraft(false)} /></HStack>}>
               <VStack padding={[6, 14, 8, 6]}><CraftTree /></VStack>
-            </Panel>
+            </Panel></Later>
           </Show>
           <Show when={upgrades()}>
-            <Panel ref={keep("upgrades")} title="向上升级" meta={<Label text={`可做成 ${upgrades()} 种`} tone="muted" />}
+            <Later last><Panel ref={keep("upgrades")} title="向上升级" meta={<Label text={`可做成 ${upgrades()} 种`} tone="muted" />}
               action={<HStack spacing={8}><Button label="展开升级链" onPress={() => expandUpgrades(true)} /><Button label="收起" onPress={() => expandUpgrades(false)} /></HStack>}>
               <VStack padding={[6, 14, 8, 6]}><UpgradeTree /></VStack>
-            </Panel>
+            </Panel></Later>
           </Show>
         </Scroll>
       </VStack>
@@ -520,11 +527,11 @@ function Detail() {
 export function ItemsPage() {
   return (
     <VStack grow={1} spacing={10}>
-      <SearchBar />
+      <Later><SearchBar /></Later>
       <HStack grow={1} spacing={14} align="stretch">
         <SearchShelf source={app.items} selected={app.selectedId()} empty="没有找到匹配的物品" hint="试试缩短关键词，或点“重置”" onOpen={app.openItem}
           icon={(item) => <ItemIcon itemType={item()?.itemType ?? 0} size={28} />} />
-        <Detail />
+        <Later><Detail /></Later>
       </HStack>
     </VStack>
   );

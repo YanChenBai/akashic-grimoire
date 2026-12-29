@@ -1,11 +1,10 @@
 // 模组手册：左侧选模组，右侧按步骤展开。
-import { For, Show } from "solid-js";
-import { batch } from "solid-js";
+import { batch, Show } from "solid-js";
 import { HStack, Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { itemRef, playClick } from "../bridge.ts";
 import { MOD_GUIDES, type ModGuide } from "../data/guides.ts";
 import { F } from "../fonts.ts";
-import { Button, Chips, Entry, Label, Plate, Rich, Shelf, Steps } from "../kit.tsx";
+import { Button, Chips, Entry, Gradual, Label, Later, Plate, Rich, Shelf, Steps } from "../kit.tsx";
 import { ItemIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
 
@@ -28,16 +27,16 @@ function Guide(props: { guide: ModGuide }) {
   };
   return (
     <Scroll grow={1} padding={[0, 10, 16, 0]} spacing={16} handle={(handle) => { scroll = handle; }}>
-      <Plate icon={icon(guide, 46)} title={plain(guide.title)} sub={<Label text={guide.subtitle || guide.tag} tone="muted" />}><Button label="查全部物品" primary onPress={showAll} /></Plate>
-      <Rich text={guide.summary} face={F.lead} />
-      <Steps name={`guide.${guide.id}`} initial="0" scroll={() => scroll} steps={guide.steps.map((step, index) => ({
+      <Later><Plate icon={icon(guide, 46)} title={plain(guide.title)} sub={<Label text={guide.subtitle || guide.tag} tone="muted" />}><Button label="查全部物品" primary onPress={showAll} /></Plate></Later>
+      <Later><Rich text={guide.summary} face={F.lead} /></Later>
+      <Later><Steps name={`guide.${guide.id}`} initial="0" scroll={() => scroll} steps={guide.steps.map((step, index) => ({
         id: String(index),
         state: "now" as const,
         title: step.title,
         eyebrow: `第 ${index + 1} 步`,
         body: step.desc,
         foot: step.items?.length ? () => <Chips names={step.items!} /> : undefined,
-      }))} />
+      }))} /></Later>
     </Scroll>
   );
 }
@@ -46,9 +45,9 @@ export function GuidesPage() {
   return (
     <HStack grow={1} spacing={18} align="stretch">
       <Shelf width={232}>
-        <For each={MOD_GUIDES}>
+        <Gradual each={MOD_GUIDES} step={2}>
           {(guide, index) => <Entry icon={icon(guide, 28)} title={plain(guide.title)} sub={<Label text={guide.tag} face={F.small} tone="muted" />} selected={app.guide() === index()} onPress={() => { playClick(); app.setGuide(index()); }} />}
-        </For>
+        </Gradual>
       </Shelf>
       <Show when={MOD_GUIDES[app.guide()]} keyed>{(guide) => <Guide guide={guide} />}</Show>
     </HStack>

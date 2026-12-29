@@ -4,7 +4,7 @@ import { HStack, Scroll, VStack } from "@pocketjs/framework/ui";
 import { itemRef, playClick } from "../bridge.ts";
 import { CLASS_GUIDES, CLASS_STAGES, recommendedStageForDefeated, WHUMMUS_GLOBAL_NOTES, type ClassGuideEntry } from "../classes.ts";
 import { F } from "../fonts.ts";
-import { ChipStacks, Entry, Label, ModTag, Plate, Rich, Section, Segments, Shelf, Stars, type Child } from "../kit.tsx";
+import { ChipStacks, Entry, Gradual, Label, Later, ModTag, Plate, Rich, Section, Segments, Shelf, Stars, type Child } from "../kit.tsx";
 import { MODS } from "../mods.ts";
 import { ItemIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
@@ -20,7 +20,7 @@ const open = (id: string) => {
 };
 
 const Notes = (props: { list: readonly string[] }) => (
-  <VStack spacing={11}><For each={props.list}>{(note) => <Rich text={`• ${note}`} tone="muted" />}</For></VStack>
+  <VStack spacing={11}><Gradual each={props.list}>{(note) => <Rich text={`• ${note}`} tone="muted" />}</Gradual></VStack>
 );
 
 const TableCell = (props: { width: number; children: Child }) => (
@@ -33,14 +33,14 @@ const TableCell = (props: { width: number; children: Child }) => (
 function Overview() {
   return (
     <>
-      <Plate icon={icon("泰拉刃", 46)} title="全职业对比总览" sub={<Label text="点任意一行看详细路线" tone="muted" />} />
+      <Later><Plate icon={icon("泰拉刃", 46)} title="全职业对比总览" sub={<Label text="点任意一行看详细路线" tone="muted" />} /></Later>
       <VStack borderColor="#4a2c17" borderWidth={2} padding={2}>
         <HStack part="card" variant="tableHead" height={31} padding={[0, 8, 1, 12]} align="stretch">
           <VStack grow={1} justify="center"><Label text="职业" /></VStack>
           <For each={RATINGS}>{([, label]) => <TableCell width={78}><Label text={label} /></TableCell>}</For>
           <TableCell width={52}><Label text="流派" /></TableCell>
         </HStack>
-        <For each={CLASS_GUIDES}>
+        <Gradual each={CLASS_GUIDES}>
           {(entry, index) => (
             <HStack part="card" variant={`table.${index() % 2}`} height={58} padding={[0, 8, 0, 12]} align="stretch" onPress={() => open(entry.id)}>
               <HStack grow={1} spacing={12}>
@@ -54,13 +54,17 @@ function Overview() {
               <TableCell width={52}><Label text={`${entry.branches.length} 种`} /></TableCell>
             </HStack>
           )}
-        </For>
+        </Gradual>
       </VStack>
-      <Section title="整合包平衡须知" />
-      <Notes list={WHUMMUS_GLOBAL_NOTES} />
+      <Later last>
+        <Section title="整合包平衡须知" />
+        <Notes list={WHUMMUS_GLOBAL_NOTES} />
+      </Later>
     </>
   );
 }
+
+const Row = (props: { label: string; names: readonly string[] }) => <VStack spacing={7}><Label text={props.label} tone="muted" /><ChipStacks names={props.names} /></VStack>;
 
 function Guide(props: { entry: ClassGuideEntry }) {
   const { entry } = props;
@@ -68,45 +72,36 @@ function Guide(props: { entry: ClassGuideEntry }) {
   const stage = () => app.stageId() ?? recommended();
   const loadout = () => entry.loadouts.find((item) => item.stageId === stage()) ?? entry.loadouts[0]!;
   const branch = () => entry.branches[app.branch()] ?? entry.branches[0]!;
-  const row = (label: string, names: readonly string[]) => <VStack spacing={7}><Label text={label} tone="muted" /><ChipStacks names={names} /></VStack>;
   return (
     <>
-      <Plate icon={icon(entry.iconItem, 46)} title={entry.name} mod={modOf(entry.id)} sub={<Label text={`${entry.enName} · ${entry.badges.join(" · ")}`} tone="muted" />}>
+      <Later><Plate icon={icon(entry.iconItem, 46)} title={entry.name} mod={modOf(entry.id)} sub={<Label text={`${entry.enName} · ${entry.badges.join(" · ")}`} tone="muted" />}>
         <For each={RATINGS}>
           {([key, label]) => <VStack align="center" padding={[0, 0, 0, 4]}><Label text={label} face={F.small} tone="muted" /><Stars value={entry.ratings[key]} dark /></VStack>}
         </For>
-      </Plate>
-      <Rich text={entry.summary} face={F.lead} />
+      </Plate></Later>
+      <Later><Rich text={entry.summary} face={F.lead} /></Later>
       <HStack spacing={14}><Label text="核心资源" tone="muted" /><Label text={entry.coreResource} /></HStack>
 
       <Section title="阶段装备" />
-      <Segments options={CLASS_STAGES.map((item) => [item.id, item.shortLabel + (item.id === recommended() ? " · 当前" : "")] as const)} value={stage()} onSelect={(id) => { playClick(); app.setStageId(id); }} />
-      {/* 换阶段时整组重建，图标不会串 */}
-      <Show when={loadout()} keyed>
-        {(set) => (
-          <VStack spacing={14}>
-            {row("盔甲", set.armors)}
-            {row("武器", set.weapons)}
-            {row("饰品", set.accessories)}
-            <Rich text={`思路：${set.tip}`} />
-          </VStack>
-        )}
-      </Show>
+      <Later><Segments options={CLASS_STAGES.map((item) => [item.id, item.shortLabel + (item.id === recommended() ? " · 当前" : "")] as const)} value={stage()} onSelect={(id) => { playClick(); app.setStageId(id); }} /></Later>
+      {/* 换阶段时一件件换，不会先空一下 */}
+      <VStack spacing={14}>
+        <Later><Row label="盔甲" names={loadout().armors} /></Later>
+        <Later><Row label="武器" names={loadout().weapons} /></Later>
+        <Later><Row label="饰品" names={loadout().accessories} /></Later>
+        <Later><Rich text={`思路：${loadout().tip}`} /></Later>
+      </VStack>
 
       <Section title="武器分支" />
-      <Segments options={entry.branches.map((item, index) => [index, item.name] as const)} value={app.branch()} onSelect={(index) => { playClick(); app.setBranch(index); }} />
-      <Show when={branch()} keyed>
-        {(item) => (
-          <VStack spacing={14}>
-            <HStack align="start" spacing={12}><VStack padding={[2, 0, 0, 0]}><Label text={item.shortTag} face={F.strong} tone="warn" /></VStack><Rich grow={1} text={item.playstyle} /></HStack>
-            {row("代表武器", item.weapons)}
-            <Show when={item.synergyItems?.length}>{row("联动饰品", item.synergyItems!)}</Show>
-          </VStack>
-        )}
-      </Show>
+      <Later last><Segments options={entry.branches.map((item, index) => [index, item.name] as const)} value={app.branch()} onSelect={(index) => { playClick(); app.setBranch(index); }} /></Later>
+      <VStack spacing={14}>
+        <Later last><HStack align="start" spacing={12}><VStack padding={[2, 0, 0, 0]}><Label text={branch().shortTag} face={F.strong} tone="warn" /></VStack><Rich grow={1} text={branch().playstyle} /></HStack></Later>
+        <Later last><Row label="代表武器" names={branch().weapons} /></Later>
+        <Show when={branch().synergyItems?.length}><Later last><Row label="联动饰品" names={branch().synergyItems ?? []} /></Later></Show>
+      </VStack>
 
       <Section title="平衡须知" />
-      <Notes list={entry.balanceNotes} />
+      <Later last><Notes list={entry.balanceNotes} /></Later>
     </>
   );
 }
@@ -117,9 +112,9 @@ export function ClassesPage() {
     <HStack grow={1} spacing={18} align="stretch">
       <Shelf width={214}>
         <Entry title="全职业对比总览" selected={!active()} onPress={() => open("overview")} />
-        <For each={CLASS_GUIDES}>
+        <Gradual each={CLASS_GUIDES} step={2}>
           {(entry) => <Entry icon={icon(entry.iconItem, 28)} title={entry.name} mod={modOf(entry.id)} selected={active() === entry} onPress={() => open(entry.id)} />}
-        </For>
+        </Gradual>
       </Shelf>
       <Show when={app.classId()} keyed>
         {(_id) => (
