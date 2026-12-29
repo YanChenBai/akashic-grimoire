@@ -146,6 +146,53 @@ def verify_friends(world):
     assert same(alone, frame(), MAP)
 
 
+def verify_quantity(goals):
+    """The - and + of the goal on screen: a click is one step, holding keeps going until it is let go."""
+    minus, plus = (426, 155), (522, 155)
+
+    def amounts():
+        listed = json.loads(goals.read_text(encoding="utf8"))
+        return {goal["id"]: (goal.get("quantity"), [part["count"] for part in goal["materials"]]) for goal in listed}
+
+    def hold(at, frames, to=None):
+        """Presses for that many frames, the last ones at another place, and tells the quantity afterwards."""
+        mouse(*at)
+        tick(1)
+        mouse(*at, True)
+        tick(min(frames, 4))
+        mouse(*(to or at), True)
+        tick(frames - min(frames, 4))
+        mouse(*(to or at))
+        tick(12)
+        return amounts()[chosen][0]
+
+    old = amounts()
+    click(*plus)
+    changed = [key for key, value in amounts().items() if value != old[key]]
+    assert len(changed) == 1, "Only the goal on screen may change"
+    chosen = changed[0]
+    assert hold(minus, 900) == 1, "Holding - must stop at 1"
+    single = amounts()[chosen][1]
+    click(*plus)
+    assert amounts()[chosen][0] == 2, "A click is one step"
+    assert hold(plus, 20) == 3, "So is a slow click"
+    walked = hold(plus, 60)
+    assert walked == 13, f"Holding must repeat, and letting go must not add one more: {walked}"
+    assert all(now > before for now, before in zip(amounts()[chosen][1], single)), "The materials must follow"
+    tick(60)
+    assert amounts()[chosen][0] == walked, "Nothing may change after letting go"
+    assert hold(plus, 60, (plus[0] + 9, plus[1])) == 23, "A shaky hand must not stop it"
+    assert hold(plus, 60, (plus[0] + 60, plus[1])) == 23, "Leaving the button must stop it"
+    assert hold(minus, 60) == 13
+    far = hold(plus, 300)
+    assert far > 1000 and far % 100 == 0, f"Holding must speed up: {far}"
+    assert hold(plus, 720) == 9999, "Holding + must stop at 9999"
+    click(*minus)
+    assert amounts()[chosen][0] == 9998, "The click after a hold counts"
+    assert hold(minus, 900) == 1
+    assert amounts()[chosen][1] == single
+
+
 def state(world):
     push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": [], "presentTownNpcs": []})
     tick(4)
@@ -317,6 +364,9 @@ def verify(world):
     click(*TABS["tracker"])
     push({"type": "crafting_stock", "counts": {}})
     tick(6)
+    verify_quantity(goals)
+    mouse(700, 740)
+    tick(12)
     listed = frame("tracker-before")
     click(858, 82)
     assert not same(listed, frame("tracker-removed"), PAGE)

@@ -541,7 +541,7 @@ export const app = createRoot(() => {
     return Boolean(to && spot && to.id === id && Math.hypot(spot.normX * scan.summary.tilesX - to.x, spot.normY * scan.summary.tilesY - to.y) < 40);
   };
   const quantityOf = (goal: TrackedGoal) => goal.quantity ?? (isGathering(goal) ? goal.materials[0]!.count : 1);
-  const setQuantity = (goal: TrackedGoal, value: number) => {
+  const setQuantity = (goal: TrackedGoal, value: number, quiet = false) => {
     const quantity = Math.min(9999, Math.max(1, Math.trunc(value)));
     if (!Number.isFinite(quantity) || quantity === quantityOf(goal)) return;
     const item = isGathering(goal) ? null : getItemDetail(goal.id);
@@ -549,7 +549,7 @@ export const app = createRoot(() => {
       ? [{ ...goal.materials[0]!, count: quantity }]
       : item?.tree.length ? craftMaterials(item, quantity) : null;
     if (!needed) return;
-    playClick();
+    if (!quiet) playClick();
     saveGoals(goals().map((entry) => entry.id === goal.id ? { ...goal, quantity, materials: needed } : entry));
   };
   const clearGoals = () => {

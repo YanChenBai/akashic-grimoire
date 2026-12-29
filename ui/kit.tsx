@@ -1,5 +1,6 @@
 // 全书共用的组件。物品、Boss、NPC 和晶塔只有 Chip 一种写法：左右排（默认）、上下排、正文里的小号。
 import { type Accessor, createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import { pointer } from "@pocketjs/framework/input";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { Glyph, HStack, Scroll, Text, VStack, ZStack, type Face, type GlyphName, type Instance, type ScrollHandle, type Tone } from "@pocketjs/framework/ui";
 import { itemRef, monsterNamed, type MonsterHit } from "./bridge.ts";
@@ -8,6 +9,7 @@ import { bossOf } from "./data/bosses.ts";
 import { npcOf, PYLONS } from "./data/npcs.ts";
 import { Grid, Prose, Wrap } from "./flow.ts";
 import { F } from "./fonts.ts";
+import { HoldRepeat } from "./holdRepeat.ts";
 import { linkify, type LinkKind } from "./links.ts";
 import { itemMod, modStyle, type ModStyle } from "./mods.ts";
 import { BossIcon, ItemIcon, MonsterIcon, NpcIcon, PlaceIcon } from "./sprite.tsx";
@@ -56,13 +58,35 @@ export function ModTag(props: { mod: ModStyle; dim?: boolean }) {
   );
 }
 
-export function Button(props: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; width?: number; small?: boolean }) {
+export function Button(props: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; width?: number; small?: boolean; ref?: (instance: Instance) => void }) {
   return (
     <HStack part="button" variant={props.primary ? "filled" : undefined} height={props.small ? 20 : 26} width={props.width} padding={props.width ? 0 : props.small ? [0, 6, 0, 6] : [0, 9, 0, 9]} justify="center"
-      disabled={props.disabled} onPress={props.onPress}>
+      disabled={props.disabled} onPress={props.onPress} ref={props.ref}>
       <Label text={props.label} face={props.small ? (props.primary ? F.smallBold : F.small) : props.primary ? F.strong : F.body} />
     </HStack>
   );
+}
+
+/** 点一下走一步，按住就连续走，越按越快。松手、移出按钮或到头就停。 */
+export function StepButton(props: { label: string; disabled: boolean; onStep: (step: number, held: boolean) => void }) {
+  const repeat = new HoldRepeat();
+  let button: Instance | undefined;
+  let held = false;
+  // 手抖几个像素框架就当成拖动，不再算按着，所以按下之后自己看鼠标还在不在按钮上
+  const over = () => {
+    const at = pointer();
+    if (!at?.buttons) return false;
+    const { x, y, w, h } = button!.frame();
+    return at.x >= x && at.x < x + w && at.y >= y && at.y < y + h;
+  };
+  onFrame(() => {
+    if (!button) return;
+    held = (held || button.pressed) && !props.disabled && over();
+    const step = repeat.frame(held);
+    if (step) props.onStep(step, true);
+  });
+  return <Button label={props.label} width={26} disabled={props.disabled} ref={(instance) => { button = instance; }}
+    onPress={() => { if (repeat.clicked()) props.onStep(1, false); }} />;
 }
 
 /** 一排互斥的按钮。 */

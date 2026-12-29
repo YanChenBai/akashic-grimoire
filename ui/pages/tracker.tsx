@@ -3,7 +3,8 @@ import { createMemo, For, mapArray, Show } from "solid-js";
 import { HStack, Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { getItemDetail, itemRef, playClick, type OreSummaryItem, type TrackedGoal, type TrackedMaterial, type TrackedPlace } from "../bridge.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, Entry, Label, Meter, Need, Plate, Section, Shelf, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
+import { Button, Chip, Entry, Label, Meter, Need, Plate, Section, Shelf, StepButton, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
+import { stepTo } from "../holdRepeat.ts";
 import { itemMod } from "../mods.ts";
 import { Compass, ItemIcon } from "../sprite.tsx";
 import { app, PLACE_GOAL } from "../state.ts";
@@ -26,14 +27,16 @@ export function wayText(spot: { dx: number; dy: number; layer: string }): string
   return `${spot.dx < 0 ? "西" : "东"} ${Math.abs(spot.dx)} 格 · ${spot.dy > 0 ? "下" : "上"} ${Math.abs(spot.dy)} 格 · ${spot.layer}`;
 }
 
-/** 数量：只用加减，各一。 */
+/** 数量：只用加减，可以按住。 */
 function Quantity(props: { goal: TrackedGoal }) {
   const value = () => app.quantityOf(props.goal);
+  // 按住时一秒走很多步，不逐步响
+  const walk = (sign: 1 | -1) => (step: number, held: boolean) => app.setQuantity(props.goal, stepTo(value(), step, sign), held);
   return (
     <HStack spacing={7}>
-      <Button label="−" width={26} disabled={value() <= 1} onPress={() => app.setQuantity(props.goal, value() - 1)} />
+      <StepButton label="−" disabled={value() <= 1} onStep={walk(-1)} />
       <HStack part="well" width={56} height={26} justify="center"><Label text={value()} face={F.strong} /></HStack>
-      <Button label="+" width={26} disabled={value() >= 9999} onPress={() => app.setQuantity(props.goal, value() + 1)} />
+      <StepButton label="+" disabled={value() >= 9999} onStep={walk(1)} />
     </HStack>
   );
 }
