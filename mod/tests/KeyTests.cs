@@ -74,5 +74,19 @@ static class KeyTests
         check(Held(8, 20) == 1, "a short press deletes once");
         check(Held(8, 60) is > 10 and < 20, "holding a key repeats it");
         check(Held(8, 60, was: true) == 0, "a key held before the book opened does nothing");
+
+        LostKeys lost = default;
+        int Lost(int frames, bool pressed, bool arrived)
+        {
+            int count = 0;
+            for (int i = 0; i < frames; i++)
+                if (lost.Take(pressed, arrived)) count++;
+            return count;
+        }
+        check(Lost(600, true, true) == 0 && Lost(600, false, false) == 0, "working keys are left alone");
+        check(Lost(3, true, false) == 0 && Lost(1, true, true) == 0, "a key that arrives a few frames late is not lost");
+        check(Lost(12, true, false) == 1, "a key that never arrives is noticed within a fifth of a second");
+        check(Lost(60, true, false) == 0, "the repair gets time to work");
+        check(Lost(120, true, false) == 1, "it is tried again if the keys stay lost");
     }
 }

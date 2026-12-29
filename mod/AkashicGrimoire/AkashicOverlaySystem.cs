@@ -170,7 +170,7 @@ public partial class AkashicOverlaySystem : ModSystem
         var keyboard = Keyboard.GetState();
         HandleToggle(keyboard);
         HandleEscape(keyboard);
-        InputMethod.Update();
+        InputMethod.Update(keyboard);
         AkashicLog.Stop(Part.按键, start);
         if (!AkashicBridge.IsOpen)
         {

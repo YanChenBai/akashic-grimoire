@@ -61,3 +61,25 @@ internal struct KeyRepeat
         return true;
     }
 }
+
+/// <summary>键盘实际按着、游戏却一直收不到，持续一小会儿就算按键被别处吃掉了。</summary>
+internal struct LostKeys
+{
+    /// <summary>按下到游戏收到本来就差一两帧。</summary>
+    private const int Patience = 12;
+    /// <summary>处理过一次后隔这么久才再报，免得有的键本来就对不上时一直折腾。</summary>
+    private const int Rest = 120;
+    private int _missing, _rest;
+
+    /// <param name="pressed">有键实际按着。</param>
+    /// <param name="arrived">游戏收到了任何一个按键。</param>
+    public bool Take(bool pressed, bool arrived)
+    {
+        if (_rest > 0) _rest--;
+        _missing = pressed && !arrived ? _missing + 1 : 0;
+        if (_missing < Patience || _rest > 0) return false;
+        _missing = 0;
+        _rest = Rest;
+        return true;
+    }
+}
