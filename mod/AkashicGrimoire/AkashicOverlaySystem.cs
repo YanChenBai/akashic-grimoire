@@ -432,8 +432,7 @@ public partial class AkashicOverlaySystem : ModSystem
                 return;
 
             string text = File.ReadAllText(path);
-            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            _hudGoals = JsonSerializer.Deserialize<List<HudTrackedGoal>>(text, opts) ?? new();
+            _hudGoals = JsonSerializer.Deserialize<List<HudTrackedGoal>>(text, HudJson) ?? new();
             _hudGoalsMtime = mtime;
         }
         catch
