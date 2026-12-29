@@ -42,8 +42,9 @@ pub(crate) fn draw(step: i32) -> Vec<u8> {
 
 /// Color at a point measured from the center, `None` outside the dial.
 fn color_at(x: f32, y: f32, sin: f32, cos: f32) -> Option<[u8; 3]> {
-    let radius = x.hypot(y);
-    if radius > 23.0 {
+    // Squared: a square root for each of the 260,000 samples took 5 ms a face
+    let radius = x * x + y * y;
+    if radius > 23.0 * 23.0 {
         return None;
     }
     // Along the needle and across it.
@@ -59,8 +60,8 @@ fn color_at(x: f32, y: f32, sin: f32, cos: f32) -> Option<[u8; 3]> {
         return Some([0xd4, 0xa0, 0x3a]);
     }
     Some(match radius {
-        r if r <= 17.0 => [0xe9, 0xd5, 0xad],
-        r if r <= 21.0 => [0x3b, 0x24, 0x16],
+        r if r <= 17.0 * 17.0 => [0xe9, 0xd5, 0xad],
+        r if r <= 21.0 * 21.0 => [0x3b, 0x24, 0x16],
         _ => [0x8d, 0x63, 0x35],
     })
 }

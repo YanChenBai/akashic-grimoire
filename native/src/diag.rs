@@ -40,6 +40,7 @@ struct Stats {
     longest: Duration,
     longest_at: String,
     over_16ms: u32,
+    draw: Duration,
     compose: Duration,
     pixels: u64,
 }
@@ -124,15 +125,16 @@ pub(crate) fn tick_started() {
 }
 
 /// `doing` is the input that came in since the frame before.
-pub(crate) fn tick_done(script: Duration, compose: Duration, pixels: usize, doing: &str) {
+pub(crate) fn tick_done([script, draw, compose]: [Duration; 3], pixels: usize, doing: &str) {
     RUNNING_SINCE.store(0, Ordering::Release);
     if STUCK_REPORTED.swap(false, Ordering::AcqRel) {
         log(Level::Info, "界面线程恢复了");
     }
-    let took = script + compose;
+    let took = script + draw + compose;
     let mut stats = lock(&STATS);
     stats.ticks += 1;
     stats.total += took;
+    stats.draw += draw;
     stats.compose += compose;
     stats.pixels += pixels as u64;
     stats.over_16ms += u32::from(took.as_millis() >= 16);
@@ -146,9 +148,10 @@ pub(crate) fn tick_done(script: Duration, compose: Duration, pixels: usize, doin
         log(
             Level::Info,
             &format!(
-                "界面一帧用了 {:.0} ms（脚本和绘制 {:.0}，合成 {:.0}），页面 {page}，刚收到 {doing}",
+                "界面一帧用了 {:.0} ms（脚本 {:.0}，绘制 {:.0}，合成 {:.0}），页面 {page}，刚收到 {doing}",
                 ms(took),
                 ms(script),
+                ms(draw),
                 ms(compose)
             ),
         );
@@ -163,9 +166,10 @@ pub(crate) fn take_stats() -> String {
         let count = f64::from(stats.ticks);
         let _ = write!(
             out,
-            "{} 帧，平均 {:.2} ms（合成 {:.2}），超过 16 ms {} 次，最长 {:.0} ms（{}），平均重画 {:.0} 千像素",
+            "{} 帧，平均 {:.2} ms（绘制 {:.2}，合成 {:.2}），超过 16 ms {} 次，最长 {:.0} ms（{}），平均重画 {:.0} 千像素",
             stats.ticks,
             ms(stats.total) / count,
+            ms(stats.draw) / count,
             ms(stats.compose) / count,
             stats.over_16ms,
             ms(stats.longest),
@@ -206,12 +210,7 @@ mod tests {
         assert_eq!(take(), None);
 
         tick_started();
-        tick_done(
-            Duration::from_millis(20),
-            Duration::from_millis(4),
-            3000,
-            "",
-        );
+        tick_done([15, 5, 4].map(Duration::from_millis), 3000, "");
         assert!(take_stats().starts_with("1 帧，平均 24.00 ms"));
         assert_eq!(take_stats(), "");
     }

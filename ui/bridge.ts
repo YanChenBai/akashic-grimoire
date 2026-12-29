@@ -224,7 +224,7 @@ interface NativeAkashicApi {
   upgrades(id: string): string;
   pickaxes(ores: string[]): string;
   bindSprite(image: number, key: number, fallback: number): void;
-  rasterAtlas(chars: string, sizePx: number, bold: boolean, density: number, slot: number): Uint8Array | number[];
+  glyphs(slot: number, size: number, bold: boolean, chars: string): Uint8Array;
   monsterSearch?(query: string, modsMask: number, kind: MonsterKind, limit: number): string;
   monster?(id: string): string;
   droppers?(itemType: number): string;
@@ -232,8 +232,14 @@ interface NativeAkashicApi {
   monsterOfBoss?(bossId: string): string;
   monstersIn?(text: string): number[];
   topGlyphChars?(limit: number): string;
+  /** 界面脚本里写着的字，不含 ASCII */
+  scriptChars?(): string;
   setFilterOpen(open: boolean): void;
   setPage?(name: string): void;
+  /** 还有页面没搭完，合上书后原生那边会继续调帧 */
+  setPending?(pending: boolean): void;
+  /** 书合着，这一帧没人在等 */
+  unseen?(): boolean;
   filterPointer(): number[];
   pollEvent(): string;
   playSfx(mask: number): void;
@@ -257,6 +263,12 @@ interface NativeAkashicApi {
 function api(): NativeAkashicApi | undefined {
   return (globalThis as { __akashic?: NativeAkashicApi }).__akashic;
 }
+
+export function setPending(pending: boolean) {
+  api()?.setPending?.(pending);
+}
+
+export const unseen = (): boolean => api()?.unseen?.() ?? false;
 
 /** 告诉日志现在开着哪一页。 */
 export function setPage(name: string) {
@@ -360,21 +372,15 @@ export function bindSprite(image: number, key: number, fallback = 0) {
   api()?.bindSprite(image, key, fallback);
 }
 
+export const scriptChars = () => api()?.scriptChars?.() ?? "";
+
 export function topGlyphChars(limit: number): string {
   return api()?.topGlyphChars?.(limit) ?? "";
 }
 
-export function rasterAtlasBytes(
-  chars: string,
-  sizePx: number,
-  bold: boolean,
-  density: number,
-  slot: number,
-): Uint8Array {
-  const host = api();
-  if (!host) return new Uint8Array(0);
-  const raw = host.rasterAtlas(chars, sizePx, bold, density, slot);
-  return raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+/** 每个字的宽度。还没有的字当场画好，这一帧就能用。 */
+export function glyphAdvances(slot: number, size: number, bold: boolean, chars: string): Uint8Array | undefined {
+  return api()?.glyphs(slot, size, bold, chars);
 }
 
 export type GameEvent =

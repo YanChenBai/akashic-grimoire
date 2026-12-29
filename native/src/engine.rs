@@ -3,17 +3,18 @@
 
 use std::{
     cell::RefCell,
-    collections::{HashSet, VecDeque},
+    collections::{BTreeSet, HashSet, VecDeque},
     fs,
     path::{Path, PathBuf},
+    ptr::NonNull,
     rc::Rc,
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering},
-        mpsc,
+        mpsc::{self, RecvTimeoutError},
     },
     thread::{self, JoinHandle},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use pocket_drivers::{
@@ -32,7 +33,7 @@ use rquickjs::Function;
 use crate::{
     catalog::Catalog,
     diag::{self, Level},
-    font::RuntimeFontProvider,
+    font::{GlyphTable, RuntimeFontProvider},
     monsters::Monsters,
     ore_map::{MapViewport, OreMapStore, icon_slot},
     pocket_profile,
@@ -134,11 +135,20 @@ struct HostBridge {
     catalog: Catalog,
     monsters: Monsters,
     fonts: RuntimeFontProvider,
+    glyphs: Vec<GlyphTable>,
     sprites: SpriteCache,
     ore_map: OreMapStore,
     input: Rc<RefCell<PendingInput>>,
     events: VecDeque<String>,
     ops: Option<OpContext>,
+    /// The script's runtime, while it lives: for the engine's own collections
+    script: Option<NonNull<rquickjs::qjs::JSRuntime>>,
+    /// The script still has parts of pages to build
+    pending: bool,
+    /// The book is closed: nobody waits for this frame
+    unseen: bool,
+    /// The characters outside ASCII that the script itself names, each once
+    script_chars: String,
 }
 
 struct MemPackage(Vec<u8>);
@@ -308,6 +318,15 @@ impl InputSource for GameInputSource {
     }
 }
 
+/// What the script may allocate. All pages kept built take about 65 MB.
+const HEAP_LIMIT: usize = 160 * 1024 * 1024;
+
+/// QuickJS collects cycles in one pause that grows with the live heap: 100 ms with every page
+/// built, and by default each time the heap has grown by half. Reference counts free nearly all
+/// garbage without it, so the engine collects while nobody would notice, and QuickJS on its own
+/// only past this size. The guest keeps the threshold below three quarters of [`HEAP_LIMIT`].
+const COLLECT_AT: usize = 112 * 1024 * 1024;
+
 struct AkashicGuest {
     inner: RquickjsGuest,
     bridge: Rc<RefCell<HostBridge>>,
@@ -326,27 +345,21 @@ fn to_json(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
 }
 
-fn make_raster_atlas_fn<'js>(
+fn make_glyphs_fn<'js>(
     ctx: rquickjs::Ctx<'js>,
     bridge: Rc<RefCell<HostBridge>>,
 ) -> rquickjs::Result<Function<'js>> {
     Function::new(
         ctx,
-        move |ctx: rquickjs::Ctx<'js>,
-              chars: String,
-              size_px: u32,
-              bold: bool,
-              density: u32,
-              slot: u32|
-              -> rquickjs::Result<rquickjs::TypedArray<'js, u8>> {
-            let bytes = bridge.borrow().fonts.encode_atlas_v3(
-                &chars,
-                size_px.min(255) as u8,
-                bold,
-                density.min(2) as u8,
-                slot.min(255) as u8,
-            );
-            rquickjs::TypedArray::new(ctx, bytes)
+        move |ctx: rquickjs::Ctx<'js>, slot: u8, size: u8, bold: bool, chars: String| {
+            let mut bridge = bridge.borrow_mut();
+            let HostBridge { fonts, glyphs, .. } = &mut *bridge;
+            let at = glyphs.iter().position(|table| table.is_for(slot));
+            let at = at.unwrap_or_else(|| {
+                glyphs.push(GlyphTable::new(slot, size, bold));
+                glyphs.len() - 1
+            });
+            rquickjs::TypedArray::new(ctx, glyphs[at].advances(&chars, fonts))
         },
     )
 }
@@ -370,6 +383,8 @@ impl Guest for AkashicGuest {
             unsafe {
                 let rt = rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
                 rquickjs::qjs::JS_SetMaxStackSize(rt, 4 * 1024 * 1024);
+                rquickjs::qjs::JS_SetGCThreshold(rt, COLLECT_AT as _);
+                bridge.borrow_mut().script = NonNull::new(rt);
             }
 
             // The framework reports script errors on the console, which the game does not have.
@@ -395,6 +410,17 @@ impl Guest for AkashicGuest {
 
             // setPage(name) -> names the open page in the log
             api.set("setPage", Function::new(ctx.clone(), diag::set_page)?)?;
+
+            // setPending(pending): more frames would build more of the pages
+            // unseen() -> bool: the book is closed during this frame
+            {
+                let b = Rc::clone(&bridge);
+                let set = move |pending: bool| b.borrow_mut().pending = pending;
+                api.set("setPending", Function::new(ctx.clone(), set)?)?;
+                let b = Rc::clone(&bridge);
+                let unseen = move || b.borrow().unseen;
+                api.set("unseen", Function::new(ctx.clone(), unseen)?)?;
+            }
 
             // search(query, modsMask, category, offset, limit, classFilter?) -> JSON string
             {
@@ -491,6 +517,13 @@ impl Guest for AkashicGuest {
                 api.set("pickaxes", f)?;
             }
 
+            // scriptChars() -> the characters outside ASCII in the script's own texts
+            {
+                let b = Rc::clone(&bridge);
+                let f = move || b.borrow().script_chars.clone();
+                api.set("scriptChars", Function::new(ctx.clone(), f)?)?;
+            }
+
             // topGlyphChars(limit) -> most frequent CJK chars across catalog for one-shot glyph warming
             {
                 let b = Rc::clone(&bridge);
@@ -551,11 +584,8 @@ impl Guest for AkashicGuest {
                 )?;
             }
 
-            // rasterAtlas(chars, sizePx, bold, density, slot) -> zero-copy Uint8Array (FONT ATLAS v3)
-            api.set(
-                "rasterAtlas",
-                make_raster_atlas_fn(ctx.clone(), Rc::clone(&bridge))?,
-            )?;
+            // glyphs(slot, sizePx, bold, chars) -> the advance of each character, drawn if it is new
+            api.set("glyphs", make_glyphs_fn(ctx.clone(), Rc::clone(&bridge))?)?;
 
             {
                 let b = Rc::clone(&bridge);
@@ -824,6 +854,13 @@ impl Guest for AkashicGuest {
     }
 
     fn evaluate(&mut self, source: &[u8]) -> Result<(), RuntimeError> {
+        // Every text the pages are written with is in here
+        self.bridge.borrow_mut().script_chars = String::from_utf8_lossy(source)
+            .chars()
+            .filter(|ch| !ch.is_ascii())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let res = self.inner.evaluate(source);
         if res.is_err()
             && let Some(err) = self.inner.last_error()
@@ -855,6 +892,7 @@ impl Guest for AkashicGuest {
 
     fn shutdown(&mut self) {
         dismiss_filter();
+        self.bridge.borrow_mut().script = None;
         self.inner.shutdown();
     }
 }
@@ -890,7 +928,7 @@ impl PocketEngine {
         let config = RuntimeConfig {
             profile_hash: pocket_profile::PROFILE_HASH,
             host_abi: pocket_profile::HOST_ABI,
-            heap_limit: 96 * 1024 * 1024,
+            heap_limit: HEAP_LIMIT,
             frame_buffer_budget: (FRAME_W * FRAME_H * 4 * 2) as usize,
             profile,
         };
@@ -923,11 +961,16 @@ impl PocketEngine {
             catalog,
             monsters,
             fonts,
+            glyphs: Vec::new(),
             sprites: SpriteCache::new(),
             ore_map: OreMapStore::new(resource_root),
             input: Rc::clone(&input),
             events: VecDeque::new(),
             ops: None,
+            script: None,
+            pending: false,
+            unseen: false,
+            script_chars: String::new(),
         }));
 
         let renderer = RasterRenderer::new(RENDER_SCALE)
@@ -984,14 +1027,61 @@ impl PocketEngine {
     pub(crate) fn tick_and_composite(&mut self, doing: &str) -> Option<Area> {
         diag::tick_started();
         let start = Instant::now();
-        if let Err(error) = self.runtime.tick() {
+        let mut result = self.runtime.advance();
+        self.load_new_glyphs();
+        let script = start.elapsed();
+        if result.is_ok() {
+            result = self.runtime.present();
+        }
+        if let Err(error) = result {
             diag::log(Level::Warn, &format!("界面没有更新：{error:?}"));
         }
-        let script = start.elapsed();
+        let drawn = start.elapsed();
         let changed = self.composite_drawn();
         let pixels = changed.map_or(0, |area| (area.x1 - area.x0) * (area.y1 - area.y0));
-        diag::tick_done(script, start.elapsed() - script, pixels, doing);
+        let parts = [script, drawn - script, start.elapsed() - drawn];
+        diag::tick_done(parts, pixels, doing);
         changed
+    }
+
+    /// Hands the glyphs that the script's texts brought in to the renderer, which reads them in place.
+    fn load_new_glyphs(&mut self) {
+        let mut bridge = self.bridge.borrow_mut();
+        let Some(ops) = bridge.ops.clone() else {
+            return;
+        };
+        for table in &mut bridge.glyphs {
+            if let Some(atlas) = table.take_atlas()
+                && let Ok(mut core) = ops.core_mut()
+            {
+                let all = 0..atlas.len();
+                core.load_font_atlas_shared(atlas, all);
+            }
+        }
+    }
+
+    pub(crate) fn has_pending_work(&self) -> bool {
+        self.bridge.borrow().pending
+    }
+
+    /// A frame while the book is closed, which may take longer: it only builds pages.
+    fn tick_unseen(&mut self) {
+        self.bridge.borrow_mut().unseen = true;
+        let _ = self.tick_and_composite("合上时搭页面");
+        self.bridge.borrow_mut().unseen = false;
+    }
+
+    /// Frees the script's cyclic garbage. It takes up to a tenth of a second: for when nothing moves.
+    pub(crate) fn collect_garbage(&mut self) {
+        let Some(script) = self.bridge.borrow().script else {
+            return;
+        };
+        // SAFETY: the guest sets the pointer while its runtime lives and clears it before that is
+        // freed, both on this thread, and no script runs between two frames.
+        unsafe {
+            rquickjs::qjs::JS_RunGC(script.as_ptr());
+            rquickjs::qjs::JS_SetGCThreshold(script.as_ptr(), COLLECT_AT as _);
+        }
     }
 
     fn composite_drawn(&mut self) -> Option<Area> {
@@ -1209,6 +1299,13 @@ enum EngineCmd {
     Shutdown,
 }
 
+/// The game stops asking for frames when the book closes; after this long the reader has left.
+const CLOSED_AFTER: Duration = Duration::from_millis(500);
+/// The pause between frames nobody sees, so that building pages takes a share of one core.
+const BUILD_EVERY: Duration = Duration::from_millis(10);
+/// Frames without the pointer or a key moving, about three seconds: the reader reads.
+const STILL_FRAMES: u32 = 180;
+
 pub(crate) struct SharedFrame {
     rgba: Vec<u8>,
     /// What the game has not taken yet
@@ -1361,7 +1458,56 @@ pub(crate) fn init_on_current_thread(
             // What came in since the last frame, to explain a slow one
             let mut doing = String::new();
             let mut was_pressed = false;
-            while let Ok(cmd) = cmd_rx.recv() {
+            let mut pointer = (f32::NAN, f32::NAN);
+            // Frames drawn since the reader last did anything, and whether garbage may have piled up
+            let mut still = 0;
+            let mut used = true;
+            // Messages come in while the book is closed too; only frames show that it is open
+            let mut last_frame = Instant::now();
+            let mut closed = false;
+            loop {
+                // Closed, the pages are built to the end here, where it holds up no frame
+                let wait = if !closed {
+                    CLOSED_AFTER.saturating_sub(last_frame.elapsed())
+                } else if eng.has_pending_work() {
+                    BUILD_EVERY
+                } else {
+                    CLOSED_AFTER
+                };
+                let cmd = match cmd_rx.recv_timeout(wait) {
+                    Ok(cmd) => cmd,
+                    Err(RecvTimeoutError::Timeout) => {
+                        closed = true;
+                        if eng.has_pending_work() {
+                            eng.tick_unseen();
+                            used = true;
+                        } else if std::mem::take(&mut used) {
+                            eng.collect_garbage();
+                        }
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                };
+                match &cmd {
+                    EngineCmd::Tick { .. } | EngineCmd::TickAsync => {
+                        closed = false;
+                        last_frame = Instant::now();
+                        still += 1;
+                    }
+                    EngineCmd::Mouse { x, y, pressed } => {
+                        if (*x, *y) != pointer || *pressed != was_pressed {
+                            pointer = (*x, *y);
+                            (still, used) = (0, true);
+                        }
+                    }
+                    EngineCmd::Wheel(_) | EngineCmd::TextCommit(_) | EngineCmd::KeyDown(_) => {
+                        (still, used) = (0, true);
+                    }
+                    _ => {}
+                }
+                if still > STILL_FRAMES && std::mem::take(&mut used) {
+                    eng.collect_garbage();
+                }
                 match &cmd {
                     EngineCmd::Mouse { x, y, pressed } if *pressed != was_pressed => {
                         was_pressed = *pressed;

@@ -25,6 +25,7 @@ import {
   searchItems,
   searchMonsters,
   setFilterOpen,
+  scriptChars,
   setPage,
   SHARED_GOALS,
   topGlyphChars,
@@ -42,14 +43,12 @@ import {
   type TreeNode,
 } from "./bridge.ts";
 import { planCraft, type CraftingRules, type Requirement } from "./crafting.ts";
-import { CLASS_GUIDES, CLASS_STAGES, type ClassStageId } from "./classes.ts";
+import { type ClassStageId } from "./classes.ts";
 import { placeId, placesOf } from "./data/biomes.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
-import { FLOWS, type FlowId } from "./data/flows.ts";
-import { MOD_GUIDES } from "./data/guides.ts";
-import { npcOf, PYLONS, TOWN_NPCS } from "./data/npcs.ts";
-import { ORE_TIERS } from "./data/ores.ts";
-import { prefetchBody, prefetchFonts } from "./fonts.ts";
+import { type FlowId } from "./data/flows.ts";
+import { npcOf, PYLONS } from "./data/npcs.ts";
+import { prefetchFonts } from "./fonts.ts";
 import { linkOf } from "./links.ts";
 import { createSearchRows, createTrail } from "./rows.ts";
 import { mapCenter, mapZoomLevel } from "./mapGesture.ts";
@@ -663,12 +662,8 @@ export const app = createRoot(() => {
 
   let frames = 0;
   const start = () => onFrame(() => {
-    // 物品名用到的字一次备齐。漏一个字，遇到时就要重装字形表并重画整本书
-    if (frames === 0) prefetchBody(topGlyphChars(4000));
-    if (frames <= WARM_AT && frames++ === WARM_AT) {
-      setWarm(true);
-      prefetchFonts(JSON.stringify([ALL_BOSSES, FLOWS, ORE_TIERS, TOWN_NPCS, PYLONS, MOD_GUIDES, CLASS_GUIDES, CLASS_STAGES]));
-    }
+    if (frames === 0) prefetchFonts(topGlyphChars(4000), scriptChars());
+    if (frames <= WARM_AT && frames++ === WARM_AT) setWarm(true);
     // 按 Esc 时由游戏关掉下拉框
     if (menu() && filterPointer()?.length === 0) showMenu(null);
     if (toastFrames > 0 && --toastFrames === 0) setToast("");

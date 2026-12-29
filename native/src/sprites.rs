@@ -189,7 +189,7 @@ impl SpriteCache {
     pub(crate) fn refresh(&mut self, ui: &mut Ui) {
         self.visible.clear();
         let mut queue = VecDeque::new();
-        let mut compasses = Vec::new();
+        let mut compass = None;
         let mut unknown = false;
         for (&image, slot) in &mut self.slots {
             if !is_visible(ui, image) {
@@ -205,7 +205,8 @@ impl SpriteCache {
             let cached = self.textures.get(&key);
             if self.visible.insert(key) && cached.is_none() {
                 match compass::step_of(key) {
-                    Some(step) => compasses.push((key, step)),
+                    // One a frame: each takes about 2 ms to draw
+                    Some(step) => compass = Some((key, step)),
                     None if key == UNKNOWN => unknown = true,
                     None => queue.push_back(key),
                 }
@@ -221,7 +222,7 @@ impl SpriteCache {
         queue.truncate(MAX_REQUESTS.saturating_sub(requests.in_flight.len()));
         requests.queue = queue;
         drop(requests);
-        for (key, step) in compasses {
+        if let Some((key, step)) = compass {
             let side = compass::SIDE;
             self.upload(ui, key, &compass::draw(step), side, side);
         }
