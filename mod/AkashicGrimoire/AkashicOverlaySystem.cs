@@ -33,6 +33,8 @@ public partial class AkashicOverlaySystem : ModSystem
     private readonly CraftingStock _stock = new();
     private readonly AkashicCrafting _crafting = new();
     private Texture2D? _texture;
+    /// <summary>整页有 13 MB，分几段传，缓冲只留这么多行。</summary>
+    private const int UploadRows = 256;
     private byte[]? _rgbaBuffer;
     private int _texW;
     private int _texH;
@@ -252,7 +254,7 @@ public partial class AkashicOverlaySystem : ModSystem
         {
             _texture?.Dispose();
             _texture = new Texture2D(Main.graphics.GraphicsDevice, w, h, false, SurfaceFormat.Color);
-            _rgbaBuffer = new byte[w * h * 4];
+            _rgbaBuffer = new byte[w * Math.Min(h, UploadRows) * 4];
             _texW = w;
             _texH = h;
             needsInitialUpload = true;
@@ -330,13 +332,21 @@ public partial class AkashicOverlaySystem : ModSystem
         // Non-blocking 60Hz tick; only the rectangle that changed is uploaded, nothing on idle frames.
         start = AkashicLog.Start();
         int dirty = AkashicNative.TickAsync();
-        if ((dirty != 0 || needsInitialUpload) && _rgbaBuffer != null
-            && AkashicNative.CopyDirtyRect(_rgbaBuffer, (nuint)_rgbaBuffer.Length, needsInitialUpload ? 1 : 0, out var changed) != 0)
+        if ((dirty != 0 || needsInitialUpload) && _rgbaBuffer != null)
         {
-            var area = new Rectangle((int)changed.X, (int)changed.Y, (int)changed.Width, (int)changed.Height);
-            _texture.SetData(0, area, _rgbaBuffer, 0, area.Width * area.Height * 4);
-            AkashicLog.Stop(Part.上传画面, start);
-            AkashicBridge.Shown();
+            bool shown = false;
+            while (AkashicNative.CopyDirtyRect(_rgbaBuffer, (nuint)_rgbaBuffer.Length, needsInitialUpload ? 1 : 0, out var changed) != 0)
+            {
+                needsInitialUpload = false;
+                shown = true;
+                var area = new Rectangle((int)changed.X, (int)changed.Y, (int)changed.Width, (int)changed.Height);
+                _texture.SetData(0, area, _rgbaBuffer, 0, area.Width * area.Height * 4);
+            }
+            if (shown)
+            {
+                AkashicLog.Stop(Part.上传画面, start);
+                AkashicBridge.Shown();
+            }
         }
 
         // Play authentic Terraria vanilla sound effects

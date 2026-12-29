@@ -1,6 +1,6 @@
 //! Dynamic Windows system CJK font rasterizer emitting PocketJS FONT ATLAS v3 blobs.
 
-use std::{cell::OnceCell, collections::HashMap, fs::File};
+use std::{cell::OnceCell, fs::File};
 
 use ab_glyph_rasterizer::{Point, Rasterizer, point};
 use memmap2::Mmap;
@@ -11,8 +11,6 @@ const ATLAS_VERSION: u16 = 3;
 const FLAG_BOLD: u8 = 1;
 const TOFU_CP: u32 = 0xFFFD;
 
-type GlyphCacheKey = (u32, u8, bool, u8);
-
 /// Loads Microsoft YaHei (`msyh.ttc` / `msyhbd.ttc`) from Windows Fonts for runtime CJK glyphs.
 /// The files are mapped and outlines are read one at a time: unpacking all 60,000 of them
 /// took over 300 MB, for a book that shows a few thousand.
@@ -21,7 +19,6 @@ pub(crate) struct RuntimeFontProvider {
     bold: Option<Mmap>,
     /// Segoe UI Symbol, read the first time YaHei lacks a mark such as "✓".
     symbols: OnceCell<Option<Mmap>>,
-    glyph_cache: HashMap<GlyphCacheKey, (u8, Vec<u8>)>,
 }
 
 impl RuntimeFontProvider {
@@ -38,13 +35,13 @@ impl RuntimeFontProvider {
                 r"C:\Windows\Fonts\arialbd.ttf",
             ]),
             symbols: OnceCell::new(),
-            glyph_cache: HashMap::with_capacity(2048),
         }
     }
 
     /// Encodes a PocketJS FONT ATLAS v3 binary blob for `chars` at `(size_px, bold, density)`.
+    /// PocketJS keeps the cells and asks for each character once, so nothing is cached here.
     pub(crate) fn encode_atlas_v3(
-        &mut self,
+        &self,
         chars: &str,
         size_px: u8,
         bold: bool,
@@ -109,56 +106,49 @@ impl RuntimeFontProvider {
                 draw_tofu(cell, phys_w, phys_h);
                 (cell_w / 2 + 2, 0i8)
             } else {
-                let key = (cp, size, bold, density);
-                if let Some((adv, cached_cell)) = self.glyph_cache.get(&key) {
-                    cell.copy_from_slice(cached_cell);
-                    (*adv, 0i8)
-                } else {
-                    let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
-                    let own = font
+                let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
+                let own = font
+                    .as_ref()
+                    .and_then(|face| Some((face, face.glyph_index(ch)?)));
+                let symbols = if own.is_none() {
+                    self.symbols
+                        .get_or_init(|| map_first_font(&[r"C:\Windows\Fonts\seguisym.ttf"]))
                         .as_ref()
-                        .and_then(|face| Some((face, face.glyph_index(ch)?)));
-                    let symbols = if own.is_none() {
-                        self.symbols
-                            .get_or_init(|| map_first_font(&[r"C:\Windows\Fonts\seguisym.ttf"]))
-                            .as_ref()
-                            .and_then(parse)
-                    } else {
-                        None
-                    };
-                    let glyph = own
-                        .or_else(|| {
-                            let face = symbols.as_ref()?;
-                            Some((face, face.glyph_index(ch)?))
-                        })
-                        // The font's own mark for a missing glyph
-                        .or_else(|| Some((font.as_ref()?, GlyphId(0))));
-                    let adv = if let Some((face, glyph)) = glyph {
-                        let raster = rasterize(face, glyph, px_scale);
-                        let dst_x0 = raster.xmin.max(0);
-                        let dst_y0 = baseline_px - raster.top;
-                        for (sy, row) in raster.coverage.chunks_exact(raster.width).enumerate() {
-                            let dy = dst_y0 + sy as i32;
-                            if dy < 0 || dy >= phys_h as i32 {
-                                continue;
-                            }
-                            for (sx, &value) in row.iter().enumerate() {
-                                let dx = dst_x0 + sx as i32;
-                                if dx < phys_w as i32 {
-                                    cell[dy as usize * phys_w + dx as usize] = value;
-                                }
+                        .and_then(parse)
+                } else {
+                    None
+                };
+                let glyph = own
+                    .or_else(|| {
+                        let face = symbols.as_ref()?;
+                        Some((face, face.glyph_index(ch)?))
+                    })
+                    // The font's own mark for a missing glyph
+                    .or_else(|| Some((font.as_ref()?, GlyphId(0))));
+                let adv = if let Some((face, glyph)) = glyph {
+                    let raster = rasterize(face, glyph, px_scale);
+                    let dst_x0 = raster.xmin.max(0);
+                    let dst_y0 = baseline_px - raster.top;
+                    for (sy, row) in raster.coverage.chunks_exact(raster.width).enumerate() {
+                        let dy = dst_y0 + sy as i32;
+                        if dy < 0 || dy >= phys_h as i32 {
+                            continue;
+                        }
+                        for (sx, &value) in row.iter().enumerate() {
+                            let dx = dst_x0 + sx as i32;
+                            if dx < phys_w as i32 {
+                                cell[dy as usize * phys_w + dx as usize] = value;
                             }
                         }
-                        (raster.advance / f32::from(density))
-                            .round()
-                            .clamp(1.0, f32::from(cell_w)) as u8
-                    } else {
-                        draw_tofu(cell, phys_w, phys_h);
-                        cell_w / 2 + 2
-                    };
-                    self.glyph_cache.insert(key, (adv, cell.to_vec()));
-                    (adv, 0i8)
-                }
+                    }
+                    (raster.advance / f32::from(density))
+                        .round()
+                        .clamp(1.0, f32::from(cell_w)) as u8
+                } else {
+                    draw_tofu(cell, phys_w, phys_h);
+                    cell_w / 2 + 2
+                };
+                (adv, 0i8)
             };
 
             let cmap_off = header_len + idx * 8;

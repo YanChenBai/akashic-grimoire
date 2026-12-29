@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering},
         mpsc,
     },
@@ -339,7 +339,7 @@ fn make_raster_atlas_fn<'js>(
               density: u32,
               slot: u32|
               -> rquickjs::Result<rquickjs::TypedArray<'js, u8>> {
-            let bytes = bridge.borrow_mut().fonts.encode_atlas_v3(
+            let bytes = bridge.borrow().fonts.encode_atlas_v3(
                 &chars,
                 size_px.min(255) as u8,
                 bold,
@@ -863,16 +863,21 @@ impl Guest for AkashicGuest {
 pub(crate) struct PocketEngine {
     runtime: Runtime,
     fb: Rc<RefCell<FramebufferState>>,
-    prev_raw: Vec<u8>,
-    composited: Vec<u8>,
-    has_composited: bool,
+    /// What the game shows. The page is composed straight into it, so there is no other copy.
+    frame: Arc<Mutex<SharedFrame>>,
+    /// One composed row, before it is compared with the one on show.
+    row: Vec<u8>,
     input: Rc<RefCell<PendingInput>>,
     bridge: Rc<RefCell<HostBridge>>,
     backdrop_4k: Option<BookBackdrop4k>,
 }
 
 impl PocketEngine {
-    pub(crate) fn new(resource_root: PathBuf, pkb_path: PathBuf) -> Result<Self, String> {
+    pub(crate) fn new(
+        resource_root: PathBuf,
+        pkb_path: PathBuf,
+        frame: Arc<Mutex<SharedFrame>>,
+    ) -> Result<Self, String> {
         let pkb_bytes = fs::read(&pkb_path)
             .map_err(|e| format!("failed to read pkb {}: {e}", pkb_path.display()))?;
 
@@ -963,13 +968,11 @@ impl PocketEngine {
             ),
         );
 
-        let buf_len = (FRAME_W * FRAME_H * 4) as usize;
         Ok(Self {
             runtime,
             fb,
-            prev_raw: vec![0u8; buf_len],
-            composited: vec![0u8; buf_len],
-            has_composited: false,
+            frame,
+            row: vec![0u8; FRAME_W as usize * 4],
             input,
             bridge,
             backdrop_4k,
@@ -1003,112 +1006,38 @@ impl PocketEngine {
             }
         }
 
-        if !self.has_composited {
-            self.prev_raw.copy_from_slice(&self.fb.borrow().pixels);
-            self.has_composited = true;
-            self.refresh_composite(Area::ALL);
-            return Some(Area::ALL);
+        if drawn.is_empty() {
+            return None;
         }
+        let fb = self.fb.borrow();
+        let mut frame = self.frame.lock().unwrap_or_else(PoisonError::into_inner);
         let mut all = Area::NONE;
         for (index, &area) in drawn.iter().enumerate() {
             // Scrolled content usually lies inside the area drawn again around it.
             if drawn[index + 1..].iter().any(|later| later.contains(area)) {
                 continue;
             }
-            let changed = self.shrink_to_changed(area);
-            if !changed.is_empty() {
-                self.refresh_composite(changed);
-                all = all.union(changed);
-            }
-        }
-        (!all.is_empty()).then_some(all)
-    }
-
-    /// Redrawn is not changed: the pixels of `drawn` that differ from the last frame.
-    fn shrink_to_changed(&mut self, drawn: Area) -> Area {
-        let fb = self.fb.borrow();
-        let mut changed = Area::NONE;
-        for (y, row) in (drawn.y0..drawn.y1).zip(drawn.rows()) {
-            let (new, old) = (&fb.pixels[row.clone()], &mut self.prev_raw[row]);
-            if new == old {
-                continue;
-            }
-            let differs = |(a, b): (&[u8; 4], &[u8; 4])| a != b;
-            let (new_px, old_px) = (new.as_chunks::<4>().0, old.as_chunks::<4>().0);
-            let first = new_px.iter().zip(old_px).position(differs).unwrap_or(0);
-            let last = new_px.iter().zip(old_px).rposition(differs).unwrap_or(0);
-            old.copy_from_slice(new);
-            changed = changed.union(Area {
-                x0: drawn.x0 + first,
-                y0: y,
-                x1: drawn.x0 + last + 1,
-                y1: y + 1,
-            });
-        }
-        changed
-    }
-
-    fn refresh_composite(&mut self, area: Area) {
-        let fb = self.fb.borrow();
-        for row in area.rows() {
-            self.composited[row.clone()].copy_from_slice(&fb.pixels[row]);
-        }
-        drop(fb);
-        self.composite(area);
-    }
-
-    fn composite(&mut self, area: Area) {
-        let Some(ref bg) = self.backdrop_4k else {
-            for row in area.rows() {
-                key_chroma_slice(&mut self.composited[row]);
-            }
-            return;
-        };
-
-        let tab_split_y = TAB_ROWS as usize;
-        let safe_x0 = (77 * RENDER_SCALE) as usize;
-        let safe_x1 = ((LOGICAL_W - 76) * RENDER_SCALE) as usize;
-        let safe_y1 = ((LOGICAL_H - 74) * RENDER_SCALE) as usize;
-
-        for (y, row) in (area.y0..area.y1).zip(area.rows()) {
-            let pixels = self.composited[row.clone()].as_chunks_mut::<4>().0;
-            if y < tab_split_y {
-                // Leather cover behind bookmark tabs, 4K parchment top lip overlapping tab bottoms.
-                let cover = bg.cover[row.clone()].as_chunks::<4>().0;
-                let paper = bg.paper[row].as_chunks::<4>().0;
-                for ((d, &c), &p) in pixels.iter_mut().zip(cover).zip(paper) {
-                    if is_chroma_px(*d) {
-                        *d = c;
-                    }
-                    alpha_over_premul(d, p);
-                }
-                continue;
-            }
-            // Restore authentic 4K book borders + parchment grain where canvas or matte sits.
-            let book = bg.combined[row].as_chunks::<4>().0;
-            let inside = if y < safe_y1 {
-                let at = |x: usize| x.clamp(area.x0, area.x1) - area.x0;
-                at(safe_x0)..at(safe_x1)
-            } else {
-                0..0
-            };
-            for (x, (d, &b)) in pixels.iter_mut().zip(book).enumerate() {
-                let bare = if inside.contains(&x) {
-                    *d == [237, 217, 180, 255]
-                } else {
-                    is_chroma_px(*d)
-                };
-                if bare {
-                    *d = b;
+            for (y, range) in (area.y0..area.y1).zip(area.rows()) {
+                let row = &mut self.row[..range.len()];
+                row.copy_from_slice(&fb.pixels[range.clone()]);
+                compose_row(self.backdrop_4k.as_ref(), row, area.x0, y);
+                // Redrawn is not changed: only what looks different is handed on.
+                if let Some((first, last)) = replace_changed(&mut frame.rgba[range], row) {
+                    all = all.union(Area {
+                        x0: area.x0 + first,
+                        y0: y,
+                        x1: area.x0 + last + 1,
+                        y1: y + 1,
+                    });
                 }
             }
         }
-    }
-
-    pub(crate) fn copy_composited(&self, dst: &mut [u8], area: Area) {
-        for row in area.rows() {
-            dst[row.clone()].copy_from_slice(&self.composited[row]);
+        if all.is_empty() {
+            return None;
         }
+        frame.dirty = frame.dirty.union(all);
+        COMPLETED_FRAME_GEN.fetch_add(1, Ordering::Release);
+        Some(all)
     }
 
     pub(crate) fn set_mouse(&mut self, x: f32, y: f32, pressed: bool) {
@@ -1200,6 +1129,60 @@ impl PocketEngine {
     }
 }
 
+/// Puts the book's leather and paper behind one drawn row that starts at `x0`.
+fn compose_row(backdrop: Option<&BookBackdrop4k>, row: &mut [u8], x0: usize, y: usize) {
+    let Some(bg) = backdrop else {
+        key_chroma_slice(row);
+        return;
+    };
+    let start = (y * FRAME_W as usize + x0) * 4;
+    let range = start..start + row.len();
+    let pixels = row.as_chunks_mut::<4>().0;
+    if y < TAB_ROWS as usize {
+        // Leather cover behind bookmark tabs, 4K parchment top lip overlapping tab bottoms.
+        let cover = bg.cover[range.clone()].as_chunks::<4>().0;
+        let paper = bg.paper[range].as_chunks::<4>().0;
+        for ((d, &c), &p) in pixels.iter_mut().zip(cover).zip(paper) {
+            if is_chroma_px(*d) {
+                *d = c;
+            }
+            alpha_over_premul(d, p);
+        }
+        return;
+    }
+    // Restore authentic 4K book borders + parchment grain where canvas or matte sits.
+    let book = bg.combined[range].as_chunks::<4>().0;
+    let (left, right) = if y < ((LOGICAL_H - 74) * RENDER_SCALE) as usize {
+        let at = |x: u32| ((x * RENDER_SCALE) as usize).clamp(x0, x0 + pixels.len()) - x0;
+        (at(77), at(LOGICAL_W - 76))
+    } else {
+        (0, 0)
+    };
+    for (x, (d, &b)) in pixels.iter_mut().zip(book).enumerate() {
+        let bare = if (left..right).contains(&x) {
+            *d == [237, 217, 180, 255]
+        } else {
+            is_chroma_px(*d)
+        };
+        if bare {
+            *d = b;
+        }
+    }
+}
+
+/// Copies `new` over `old` and returns the first and last pixel that differ.
+fn replace_changed(old: &mut [u8], new: &[u8]) -> Option<(usize, usize)> {
+    if old == new {
+        return None;
+    }
+    let differs = |(a, b): (&[u8; 4], &[u8; 4])| a != b;
+    let (new_px, old_px) = (new.as_chunks::<4>().0, old.as_chunks::<4>().0);
+    let first = new_px.iter().zip(old_px).position(differs)?;
+    let last = new_px.iter().zip(old_px).rposition(differs)?;
+    old[first * 4..(last + 1) * 4].copy_from_slice(&new[first * 4..(last + 1) * 4]);
+    Some((first, last))
+}
+
 enum EngineCmd {
     Tick {
         reply: mpsc::Sender<bool>,
@@ -1223,8 +1206,9 @@ enum EngineCmd {
     Shutdown,
 }
 
-struct SharedFrame {
+pub(crate) struct SharedFrame {
     rgba: Vec<u8>,
+    /// What the game has not taken yet
     dirty: Area,
 }
 
@@ -1355,17 +1339,12 @@ pub(crate) fn init_on_current_thread(
         .name("AkashicGrimoire-runtime".to_owned())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
-            let mut eng = match PocketEngine::new(resource_root, pkb_path) {
+            let mut eng = match PocketEngine::new(resource_root, pkb_path, frame_for_worker) {
                 Ok(mut e) => {
                     // Warm up book textures, initial CJK font atlases, and initial sprites
                     // off the game thread so the very first F6 open renders instantaneously.
                     for _ in 0..8 {
                         let _ = e.tick_and_composite("启动");
-                    }
-                    if let Ok(mut sf) = frame_for_worker.lock() {
-                        e.copy_composited(&mut sf.rgba, Area::ALL);
-                        sf.dirty = Area::ALL;
-                        COMPLETED_FRAME_GEN.fetch_add(1, Ordering::Release);
                     }
                     let _ = ready_tx.send(Ok(()));
                     e
@@ -1373,14 +1352,6 @@ pub(crate) fn init_on_current_thread(
                 Err(err) => {
                     let _ = ready_tx.send(Err(err));
                     return;
-                }
-            };
-
-            let publish_dirty = |eng: &PocketEngine, area: Area| {
-                if let Ok(mut sf) = frame_for_worker.lock() {
-                    eng.copy_composited(&mut sf.rgba, area);
-                    sf.dirty = sf.dirty.union(area);
-                    COMPLETED_FRAME_GEN.fetch_add(1, Ordering::Release);
                 }
             };
 
@@ -1403,19 +1374,12 @@ pub(crate) fn init_on_current_thread(
                 }
                 match cmd {
                     EngineCmd::Tick { reply } => {
-                        let changed = if let Some(area) = eng.tick_and_composite(&doing) {
-                            publish_dirty(&eng, area);
-                            true
-                        } else {
-                            false
-                        };
+                        let changed = eng.tick_and_composite(&doing).is_some();
                         doing.clear();
                         let _ = reply.send(changed);
                     }
                     EngineCmd::TickAsync => {
-                        if let Some(area) = eng.tick_and_composite(&doing) {
-                            publish_dirty(&eng, area);
-                        }
+                        let _ = eng.tick_and_composite(&doing);
                         doing.clear();
                         TICK_IN_FLIGHT.store(false, Ordering::Release);
                     }
@@ -1521,8 +1485,9 @@ pub(crate) fn copy_latest_rgba(dst: &mut [u8]) -> usize {
     n
 }
 
-/// Packs ONLY the changed rectangle to the front of `dst`, row after row, so C# can hand it to
-/// `Texture2D.SetData` instead of uploading 13.1 MB. `None` when there is nothing new.
+/// Packs the changed rectangle to the front of `dst`, row after row, so C# can hand it to
+/// `Texture2D.SetData`. As many rows as fit: called again until there is nothing new, which
+/// keeps the game's buffer small.
 pub(crate) fn copy_dirty_rgba(dst: &mut [u8], force_full: bool) -> Option<Area> {
     if !INITIALIZED.load(Ordering::Acquire) {
         return None;
@@ -1531,23 +1496,53 @@ pub(crate) fn copy_dirty_rgba(dst: &mut [u8], force_full: bool) -> Option<Area> 
         let guard = WORKER.lock().expect("worker mutex poisoned");
         guard.as_ref().map(|w| Arc::clone(&w.shared_frame))
     }?;
-    let mut guard = sf.lock().ok()?;
-    let area = if force_full { Area::ALL } else { guard.dirty };
-    let row_bytes = area.x1.saturating_sub(area.x0) * 4;
-    if !area.is_empty() {
-        if dst.len() < row_bytes * (area.y1 - area.y0) {
+    // The game does not wait for a page that is being composed: it takes it a frame later.
+    let mut frame = if force_full {
+        sf.lock().ok()?
+    } else {
+        sf.try_lock().ok()?
+    };
+    if force_full {
+        frame.dirty = Area::ALL;
+    }
+    let taken = frame.take_rows(dst);
+    if frame.dirty.is_empty() {
+        CONSUMED_FRAME_GEN.store(
+            COMPLETED_FRAME_GEN.load(Ordering::Acquire),
+            Ordering::Release,
+        );
+    }
+    taken
+}
+
+impl SharedFrame {
+    fn take_rows(&mut self, dst: &mut [u8]) -> Option<Area> {
+        let area = self.dirty;
+        if area.is_empty() {
             return None;
         }
-        for (out, row) in dst.chunks_exact_mut(row_bytes).zip(area.rows()) {
-            out.copy_from_slice(&guard.rgba[row]);
+        let row_bytes = (area.x1 - area.x0) * 4;
+        let rows = (dst.len() / row_bytes).min(area.y1 - area.y0);
+        if rows == 0 {
+            return None;
         }
+        let taken = Area {
+            y1: area.y0 + rows,
+            ..area
+        };
+        for (out, row) in dst.chunks_exact_mut(row_bytes).zip(taken.rows()) {
+            out.copy_from_slice(&self.rgba[row]);
+        }
+        self.dirty = if taken.y1 == area.y1 {
+            Area::NONE
+        } else {
+            Area {
+                y0: taken.y1,
+                ..area
+            }
+        };
+        Some(taken)
     }
-    guard.dirty = Area::NONE;
-    CONSUMED_FRAME_GEN.store(
-        COMPLETED_FRAME_GEN.load(Ordering::Acquire),
-        Ordering::Release,
-    );
-    (!area.is_empty()).then_some(area)
 }
 
 pub(crate) fn send_mouse(x: f32, y: f32, pressed: bool) {
@@ -1592,5 +1587,51 @@ pub(crate) fn shutdown_on_current_thread() {
         if let Some(join) = w.join.take() {
             let _ = join.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pixels_that_differ_are_replaced() {
+        let new: Vec<u8> = (0..20).collect();
+        let mut old = new.clone();
+        assert_eq!(replace_changed(&mut old, &new), None);
+        old[5] = 99;
+        old[13] = 99;
+        assert_eq!(replace_changed(&mut old, &new), Some((1, 3)));
+        assert_eq!(old, new);
+    }
+
+    #[test]
+    fn a_small_buffer_takes_the_changed_rows_in_turns() {
+        let stride = FRAME_W as usize * 4;
+        let dirty = Area {
+            x0: 3,
+            y0: 10,
+            x1: 5,
+            y1: 15,
+        };
+        let mut frame = SharedFrame {
+            rgba: (0..stride * 20).map(|at| (at / stride) as u8).collect(),
+            dirty,
+        };
+        // Room for two rows of two pixels
+        let mut buffer = [0u8; 19];
+        let mut rows = Vec::new();
+        while let Some(area) = frame.take_rows(&mut buffer) {
+            assert_eq!((area.x0, area.x1), (3, 5));
+            for (at, y) in (area.y0..area.y1).enumerate() {
+                assert_eq!(buffer[at * 8..at * 8 + 8], [y as u8; 8]);
+                rows.push(y);
+            }
+        }
+        assert_eq!(rows, [10, 11, 12, 13, 14]);
+
+        frame.dirty = dirty;
+        assert_eq!(frame.take_rows(&mut [0; 7]), None, "Less than a row fits");
+        assert_eq!(frame.dirty, dirty);
     }
 }
