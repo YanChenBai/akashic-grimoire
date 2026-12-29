@@ -39,9 +39,10 @@ public class AkashicPlayer : ModPlayer
 
         AkashicLogSystem.EnterWorld();
         AkashicSaves.EnterWorld();
-        // Pre-warm PocketJS runtime, catalog binary cache, CJK fonts, and first frame in background
+        // Usually under way since the world began to load
         AkashicBridge.PrewarmAsync();
         _lastState = null;
+        _untilFirstSync = 60;
         AkashicBossKills.EnterWorld();
         AkashicOreNetSync.EnterWorld();
         AkashicMapMarks.EnterWorld();
@@ -67,6 +68,8 @@ public class AkashicPlayer : ModPlayer
 
     private string? _lastState;
     private bool _wasOpen;
+    /// <summary>进世界后隔几帧先送一次进度，趁书合着让各页更新好，不拖慢第一次翻开。</summary>
+    private int _untilFirstSync;
 
     public override void PostUpdate()
     {
@@ -79,12 +82,13 @@ public class AkashicPlayer : ModPlayer
             AkashicBridge.PushPlayerPosition();
             AkashicLog.Stop(Part.同步进度, start);
         }
+        else if (_untilFirstSync > 0 && AkashicBridge.IsReady && --_untilFirstSync == 0) SyncGameState(ahead: true);
         _wasOpen = open;
     }
 
-    internal void SyncGameState()
+    internal void SyncGameState(bool ahead = false)
     {
-        if (!AkashicBridge.IsOpen) return;
+        if (!AkashicBridge.IsOpen && !ahead) return;
         var defeated = ModContent.GetInstance<AkashicBossProgress>().ReadDefeated();
         var presentTownNpcs = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < Main.maxNPCs; i++)

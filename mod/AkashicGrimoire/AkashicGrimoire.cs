@@ -53,6 +53,7 @@ public static class AkashicBridge
     private static bool _mismatchReported;
 
     public static bool IsOpen { get; private set; }
+    public static bool IsReady => _initialized;
 
     private static readonly byte[] LogBuffer = new byte[8192];
     /// <summary>按下按键的时刻，等书画出第一帧时算用了多久。</summary>

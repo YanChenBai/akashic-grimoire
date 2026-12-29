@@ -104,6 +104,12 @@ public partial class AkashicOverlaySystem : ModSystem
 
     private void HandleToggle(KeyboardState keyboard)
     {
+        // 模组还在加载时，按键绑定没登记完，一读就出错
+        if (Main.gameMenu)
+        {
+            _toggleKey = default;
+            return;
+        }
         var binding = AkashicGrimoire.ToggleGrimoireKey;
         bool down = false, seen = binding.Current;
         foreach (string name in binding.GetAssignedKeys())

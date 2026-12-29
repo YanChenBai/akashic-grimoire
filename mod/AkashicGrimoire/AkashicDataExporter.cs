@@ -22,14 +22,24 @@ public class AkashicAutoExportSystem : ModSystem
         Ensure();
     }
 
+    /// <summary>
+    /// 单人读地图时、联机收到世界信息后都会来到这里，离进入世界还有几秒到几十秒，正好把书准备好。
+    /// 资料还要重新导出时不能先开引擎，它只读一次文件；那时等进了世界再说。
+    /// </summary>
+    public override void OnWorldLoad()
+    {
+        if (!Main.dedServ && AkashicMonsterExporter.IsCurrent() && AkashicDataExporter.IsCurrent(CatalogPath)) AkashicBridge.PrewarmAsync();
+    }
+
+    private static string CatalogPath => Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "catalog.json");
+
     /// <summary>资料缺了或过期就导出。两份各自处理，一份出错不耽误另一份。返回出错的原因。</summary>
     internal static string? Ensure()
     {
         // 换了模组，物品编号会跟着变，物品和怪物要一起重新导出才对得上
         bool stale = !AkashicMonsterExporter.IsCurrent();
-        string catalog = Path.Combine(AkashicBridge.GetResourceRootDir(), "data", "catalog.json");
         string? error = null;
-        if (stale || !File.Exists(catalog) || !AkashicDataExporter.IsCurrent(catalog))
+        if (stale || !AkashicDataExporter.IsCurrent(CatalogPath))
             Try("物品", () => AkashicDataExporter.ExportFullCatalog().itemCount);
         if (stale) Try("怪物", AkashicMonsterExporter.Export);
         return error;
