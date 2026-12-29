@@ -12,7 +12,8 @@ export interface ModGuide {
   tag: string;
   title: string;
   subtitle: string;
-  modBit: number;
+  /** 它的物品属于哪个模组 */
+  mod: string;
   summary: string;
   steps: GuideStep[];
 }
@@ -23,7 +24,7 @@ export const MOD_GUIDES: readonly ModGuide[] = [
     tag: "仓储与合成",
     title: "魔法存储（全中文手册与合成直达）",
     subtitle: "Magic Storage",
-    modBit: 1 << 3,
+    mod: "MagicStorage",
     summary:
       "彻底告别翻几十个箱子！把所有物品集中存进电子网络，支持拼音搜索、直接调用仓库材料一键合成，以及全图远程存取。下方所有物品均可直接点击查看完整合成树。",
     steps: [
@@ -58,7 +59,7 @@ export const MOD_GUIDES: readonly ModGuide[] = [
     tag: "护肝与建造",
     title: "更好的体验（护肝神器与物品直达）",
     subtitle: "Quality of Terraria (ImproveGame)",
-    modBit: 1 << 4,
+    mod: "ImproveGame",
     summary:
       "内置一键建平台、一键建筑魔杖、大背包、自动 Buff 药水袋与无限召唤物。大幅减少重复搭场地和整理背包的时间。",
     steps: [
@@ -81,7 +82,7 @@ export const MOD_GUIDES: readonly ModGuide[] = [
     tag: "职业与平衡",
     title: "灾厄 × 瑟银 平衡联动包（手动汉化说明）",
     subtitle: "Ragnarok + WHummus + Thrower Unification + Bard/Healer",
-    modBit: 1 << 1,
+    mod: "RagnarokMod",
     summary:
       "Ragnarok 与 Thrower Unification 将瑟银的投手/吟游诗人/牧师职业无缝接入灾厄全流程，并统一了伤害倍率与月后毕业路线。",
     steps: [
@@ -104,7 +105,7 @@ export const MOD_GUIDES: readonly ModGuide[] = [
     tag: "战斗与工具",
     title: "战斗与辅助小模组（汉化速查）",
     subtitle: "Equipment Reforge / Summoners / Wing Slot / Boss Checklist",
-    modBit: 1 << 0,
+    mod: "Vanilla",
     summary:
       "整合了专属翅膀饰品栏、召唤师辅助指令、快速重铸与 Boss 进度追踪，配合本魔典 F6 / K 快捷键可随时在游戏内查阅合成树。",
     steps: [

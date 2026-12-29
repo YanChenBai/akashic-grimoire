@@ -211,12 +211,14 @@ export interface OreScanSummary {
 interface NativeAkashicApi {
   search(
     query: string,
-    modsMask: number,
+    mods: string[],
     category: string,
     offset: number,
     limit: number,
     classFilter?: string,
   ): string;
+  itemMods?(): string;
+  monsterMods?(): string;
   detail(id: string): string;
   findByName(name: string): string;
   lookup(name: string): string[];
@@ -225,7 +227,7 @@ interface NativeAkashicApi {
   pickaxes(ores: string[]): string;
   bindSprite(image: number, key: number, fallback: number): void;
   glyphs(slot: number, size: number, bold: boolean, chars: string): Uint8Array;
-  monsterSearch?(query: string, modsMask: number, kind: MonsterKind, limit: number): string;
+  monsterSearch?(query: string, mods: string[], kind: MonsterKind, limit: number): string;
   monster?(id: string): string;
   droppers?(itemType: number): string;
   monsterNamed?(name: string): string;
@@ -290,9 +292,19 @@ export function filterPointer() {
   return api()?.filterPointer?.();
 }
 
+/** 一个模组的内部名，和它有几件。 */
+export interface ModCount {
+  id: string;
+  count: number;
+}
+/** 有物品、有怪物的模组：书里介绍过的在前，其余按数量排。 */
+export const getItemMods = () => JSON.parse(api()?.itemMods?.() ?? "[]") as ModCount[];
+export const getMonsterMods = () => JSON.parse(api()?.monsterMods?.() ?? "[]") as ModCount[];
+
+/** `mods` 是模组内部名，空着就是不限。 */
 export function searchItems(
   query: string,
-  modsMask: number,
+  mods: readonly string[],
   category: string,
   offset: number,
   limit: number,
@@ -301,7 +313,7 @@ export function searchItems(
   const host = api();
   if (!host) return { total: 0, items: [] };
   try {
-    return JSON.parse(host.search(query, modsMask, category, offset, limit, classFilter)) as SearchResponse;
+    return JSON.parse(host.search(query, [...mods], category, offset, limit, classFilter)) as SearchResponse;
   } catch {
     return { total: 0, items: [] };
   }
@@ -358,8 +370,8 @@ function spans(flat: readonly number[]): Map<number, Set<number>> {
   return found;
 }
 
-export const searchMonsters = (query: string, modsMask: number, kind: MonsterKind, limit: number) =>
-  JSON.parse(api()?.monsterSearch?.(query, modsMask, kind, limit) ?? '{"total":0,"items":[]}') as { total: number; items: MonsterHit[] };
+export const searchMonsters = (query: string, mods: readonly string[], kind: MonsterKind, limit: number) =>
+  JSON.parse(api()?.monsterSearch?.(query, [...mods], kind, limit) ?? '{"total":0,"items":[]}') as { total: number; items: MonsterHit[] };
 export const getMonster = (id: string) => JSON.parse(api()?.monster?.(id) ?? "null") as MonsterDetail | null;
 export const getDroppers = (itemType: number) => JSON.parse(api()?.droppers?.(itemType) ?? "[]") as (MonsterHit & DropTerms)[];
 /** 按完整名字找怪物。 */

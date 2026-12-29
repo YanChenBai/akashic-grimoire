@@ -118,7 +118,7 @@ def verify_filters():
     tick()
     opened = frame("catalog-popover")
     # The catalog must not reflow when the anchored menu opens.
-    for area in [(154, 220, 1060, 1360), (1320, 220, 2000, 1360)]:
+    for area in [(154, 220, 1030, 1360), (1480, 220, 2000, 1360)]:
         assert same(before, opened, area)
     click(590, 171)
     click(590, 200)

@@ -1,4 +1,4 @@
-// 模组分组与标记。导出数据里的 modKey 只有这五种。
+// 模组分组与标记。书里写好的内容只分这五种；物品和怪物按各自的模组名分，装了什么就有什么。
 
 export type ModKey = "vanilla" | "calamity" | "thorium" | "magicstorage" | "other";
 
@@ -55,11 +55,9 @@ const MOD_NAMES: Record<string, { label: string; key: ModKey }> = {
   TransferAnchor: { label: "传送锚", key: "other" },
 };
 
-/** 按物品 id 得到来源标记，没收录的模组直接显示它的名字。 */
 const styles = new Map<string, ModStyle>();
-/** 同一个模组总是同一个对象，标签不会无谓重画。 */
-export function itemMod(id: string): ModStyle {
-  const mod = id.slice(0, id.indexOf(":"));
+/** 按模组名得到来源标记，没收录的模组直接显示它的名字。同一个模组总是同一个对象，标签不会无谓重画。 */
+export function modNamed(mod: string): ModStyle {
   let style = styles.get(mod);
   if (!style) {
     const known = MOD_NAMES[mod];
@@ -67,3 +65,5 @@ export function itemMod(id: string): ModStyle {
   }
   return style;
 }
+/** 物品和怪物的 id 是“模组名:名字”。 */
+export const itemMod = (id: string): ModStyle => modNamed(id.slice(0, id.indexOf(":")));

@@ -165,8 +165,23 @@ pub(crate) struct ItemDetail {
 
 type CharIndex = HashMap<char, Vec<u32>>;
 type BigramIndex = HashMap<[u8; 2], Vec<u32>>;
-/// Pre-indexed item positions by `[mod_slot 0..5][cat_slot 0..5]` (`cat_slot 0` = all categories).
-type ModCatBuckets = [[Vec<u32>; 5]; 5];
+/// A mod that adds something, and how much.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct ModCount {
+    pub id: String,
+    pub count: usize,
+}
+
+/// Which mod every item comes from. Any mod that adds items has its own group here,
+/// known to the book or not.
+#[derive(Default)]
+struct ModIndex {
+    mods: Vec<ModCount>,
+    /// Position in `mods` of each item's mod.
+    of_item: Vec<u32>,
+    /// Item positions of each mod by `cat_slot` (`0` = all categories).
+    buckets: Vec<[Vec<u32>; 5]>,
+}
 /// Pre-indexed item positions by class (`0..7`: melee..healer) for instant class filter clicks.
 type ClassBuckets = [Vec<u32>; 7];
 /// Pre-indexed item positions by single ASCII alphanumeric (`0-9`, `a-z`) for instant 1-letter search.
@@ -187,14 +202,14 @@ pub(crate) struct Catalog {
     bigram_index: BigramIndex,
     /// Inverted index: single ASCII alphanumeric (`0-9`, `a-z`) -> sorted item indices.
     ascii_char_index: AsciiCharIndex,
-    /// Pre-grouped indices for O(limit) empty-query mod/category toggles.
-    mod_cat_buckets: ModCatBuckets,
+    /// Grouped by mod for O(limit) empty-query mod/category toggles.
+    by_mod: ModIndex,
     /// Pre-grouped indices for instant empty-query class filtering.
     class_buckets: ClassBuckets,
 }
 
 const CACHE_MAGIC: &[u8; 8] = b"AKCAT001";
-const CACHE_VERSION: u32 = 5;
+const CACHE_VERSION: u32 = 6;
 
 impl Catalog {
     pub(crate) fn load_from_resource_root(resource_root: &Path) -> Self {
@@ -220,12 +235,7 @@ impl Catalog {
         let mut by_id = HashMap::with_capacity(raw.items.len());
 
         for r in raw.items {
-            if r.name.starts_with("Config//")
-                || r.name.starts_with("Error//")
-                || r.name.starts_with("Meta//")
-                || r.name.starts_with("ItemName.Fake_newchest")
-                || r.en_name.ends_with("Dummy")
-            {
+            if is_placeholder(&r, raw.recipes.contains_key(&r.id)) {
                 continue;
             }
             if by_id.contains_key(&r.id) {
@@ -280,7 +290,7 @@ impl Catalog {
         }
 
         let (char_index, bigram_index, ascii_char_index) = build_inverted_index(&items);
-        let mod_cat_buckets = build_mod_cat_buckets(&items);
+        let by_mod = ModIndex::new(&items);
         let class_buckets = build_class_buckets(&items);
 
         let catalog = Self {
@@ -293,7 +303,7 @@ impl Catalog {
             char_index,
             bigram_index,
             ascii_char_index,
-            mod_cat_buckets,
+            by_mod,
             class_buckets,
         };
 
@@ -386,12 +396,6 @@ impl Catalog {
 
         for bucket in &self.ascii_char_index {
             write_u32_slice(&mut buf, bucket);
-        }
-
-        for mod_row in &self.mod_cat_buckets {
-            for bucket in mod_row {
-                write_u32_slice(&mut buf, bucket);
-            }
         }
 
         for bucket in &self.class_buckets {
@@ -542,19 +546,13 @@ impl Catalog {
             *bucket = rd.read_u32_vec()?;
         }
 
-        let mut mod_cat_buckets: ModCatBuckets = Default::default();
-        for mod_row in &mut mod_cat_buckets {
-            for bucket in mod_row {
-                *bucket = rd.read_u32_vec()?;
-            }
-        }
-
         let mut class_buckets: ClassBuckets = Default::default();
         for bucket in &mut class_buckets {
             *bucket = rd.read_u32_vec()?;
         }
 
         Some(Self {
+            by_mod: ModIndex::new(&items),
             items,
             by_id,
             by_name: OnceLock::new(),
@@ -564,7 +562,6 @@ impl Catalog {
             char_index,
             bigram_index,
             ascii_char_index,
-            mod_cat_buckets,
             class_buckets,
         })
     }
@@ -580,7 +577,7 @@ impl Catalog {
             char_index: HashMap::new(),
             bigram_index: HashMap::new(),
             ascii_char_index: std::array::from_fn(|_| Vec::new()),
-            mod_cat_buckets: Default::default(),
+            by_mod: ModIndex::default(),
             class_buckets: Default::default(),
         }
     }
@@ -588,19 +585,21 @@ impl Catalog {
     /// Searches all items using Chinese, English, full Pinyin, Pinyin initials, and full-text
     /// tooltip keywords (`summary_lower`), plus optional class filtering (`all` or class key).
     /// Name/pinyin matches are always ranked ahead of tooltip-only matches.
+    /// `mods` are mod names as in item ids; none means every mod.
     pub(crate) fn search(
         &self,
         query: &str,
-        mods_mask: u32,
+        mods: &[String],
         category: &str,
         class_filter: &str,
         offset: usize,
         limit: usize,
     ) -> SearchResponse {
         let q = query.trim().to_lowercase();
+        let wanted = self.by_mod.wanted(mods);
         let has_class = !class_filter.is_empty() && class_filter != "all";
         if q.is_empty() && !has_class {
-            return self.search_by_buckets(mods_mask, category, offset, limit);
+            return self.search_by_buckets(&wanted, category, offset, limit);
         }
 
         let q_nospace: String = q.chars().filter(|c| !c.is_whitespace()).collect();
@@ -612,7 +611,7 @@ impl Catalog {
 
         let mut visit = |idx: usize| {
             let it = &self.items[idx];
-            if (mods_mask & mod_bit(it.mod_key)) == 0 {
+            if !wanted[self.by_mod.of_item[idx] as usize] {
                 return;
             }
             if category != "all" && it.category != category {
@@ -670,28 +669,19 @@ impl Catalog {
     /// O(offset + limit) k-way merge across the enabled `(mod, category)` buckets.
     fn search_by_buckets(
         &self,
-        mods_mask: u32,
+        wanted: &[bool],
         category: &str,
         offset: usize,
         limit: usize,
     ) -> SearchResponse {
         let cat_idx = category_slot(category);
-        let mut active: [&[u32]; 5] = [&[]; 5];
-        let mut active_len = 0usize;
-        let mut total = 0usize;
+        let active: Vec<&[u32]> = (self.by_mod.buckets.iter().zip(wanted))
+            .filter(|(buckets, wanted)| **wanted && !buckets[cat_idx].is_empty())
+            .map(|(buckets, _)| buckets[cat_idx].as_slice())
+            .collect();
+        let total = active.iter().map(|slice| slice.len()).sum();
 
-        for (mod_idx, buckets) in self.mod_cat_buckets.iter().enumerate() {
-            if (mods_mask & (1u32 << mod_idx)) != 0 {
-                let slice = buckets[cat_idx].as_slice();
-                if !slice.is_empty() {
-                    total += slice.len();
-                    active[active_len] = slice;
-                    active_len += 1;
-                }
-            }
-        }
-
-        if limit == 0 || offset >= total || active_len == 0 {
+        if limit == 0 || offset >= total {
             return SearchResponse {
                 total,
                 items: Vec::new(),
@@ -699,8 +689,7 @@ impl Catalog {
         }
 
         // Single enabled mod bucket: direct O(limit) slice without k-way merge
-        if active_len == 1 {
-            let slice = active[0];
+        if let [slice] = active[..] {
             let end = (offset + limit).min(slice.len());
             let items = slice[offset..end]
                 .iter()
@@ -710,7 +699,7 @@ impl Catalog {
         }
 
         // K-way merge preserving canonical catalog index order, stopping after offset + limit
-        let mut cursors = [0usize; 5];
+        let mut cursors = vec![0usize; active.len()];
         let mut hits = Vec::with_capacity(limit.min(64));
         let mut seen = 0usize;
         let target = offset.saturating_add(limit);
@@ -718,14 +707,12 @@ impl Catalog {
         while seen < target {
             let mut best_k = usize::MAX;
             let mut best_idx = u32::MAX;
-            for k in 0..active_len {
-                let c = cursors[k];
-                if c < active[k].len() {
-                    let v = active[k][c];
-                    if v < best_idx {
-                        best_idx = v;
-                        best_k = k;
-                    }
+            for (k, slice) in active.iter().enumerate() {
+                if let Some(&v) = slice.get(cursors[k])
+                    && v < best_idx
+                {
+                    best_idx = v;
+                    best_k = k;
                 }
             }
             if best_k == usize::MAX {
@@ -739,6 +726,11 @@ impl Catalog {
         }
 
         SearchResponse { total, items: hits }
+    }
+
+    /// Every mod with items: the ones the book covers first, then by number of items.
+    pub(crate) fn mods(&self) -> &[ModCount] {
+        &self.by_mod.mods
     }
 
     /// Intersects the rarest pre-sorted posting lists covering `(q, q_nospace, class_slice)` so
@@ -1040,17 +1032,7 @@ pub(crate) fn compute_pinyin(text: &str) -> (String, String) {
     (full, initials)
 }
 
-pub(crate) fn mod_bit(mod_key: &str) -> u32 {
-    match mod_key {
-        "vanilla" => 1 << 0,
-        "calamity" => 1 << 1,
-        "thorium" => 1 << 2,
-        "magicstorage" => 1 << 3,
-        _ => 1 << 4,
-    }
-}
-
-pub(crate) fn normalize_mod(m: &str, mod_name: &str) -> (&'static str, &'static str) {
+fn normalize_mod(m: &str, mod_name: &str) -> (&'static str, &'static str) {
     let mn = mod_name.to_ascii_lowercase();
     if mn == "magicstorage" || m == "magicstorage" {
         return ("magicstorage", "魔储");
@@ -1447,18 +1429,71 @@ impl<'a> BinReader<'a> {
     }
 }
 
-fn build_mod_cat_buckets(items: &[CatalogItem]) -> ModCatBuckets {
-    let mut buckets: ModCatBuckets = Default::default();
-    for (i, it) in items.iter().enumerate() {
-        let idx = i as u32;
-        let ms = mod_slot(it.mod_key);
-        let cs = category_slot(it.category);
-        buckets[ms][0].push(idx);
-        if cs > 0 {
-            buckets[ms][cs].push(idx);
+/// Counts by mod name: the ones the book covers first, then the largest.
+pub(crate) fn count_mods<'a>(owners: impl Iterator<Item = &'a str>) -> Vec<ModCount> {
+    const COVERED: [&str; 4] = ["Vanilla", "CalamityMod", "ThoriumMod", "MagicStorage"];
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for owner in owners {
+        *counts.entry(owner).or_default() += 1;
+    }
+    let mut mods: Vec<ModCount> = counts
+        .into_iter()
+        .map(|(id, count)| ModCount {
+            id: id.to_owned(),
+            count,
+        })
+        .collect();
+    let place = |id: &str| COVERED.iter().position(|known| *known == id).unwrap_or(4);
+    mods.sort_unstable_by(|a, b| {
+        (place(&a.id).cmp(&place(&b.id)))
+            .then(b.count.cmp(&a.count))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    mods
+}
+
+/// Item ids are `Mod:Item`.
+fn owner(id: &str) -> &str {
+    id.split_once(':').map_or(id, |(owner, _)| owner)
+}
+
+impl ModIndex {
+    fn new(items: &[CatalogItem]) -> Self {
+        let mods = count_mods(items.iter().map(|it| owner(&it.id)));
+        let slots: HashMap<&str, usize> = (mods.iter().enumerate())
+            .map(|(slot, one)| (one.id.as_str(), slot))
+            .collect();
+        let mut of_item = Vec::with_capacity(items.len());
+        let mut buckets: Vec<[Vec<u32>; 5]> = vec![Default::default(); mods.len()];
+        for (i, it) in items.iter().enumerate() {
+            let slot = slots[owner(&it.id)];
+            of_item.push(slot as u32);
+            buckets[slot][0].push(i as u32);
+            buckets[slot][category_slot(it.category)].push(i as u32);
+        }
+        Self {
+            mods,
+            of_item,
+            buckets,
         }
     }
-    buckets
+
+    /// Which of `mods` to show; naming none shows all.
+    fn wanted(&self, names: &[String]) -> Vec<bool> {
+        (self.mods.iter())
+            .map(|one| names.is_empty() || names.contains(&one.id))
+            .collect()
+    }
+}
+
+/// Items a mod registers only to draw an icon or a menu. A training dummy is a real item,
+/// which shows in it having a recipe or a place to get it.
+fn is_placeholder(item: &RawItem, has_recipe: bool) -> bool {
+    ["Config//", "Error//", "Meta//", "ItemName.Fake_newchest"]
+        .iter()
+        .any(|start| item.name.starts_with(start))
+        || item.en_name == "ShellphoneDummy"
+        || (item.en_name.ends_with("Dummy") && !has_recipe && item.sources.is_empty())
 }
 
 fn build_class_buckets(items: &[CatalogItem]) -> ClassBuckets {
@@ -1585,7 +1620,7 @@ mod tests {
             },
         );
         let (char_index, bigram_index, ascii_char_index) = build_inverted_index(&items);
-        let mod_cat_buckets = build_mod_cat_buckets(&items);
+        let by_mod = ModIndex::new(&items);
         let class_buckets = build_class_buckets(&items);
         let cat = Catalog {
             items,
@@ -1597,9 +1632,11 @@ mod tests {
             char_index,
             bigram_index,
             ascii_char_index,
-            mod_cat_buckets,
+            by_mod,
             class_buckets,
         };
+        let vanilla = ["Vanilla".to_owned()];
+        let calamity = ["CalamityMod".to_owned()];
 
         for q in [
             "z",
@@ -1611,31 +1648,28 @@ mod tests {
             "tdj",
             "吸血",
         ] {
-            let res = cat.search(q, 0b11111, "all", "all", 0, 10);
+            let res = cat.search(q, &[], "all", "all", 0, 10);
             assert_eq!(res.total, 1, "query {q} should match Zenith");
         }
-        assert_eq!(cat.search("", 0b00001, "weapon", "melee", 0, 10).total, 1);
-        assert_eq!(cat.search("", 0b00001, "weapon", "mage", 0, 10).total, 0);
-        assert_eq!(cat.search("", 0b00010, "all", "all", 0, 10).total, 0);
-        assert_eq!(cat.search("zzz", 0b11111, "all", "all", 0, 10).total, 0);
+        assert_eq!(cat.search("", &vanilla, "weapon", "melee", 0, 10).total, 1);
+        assert_eq!(cat.search("", &vanilla, "weapon", "mage", 0, 10).total, 0);
+        assert_eq!(cat.search("", &calamity, "all", "all", 0, 10).total, 0);
+        assert_eq!(cat.search("zzz", &[], "all", "all", 0, 10).total, 0);
 
         let cache = std::env::temp_dir().join("akashic_catalog_test_cache.bin");
         cat.save_binary_cache(&cache, 1234, 5678)
             .expect("save binary cache");
         let reloaded =
             Catalog::load_binary_cache(&cache, 1234, 5678).expect("reload matching binary cache");
-        assert_eq!(
-            reloaded.search("tdj", 0b11111, "all", "all", 0, 10).total,
-            1
-        );
+        assert_eq!(reloaded.search("tdj", &[], "all", "all", 0, 10).total, 1);
         assert_eq!(
             reloaded
-                .search("吸血", 0b11111, "all", "melee", 0, 10)
+                .search("吸血", &vanilla, "all", "melee", 0, 10)
                 .total,
             1
         );
         assert_eq!(
-            reloaded.search("", 0b00001, "weapon", "all", 0, 10).total,
+            reloaded.search("", &vanilla, "weapon", "all", 0, 10).total,
             1
         );
         let detail = reloaded.detail("Vanilla:Zenith").expect("detail zenith");
@@ -1644,5 +1678,47 @@ mod tests {
         assert_eq!(detail.sources[1].kind, "boss");
         assert!(Catalog::load_binary_cache(&cache, 9999, 5678).is_none());
         let _ = fs::remove_file(&cache);
+    }
+
+    #[test]
+    fn a_mod_the_book_does_not_know_has_its_own_group() {
+        let root = std::env::temp_dir().join("akashic_catalog_mods");
+        fs::create_dir_all(root.join("data")).unwrap();
+        let _ = fs::remove_file(root.join("data/catalog.cache.bin"));
+        let item = |id: &str, name: &str| {
+            let (owner, en_name) = id.split_once(':').unwrap();
+            serde_json::json!({"id": id, "type": 1, "name": name, "enName": en_name,
+                "mod": "other", "modName": owner, "category": "tool"})
+        };
+        let json = serde_json::json!({
+            "items": [
+                item("Unheard:Wand", "魔杖"),
+                item("ImproveGame:Dummy", "稻草人"),
+                item("ImproveGame:AddIconDummy", "Add Icon Dummy"),
+                item("ImproveGame:Wand", "构造魔杖"),
+                item("Vanilla:1", "铁镐"),
+            ],
+            "recipes": {"ImproveGame:Dummy": {"station": "", "ingredients": []}}
+        });
+        fs::write(root.join("data/catalog.json"), json.to_string()).unwrap();
+        // The second time comes from the cache.
+        for _ in 0..2 {
+            let catalog = Catalog::load_from_resource_root(&root);
+            let mods: Vec<_> = (catalog.mods().iter())
+                .map(|one| (one.id.as_str(), one.count))
+                .collect();
+            assert_eq!(mods, [("Vanilla", 1), ("ImproveGame", 2), ("Unheard", 1)]);
+            let names = |query: &str, mods: &[&str]| -> Vec<String> {
+                let mods: Vec<String> = mods.iter().map(|one| (*one).to_owned()).collect();
+                (catalog.search(query, &mods, "all", "all", 0, 10).items)
+                    .into_iter()
+                    .map(|hit| hit.name)
+                    .collect()
+            };
+            assert_eq!(names("", &["ImproveGame"]), ["稻草人", "构造魔杖"]);
+            assert_eq!(names("魔杖", &["Unheard", "Vanilla"]), ["魔杖"]);
+            assert_eq!(names("", &[]).len(), 4);
+            assert!(names("", &["NotInstalled"]).is_empty());
+        }
     }
 }

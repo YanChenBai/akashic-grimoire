@@ -19,7 +19,7 @@ function Guide(props: { guide: ModGuide }) {
     playClick();
     batch(() => {
       app.items.refilter(() => {
-        app.setSources(guide.modBit);
+        app.setSources([guide.mod]);
         app.setCategory("all");
         app.setClassFilter("all");
       });

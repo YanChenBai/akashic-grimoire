@@ -9,7 +9,9 @@ import {
   findItemIdByName,
   getDroppers,
   getItemDetail,
+  getItemMods,
   getMonster,
+  getMonsterMods,
   getOreScanSummary,
   itemRef,
   loadTrackedGoals,
@@ -53,14 +55,13 @@ import { prefetchFonts } from "./fonts.ts";
 import { linkOf } from "./links.ts";
 import { createSearchRows, createTrail } from "./rows.ts";
 import { mapCenter, mapZoomLevel } from "./mapGesture.ts";
-import type { NpcMod, PlayMod } from "./mods.ts";
+import type { ModKey, NpcMod, PlayMod } from "./mods.ts";
 
 /** 书签从左到右的顺序，Ctrl+Tab 也按它切换。 */
 export const TAB_IDS = ["items", "monsters", "flows", "classes", "guides", "ores", "npcs", "tracker", "events"] as const;
 export type TabId = typeof TAB_IDS[number];
 export type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
 export type ClassFilterId = "all" | "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
-export type FilterId = "source" | "category" | "class";
 export type EventKind = "look" | "boss" | "home" | "scan";
 
 export interface EventRecord {
@@ -78,7 +79,6 @@ export interface EventRecord {
   rank?: number;
 }
 
-export const ALL_SOURCES = 0b11111;
 /** 占卜结束由游戏通知；一直没回应时，20 秒后恢复按钮。 */
 const SCAN_TIMEOUT = 1200;
 const MAX_EVENTS = 60;
@@ -110,9 +110,9 @@ function createTable<T>() {
 
 export const app = createRoot(() => {
   const [tab, showTab] = createSignal<TabId>("items");
-  /** 筛选菜单属于图鉴页，离开时一起收起，否则游戏会以为它还开着。 */
+  /** 下拉框属于当前页，离开时一起收起，否则游戏会以为它还开着。 */
   const setTab = (next: TabId) => {
-    if (next !== "items" && menu()) setMenu(null);
+    if (next !== tab() && menu()) setMenu(null);
     showTab(next);
     setPage(next);
   };
@@ -126,13 +126,16 @@ export const app = createRoot(() => {
   };
 
   // ---------- 图鉴 ----------
-  const [sources, setSources] = createSignal(ALL_SOURCES);
+  /** 只看这些模组的物品，空着是全部 */
+  const [sources, setSources] = createSignal<readonly string[]>([], { equals: same });
+  const itemMods = getItemMods();
   const [category, setCategory] = createSignal<CatId>("all");
   const [classFilter, setClassFilter] = createSignal<ClassFilterId>("all");
-  const [menu, showMenu] = createSignal<FilterId | null>(null);
+  /** 打开着的下拉框 */
+  const [menu, showMenu] = createSignal<string | null>(null);
   let detailScroll: ScrollHandle | undefined;
 
-  const setMenu = (id: FilterId | null) => {
+  const setMenu = (id: string | null) => {
     setFilterOpen(id !== null);
     showMenu(id);
   };
@@ -163,13 +166,10 @@ export const app = createRoot(() => {
   const droppers = createMemo(() => getDroppers(detail()?.itemType ?? 0));
 
   // ---------- 怪物 ----------
-  const [monsterMask, setMonsterMask] = createSignal(ALL_SOURCES);
+  const [monsterSources, setMonsterSources] = createSignal<readonly string[]>([], { equals: same });
   const [monsterKind, setMonsterKind] = createSignal<MonsterKind>("all");
-  const monsters = createSearchRows((query, limit) => searchMonsters(query, monsterMask(), monsterKind(), limit));
-  /** 真的有怪物的来源，没装或没加怪物的模组不占位置 */
-  const monsterMods = createMemo(() => (["vanilla", "calamity", "thorium", "magicstorage", "other"] as const)
-    .map((key, index) => [key, 1 << index] as const)
-    .filter(([, bit]) => searchMonsters("", bit, "all", 0).total > 0));
+  const monsters = createSearchRows((query, limit) => searchMonsters(query, monsterSources(), monsterKind(), limit));
+  const monsterMods = getMonsterMods();
   const monsterTrail = createTrail(monsters.rows()[0]?.id ?? "");
   const monsterId = nextFrame(monsterTrail.current, () => true);
   const monster = createMemo(() => getMonster(monsterId()));
@@ -287,7 +287,7 @@ export const app = createRoot(() => {
   const [friendCount, setFriendCount] = createSignal(0);
   const [scanning, setScanning] = createSignal(false);
   const [oreMode, setOreMode] = createSignal<OreMode>("ores");
-  const [oreMod, setOreMod] = createSignal<"all" | PlayMod>("all");
+  const [oreMod, setOreMod] = createSignal<"all" | ModKey>("all");
   const [oreId, setOreId] = createSignal("");
   const [focused, setFocused] = createSignal(-1);
   const [view, applyView] = createSignal({ zoom: 1, x: 0.5, y: 0.5 });
@@ -369,7 +369,7 @@ export const app = createRoot(() => {
     playClick();
     batch(() => {
       monsters.find(placesOf(id)[0] ?? "", () => {
-        setMonsterMask(ALL_SOURCES);
+        setMonsterSources([]);
         setMonsterKind("all");
       });
       setTab("monsters");
@@ -643,7 +643,7 @@ export const app = createRoot(() => {
         else if (town || link?.kind === "npc") openNpc(town || link!.target);
         else {
           // 不同模组有同名怪，先找它自己模组的
-          const same = searchMonsters(name, ALL_SOURCES, "all", 40).items.find((one) => one.name === name && one.id.startsWith(`${mod}:`));
+          const same = searchMonsters(name, [], "all", 40).items.find((one) => one.name === name && one.id.startsWith(`${mod}:`));
           const found = same ?? monsterNamed(name);
           if (found) openMonster(found.id);
           else say(`书里没有「${name}」的条目`);
@@ -713,9 +713,9 @@ export const app = createRoot(() => {
 
   return {
     start, warm, tab, switchTab, toast, say,
-    items, sources, setSources, category, setCategory, classFilter, setClassFilter, menu, setMenu,
+    items, itemMods, sources, setSources, category, setCategory, classFilter, setClassFilter, menu, setMenu,
     selectedId, detailId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
-    monsters, monsterMods, monsterMask, setMonsterMask, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
+    monsters, monsterMods, monsterSources, setMonsterSources, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
     modVersion, defeated: () => defeated, worldDefeated: () => worldDefeated, toggleStamp, enabledMods, presentNpcs: () => presentNpcs, bestPick, events, setEvents,
     flowId, setFlowId, flowMods, setFlowMods, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,

@@ -4,7 +4,7 @@ use std::{collections::HashMap, fs, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::{Catalog, compute_pinyin, mod_bit, normalize_mod};
+use crate::catalog::{Catalog, ModCount, compute_pinyin, count_mods};
 
 #[derive(Debug, Default, Deserialize)]
 struct RawMonsters {
@@ -89,7 +89,6 @@ pub(crate) struct DropTerms {
 
 struct Monster {
     raw: RawMonster,
-    mod_key: &'static str,
     name_lower: String,
     en_lower: String,
     pinyin: String,
@@ -184,7 +183,6 @@ impl Monsters {
             }
             let (pinyin, initials) = compute_pinyin(&raw.name);
             all.list.push(Monster {
-                mod_key: normalize_mod("", &raw.r#mod).0,
                 name_lower: raw.name.to_lowercase(),
                 en_lower: raw.en_name.to_lowercase(),
                 pinyin,
@@ -210,11 +208,17 @@ impl Monsters {
         }
     }
 
+    /// Every mod with monsters, ordered like [`Catalog::mods`].
+    pub(crate) fn mods(&self) -> Vec<ModCount> {
+        count_mods(self.list.iter().map(|monster| monster.raw.r#mod.as_str()))
+    }
+
     /// Finds by Chinese or English name, pinyin or initials; then by habitat or description.
+    /// Naming no mod searches all of them.
     pub(crate) fn search(
         &self,
         query: &str,
-        mods_mask: u32,
+        mods: &[String],
         kind: &str,
         limit: usize,
     ) -> MonsterResults<'_> {
@@ -223,7 +227,7 @@ impl Monsters {
         let mut named = Vec::new();
         let mut mentioned = Vec::new();
         for (at, monster) in self.list.iter().enumerate() {
-            if mods_mask & mod_bit(monster.mod_key) == 0
+            if !(mods.is_empty() || mods.contains(&monster.raw.r#mod))
                 || (kind == "boss" && !monster.raw.boss)
                 || (kind == "normal" && monster.raw.boss)
             {
@@ -336,9 +340,9 @@ mod tests {
         Monsters::new(serde_json::from_value::<RawMonsters>(raw).unwrap().monsters)
     }
 
-    fn ids(monsters: &Monsters, query: &str, mask: u32, kind: &str) -> Vec<String> {
+    fn ids(monsters: &Monsters, query: &str, mods: &[String], kind: &str) -> Vec<String> {
         monsters
-            .search(query, mask, kind, 10)
+            .search(query, mods, kind, 10)
             .items
             .iter()
             .map(|hit| hit.id.to_owned())
@@ -349,10 +353,12 @@ mod tests {
     fn search_covers_names_pinyin_habitat_and_filters() {
         let all = monsters();
         for query in ["僵", "jiangshi", "zombie", "地表", "夜里"] {
-            assert_eq!(ids(&all, query, u32::MAX, "all"), ["Vanilla:3"], "{query}");
+            assert_eq!(ids(&all, query, &[], "all"), ["Vanilla:3"], "{query}");
         }
-        assert_eq!(ids(&all, "", u32::MAX, "boss"), ["CalamityMod:Crab"]);
-        assert_eq!(ids(&all, "", mod_bit("vanilla"), "all"), ["Vanilla:3"]);
+        assert_eq!(ids(&all, "", &[], "boss"), ["CalamityMod:Crab"]);
+        let vanilla = ["Vanilla".to_owned()];
+        assert_eq!(ids(&all, "", &vanilla, "all"), ["Vanilla:3"]);
+        assert_eq!(all.mods().len(), 2);
     }
 
     #[test]

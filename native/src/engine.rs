@@ -441,13 +441,13 @@ impl Guest for AkashicGuest {
                 api.set("unseen", Function::new(ctx.clone(), unseen)?)?;
             }
 
-            // search(query, modsMask, category, offset, limit, classFilter?) -> JSON string
+            // search(query, mods, category, offset, limit, classFilter?) -> JSON string
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(
                     ctx.clone(),
                     move |query: String,
-                          mods_mask: u32,
+                          mods: Vec<String>,
                           category: String,
                           offset: u32,
                           limit: u32,
@@ -456,7 +456,7 @@ impl Guest for AkashicGuest {
                         let cls = class_filter.0.as_deref().unwrap_or("all");
                         let res = b.borrow().catalog.search(
                             &query,
-                            mods_mask,
+                            &mods,
                             &category,
                             cls,
                             offset as usize,
@@ -467,6 +467,16 @@ impl Guest for AkashicGuest {
                     },
                 )?;
                 api.set("search", f)?;
+            }
+
+            // itemMods(), monsterMods() -> JSON [{id, count}]
+            {
+                let b = Rc::clone(&bridge);
+                let items = move || to_json(&b.borrow().catalog.mods());
+                api.set("itemMods", Function::new(ctx.clone(), items)?)?;
+                let b = Rc::clone(&bridge);
+                let monsters = move || to_json(&b.borrow().monsters.mods());
+                api.set("monsterMods", Function::new(ctx.clone(), monsters)?)?;
             }
 
             // detail(id) -> JSON string
@@ -557,13 +567,14 @@ impl Guest for AkashicGuest {
                 api.set("topGlyphChars", f)?;
             }
 
-            // monsterSearch(query, modsMask, kind, limit), monster(id), droppers(itemType) -> JSON
+            // monsterSearch(query, mods, kind, limit), monster(id), droppers(itemType) -> JSON
             {
                 let b = Rc::clone(&bridge);
-                let search = move |query: String, mask: u32, kind: String, limit: u32| -> String {
-                    let b = b.borrow();
-                    to_json(&b.monsters.search(&query, mask, &kind, limit as usize))
-                };
+                let search =
+                    move |query: String, mods: Vec<String>, kind: String, limit: u32| -> String {
+                        let b = b.borrow();
+                        to_json(&b.monsters.search(&query, &mods, &kind, limit as usize))
+                    };
                 api.set("monsterSearch", Function::new(ctx.clone(), search)?)?;
                 let b = Rc::clone(&bridge);
                 let detail = move |id: String| -> String {

@@ -7,21 +7,22 @@ import { CLASS_GUIDES } from "./classes.ts";
 import { MOD_GUIDES } from "./data/guides.ts";
 import { F } from "./fonts.ts";
 import { workFrame } from "./frames.ts";
-import { atOnce, Label, Views } from "./kit.tsx";
+import { atOnce, Label, Mark, Views } from "./kit.tsx";
 import { ClassesPage } from "./pages/classes.tsx";
 import { EventsPage } from "./pages/events.tsx";
 import { BAR, Stud } from "./pages/flowchart.tsx";
 import { FlowsPage } from "./pages/flows.tsx";
 import { GuidesPage } from "./pages/guides.tsx";
-import { FilterMenu, ItemsPage } from "./pages/items.tsx";
+import { ItemsPage } from "./pages/items.tsx";
 import { MonstersPage } from "./pages/monsters.tsx";
 import { NpcsPage } from "./pages/npcs.tsx";
 import { OresPage } from "./pages/ores.tsx";
 import { TrackerPage } from "./pages/tracker.tsx";
-import { ALL_SOURCES, app, TAB_IDS, type TabId } from "./state.ts";
+import { SelectMenu } from "./select.tsx";
+import { app, TAB_IDS, type TabId } from "./state.ts";
 
-const TOTAL_ITEMS = searchItems("", ALL_SOURCES, "all", 0, 1).total;
-const TOTAL_MONSTERS = searchMonsters("", ALL_SOURCES, "all", 0).total;
+const TOTAL_ITEMS = searchItems("", [], "all", 0, 1).total;
+const TOTAL_MONSTERS = searchMonsters("", [], "all", 0).total;
 
 interface Tab {
   id: TabId;
@@ -77,11 +78,12 @@ export default function App() {
           <Views ids={TAB_IDS} value={app.tab()} ahead={app.warm()}>{(id) => TABS[id].page()}</Views>
         </VStack>
       </VStack>
-      {/* 斜边图形第一次用要逐像素画，画好还会让整本书重画一次。启动时先画好流程图的菱形钉。 */}
+      {/* 斜边图形第一次用要逐像素画，画好还会让整本书重画一次。启动时先画好流程图的菱形钉和下拉框的箭头。 */}
       <ZStack anchor="topLeading" width={13} height={13} opacity={0}>
         <For each={Object.values(BAR)}>{(bar) => <Stud bar={bar} />}</For>
+        <HStack part="button" variant="open" height={13}><Mark name="tipUp" size={9} tone="muted" /></HStack>
       </ZStack>
-      <FilterMenu />
+      <SelectMenu />
       <Show when={app.toast()}>
         <VStack anchor="bottom" padding={[0, 0, 84, 0]}>
           <HStack part="card" variant="plate" height={34} padding={[0, 16, 0, 16]}><Label text={app.toast()} /></HStack>

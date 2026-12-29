@@ -128,10 +128,12 @@ export const Label = (props: { text: string | number; face?: Face; tone?: Tone; 
   </Text>
 );
 
+/** 没有中文名的模组只有内部名，太长会把旁边的物品名挤没 */
+const brief = (label: string) => label.length > 12 ? `${label.slice(0, 11)}…` : label;
 export function ModTag(props: { mod: ModStyle; dim?: boolean }) {
   return (
     <HStack height={16} padding={[0, 4, 0, 4]} background={props.mod.fill} borderColor={props.mod.border} borderWidth={1} opacity={props.dim ? 0.7 : 1}>
-      <Label text={props.mod.label} face={F.small} color={props.mod.ink} />
+      <Label text={brief(props.mod.label)} face={F.small} color={props.mod.ink} />
     </HStack>
   );
 }

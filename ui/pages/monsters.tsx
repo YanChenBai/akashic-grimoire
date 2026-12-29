@@ -6,12 +6,13 @@ import { placeId } from "../data/biomes.ts";
 import { F } from "../fonts.ts";
 import { Button, Chip, Label, Later, Panel, Plate, Rich, Wrap } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
-import { itemMod, MODS } from "../mods.ts";
+import { itemMod } from "../mods.ts";
+import { chosen, ModSelect, Select, type Option } from "../select.tsx";
 import { MonsterIcon } from "../sprite.tsx";
-import { ALL_SOURCES, app } from "../state.ts";
+import { app } from "../state.ts";
 import { DropGroups, Odds } from "./drops.tsx";
 
-const KINDS: readonly (readonly [MonsterKind, string])[] = [["all", "全部"], ["normal", "普通"], ["boss", "Boss"]];
+const KINDS: readonly Option<MonsterKind>[] = [["normal", "普通"], ["boss", "Boss"]];
 
 function SearchBar() {
   const ui = useUI();
@@ -24,7 +25,6 @@ function SearchBar() {
   });
   const trail = app.monsterTrail;
   const go = (step: -1 | 1) => { playClick(); trail.go(step); };
-  const mods = () => [["全部", ALL_SOURCES] as const, ...app.monsterMods().map(([key, bit]) => [key === "other" ? "其他模组" : MODS[key].label, bit] as const)];
   return (
     <HStack part="card" variant="well" height={38} padding={[0, 6, 0, 6]} spacing={6}>
       <Button label="←" disabled={!trail.canGo(-1)} onPress={() => go(-1)} />
@@ -34,14 +34,8 @@ function SearchBar() {
           placeholder="搜索怪物名、拼音、英文名或出没地" onChange={(snapshot) => source.type(snapshot.text)} />
       </VStack>
       <Show when={source.query()}><Button label="清空" onPress={() => { playClick(); editor?.clear(); }} /></Show>
-      <VStack width={4} />
-      <For each={mods()}>
-        {([label, bit]) => <Button label={label} primary={app.monsterMask() === bit} onPress={() => { playClick(); source.refilter(() => app.setMonsterMask(bit)); }} />}
-      </For>
-      <VStack width={1} height={20} background="#b99763" />
-      <For each={KINDS}>
-        {([kind, label]) => <Button label={label} primary={app.monsterKind() === kind} onPress={() => { playClick(); source.refilter(() => app.setMonsterKind(kind)); }} />}
-      </For>
+      <ModSelect id="monsters.source" mods={app.monsterMods} value={app.monsterSources()} onChange={(mods) => source.refilter(() => app.setMonsterSources(mods))} />
+      <Select id="monsters.kind" label="类型" width={112} options={KINDS} value={chosen(app.monsterKind())} onChange={([kind]) => source.refilter(() => app.setMonsterKind(kind ?? "all"))} />
       <Label text={`${source.results().total} 种`} tone="muted" width={48} align="right" />
     </HStack>
   );
@@ -149,7 +143,7 @@ export function Droppers(props: { panel: Parameters<typeof Panel>[0]["ref"] }) {
 
 export function MonstersPage() {
   return (
-    <Show when={app.monsterMods().length} fallback={
+    <Show when={app.monsterMods.length} fallback={
       <VStack grow={1} align="center" justify="center" spacing={8}>
         <Label text="还没有怪物资料" face={F.h2} />
         <Show when={app.modVersion() === "旧版"} fallback={

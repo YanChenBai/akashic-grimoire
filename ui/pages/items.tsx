@@ -2,24 +2,23 @@
 import { batch, createComputed, createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { HStack, Scroll, Text, TextEditor, useUI, VStack, ZStack, type Instance, type ScrollHandle } from "@pocketjs/framework/ui";
-import { filterPointer, getUpgrades, playClick, type ItemSource, type TreeNode, type Upgrade } from "../bridge.ts";
+import { getUpgrades, playClick, type ItemSource, type TreeNode, type Upgrade } from "../bridge.ts";
 import type { Requirement } from "../crafting.ts";
 import { ALL_BOSSES } from "../data/bosses.ts";
 import { F } from "../fonts.ts";
 import { Button, Chip, contentTop, Gradual, Grid, Label, Later, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
-import { itemMod, MODS, type ModKey } from "../mods.ts";
+import { itemMod } from "../mods.ts";
+import { chosen, ModSelect, Select, type Option } from "../select.tsx";
 import { ItemIcon } from "../sprite.tsx";
-import { ALL_SOURCES, app, type CatId, type ClassFilterId, type FilterId } from "../state.ts";
+import { app, type CatId, type ClassFilterId } from "../state.ts";
 import { Droppers } from "./monsters.tsx";
 
-const SOURCE_BITS: readonly ModKey[] = ["vanilla", "calamity", "thorium", "magicstorage", "other"];
-const CATEGORIES: readonly (readonly [CatId, string])[] = [["all", "全部"], ["weapon", "武器"], ["accessory", "饰品"], ["tool", "工具"], ["material", "材料"]];
-const CLASSES: readonly (readonly [ClassFilterId, string])[] = [
-  ["all", "全部"], ["melee", "战士"], ["ranged", "射手"], ["mage", "法师"], ["summoner", "召唤师"], ["rogue", "盗贼"], ["bard", "诗人"], ["healer", "牧师"],
+const CATEGORIES: readonly Option<CatId>[] = [["weapon", "武器"], ["accessory", "饰品"], ["tool", "工具"], ["material", "材料"]];
+const CLASSES: readonly Option<ClassFilterId>[] = [
+  ["melee", "战士"], ["ranged", "射手"], ["mage", "法师"], ["summoner", "召唤师"], ["rogue", "盗贼"], ["bard", "诗人"], ["healer", "牧师"],
 ];
-const FILTERS: readonly (readonly [FilterId, string])[] = [["source", "来源"], ["category", "分类"], ["class", "职业"]];
-const nameOf = <T,>(list: readonly (readonly [T, string])[], id: T | undefined) => list.find((entry) => entry[0] === id)?.[1] ?? "";
+const nameOf = <T extends string>(list: readonly Option<T>[], id: T | undefined) => list.find((entry) => entry[0] === id)?.[1] ?? "";
 
 const KINDS: Record<string, readonly [string, string]> = {
   craft: ["合成", "#2a628f"],
@@ -39,85 +38,6 @@ for (const boss of ALL_BOSSES) for (const drop of boss.drops) DROPPED_BY.set(dro
 // 筛选
 // ---------------------------------------------------------------------------
 
-const buttons = new Map<FilterId, Instance>();
-
-function sourceValue(): string {
-  if (app.sources() === ALL_SOURCES) return "全部";
-  const chosen = SOURCE_BITS.filter((_, bit) => app.sources() & (1 << bit));
-  return chosen.length === 1 ? MODS[chosen[0]!].label : `${chosen.length} 项`;
-}
-const filterValue = (id: FilterId) =>
-  id === "source" ? sourceValue() : id === "category" ? nameOf(CATEGORIES, app.category()) : nameOf(CLASSES, app.classFilter());
-
-const FilterButton = (props: { id: FilterId; label: string }) => {
-  const open = () => app.menu() === props.id;
-  const value = () => filterValue(props.id);
-  return (
-    <HStack part="button" variant={open() ? "open" : value() === "全部" ? undefined : "set"} height={26} width={112} padding={[0, 9, 0, 9]} spacing={6}
-      ref={(instance: Instance) => buttons.set(props.id, instance)}
-      onPress={() => { playClick(); app.setMenu(open() ? null : props.id); }}>
-      <Label text={props.label} tone="muted" />
-      <Label text="|" tone="faint" />
-      <Label text={value()} face={F.strong} grow={1} align="center" />
-      <Mark name={open() ? "tipUp" : "tip"} size={9} tone="muted" />
-    </HStack>
-  );
-};
-
-/** 下拉框。位置从按钮的实际矩形取，不写死坐标。 */
-export function FilterMenu() {
-  const dismiss = () => {
-    const [x, y] = filterPointer() ?? [-1, -1];
-    const over = FILTERS.find(([id]) => {
-      const box = buttons.get(id)!.frame();
-      return x! >= box.x && x! < box.x + box.w && y! >= box.y && y! < box.y + box.h;
-    });
-    app.setMenu(over && over[0] !== app.menu() ? over[0] : null);
-  };
-  const row = (label: string, on: () => boolean, press: () => void, mark = false) => (
-    <HStack part="card" variant="menuItem" selected={on()} height={29} padding={[0, 14, 0, 12]} spacing={8} onPress={() => { playClick(); press(); }}>
-      <Show when={mark}><Label text={on() ? "✓" : "　"} /></Show>
-      <Label text={label} face={on() ? F.strong : F.body} />
-    </HStack>
-  );
-  const close = (change: () => void) => {
-    app.items.refilter(change);
-    app.setMenu(null);
-  };
-  return (
-    <Show when={app.menu()} keyed>
-      {(id) => {
-        const box = buttons.get(id)!.frame();
-        return (
-          <ZStack width={1080} height={760} onPress={dismiss} focusable={false}>
-            <VStack anchor="topLeading" padding={[box.y + box.h + 4, 0, 0, box.x]}>
-              <VStack part="card" variant="popover" minWidth={box.w} padding={2} onPress={() => {}}>
-                <Show when={id === "source"}>
-                  {row("全部", () => app.sources() === ALL_SOURCES, () => close(() => app.setSources(ALL_SOURCES)), true)}
-                  <For each={SOURCE_BITS}>
-                    {(key, index) => {
-                      const bit = 1 << index();
-                      // “全部”是不限来源，第一次点直接只看那一个
-                      return row(MODS[key].label, () => app.sources() !== ALL_SOURCES && (app.sources() & bit) !== 0,
-                        () => app.items.refilter(() => app.setSources((mask) => mask === ALL_SOURCES ? bit : (mask ^ bit) || ALL_SOURCES)), true);
-                    }}
-                  </For>
-                </Show>
-                <Show when={id === "category"}>
-                  <For each={CATEGORIES}>{([value, label]) => row(label, () => app.category() === value, () => close(() => app.setCategory(value)))}</For>
-                </Show>
-                <Show when={id === "class"}>
-                  <For each={CLASSES}>{([value, label]) => row(label, () => app.classFilter() === value, () => close(() => app.setClassFilter(value)))}</For>
-                </Show>
-              </VStack>
-            </VStack>
-          </ZStack>
-        );
-      }}
-    </Show>
-  );
-}
-
 function SearchBar() {
   const ui = useUI();
   let editor: { clear(): void } | undefined;
@@ -130,12 +50,14 @@ function SearchBar() {
           placeholder="搜索物品名、拼音、英文名或描述" onChange={(snapshot) => app.items.type(snapshot.text)} />
       </VStack>
       <Show when={app.items.query()}><Button label="清空" onPress={() => { playClick(); editor?.clear(); }} /></Show>
-      <For each={FILTERS}>{([id, label]) => <FilterButton id={id} label={label} />}</For>
+      <ModSelect id="items.source" mods={app.itemMods} value={app.sources()} onChange={(mods) => app.items.refilter(() => app.setSources(mods))} />
+      <Select id="items.category" label="分类" width={112} options={CATEGORIES} value={chosen(app.category())} onChange={([id]) => app.items.refilter(() => app.setCategory(id ?? "all"))} />
+      <Select id="items.class" label="职业" width={112} options={CLASSES} value={chosen(app.classFilter())} onChange={([id]) => app.items.refilter(() => app.setClassFilter(id ?? "all"))} />
       <Button label="重置" onPress={() => {
         playClick();
         editor?.clear();
         app.items.refilter(() => {
-          app.setSources(ALL_SOURCES);
+          app.setSources([]);
           app.setCategory("all");
           app.setClassFilter("all");
         });

@@ -6,13 +6,13 @@ import { biomeAt, itemRef, oreHoverLabel, pickOre, playClick, type OreSpot, type
 import { PLACE_ICONS } from "../data/biomes.ts";
 import { F } from "../fonts.ts";
 import { nextFrame, useShown } from "../frames.ts";
-import { Button, Entry, Gradual, Held, Label, Later, Plate, Section, Segments, Shelf, Stars, TabBar, Views } from "../kit.tsx";
-import { MODS, modStyle, PLAY_MODS, type PlayMod } from "../mods.ts";
+import { Button, Entry, Gradual, Held, Label, Later, Plate, Section, Shelf, Stars, TabBar, Views } from "../kit.tsx";
+import { MODS, modStyle, type ModKey } from "../mods.ts";
+import { chosen, Select, type Option } from "../select.tsx";
 import { Compass, ItemIcon, OreMap } from "../sprite.tsx";
 import { app, ORE_MAP, type OreMode } from "../state.ts";
 import { wayText } from "./tracker.tsx";
 
-const MOD_FILTER = [["all", "全部"], ...PLAY_MODS.map((mod) => [mod, MODS[mod].label] as const)] as readonly (readonly ["all" | PlayMod, string])[];
 const HINTS = { ores: "滚轮缩放 · 左键拖拽 · 点矿块可单独追踪", structures: "滚轮缩放 · 左键拖拽", biomes: "滚轮缩放 · 左键拖拽 · 点别的颜色换地形" };
 const LAYERS = ["地表", "地下", "洞穴", "地狱"];
 const iconType = (ore: OreSummaryItem) => itemRef(PLACE_ICONS[ore.id] ?? "")?.itemType ?? itemRef(ore.itemName)?.itemType ?? itemRef(ore.name)?.itemType ?? 0;
@@ -192,6 +192,13 @@ export function OresPage() {
   const current = createMemo(() => list().find((ore) => ore.id === app.oreId()) ?? list()[0]);
   const opened = nextFrame(current);
   const pick = (change: () => void) => { playClick(); app.resetView(); change(); };
+  /** 三种里出现过的来源都列着，换标签时不会忽有忽无；数量是当前这种的 */
+  const mods = createMemo(() => {
+    const { ores, structures, biomes } = app.summary();
+    const found = new Set([...ores, ...structures, ...biomes].map((ore) => ore.modKey));
+    return (Object.keys(MODS) as ModKey[]).filter((mod) => found.has(mod))
+      .map((mod): Option<ModKey> => [mod, MODS[mod].label, app.summary()[app.oreMode()].filter((ore) => ore.modKey === mod).length]);
+  });
   return (
     <VStack grow={1} spacing={14}>
       <TabBar options={[["ores", `矿脉分布 (${app.summary().ores.length})`], ["structures", `遗迹结构 (${app.summary().structures.length})`], ["biomes", `地形分布 (${app.summary().biomes.length})`]] as const} value={app.oreMode()}
@@ -208,7 +215,7 @@ export function OresPage() {
       }>
         <HStack grow={1} spacing={14} align="stretch">
           <VStack width={214} spacing={9}>
-            <Segments options={MOD_FILTER} value={app.oreMod()} onSelect={(mod) => pick(() => { app.setOreMod(mod); })} />
+            <Select id="ores.source" label="来源" options={mods()} value={chosen(app.oreMod())} onChange={([mod]) => { app.resetView(); app.setOreMod(mod ?? "all"); }} />
             <Views ids={["ores", "structures", "biomes"]} value={app.oreMode()} ahead={app.warm()}>
               {(mode) => <Shelf grow={1}><Gradual each={listOf(mode)} step={2}>
                 {(ore) => <Entry icon={<HStack spacing={6}><Show when={mode === "biomes"}><VStack width={6} height={28} background={ore.color} borderColor="#2b1609" borderWidth={1} /></Show><ItemIcon itemType={iconType(ore)} size={28} /></HStack>} title={ore.name} mod={modStyle(ore.modKey)} selected={current() === ore} onPress={() => pick(() => { app.setOreId(ore.id); })} />}

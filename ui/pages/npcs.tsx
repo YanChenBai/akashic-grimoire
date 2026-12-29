@@ -6,12 +6,13 @@ import { bossOf } from "../data/bosses.ts";
 import { NO_PYLON_SHOP, npcOf, PYLONS, TOWN_NPCS, type Pylon, type PylonGroup, type TownNpc } from "../data/npcs.ts";
 import { F } from "../fonts.ts";
 import { nextFrame } from "../frames.ts";
-import { Button, Chip, Chips, Entry, Gradual, Label, Later, ModTag, Panel, Plate, Rich, Section, Segments, Shelf, Steps, TabBar, Views, Wrap, type Child, type Step } from "../kit.tsx";
+import { Button, Chip, Chips, Entry, Gradual, Label, Later, ModTag, Panel, Plate, Rich, Section, Shelf, Steps, TabBar, Views, Wrap, type Child, type Step } from "../kit.tsx";
 import { MODS, NPC_MODS, type NpcMod } from "../mods.ts";
+import { chosen, Select, type Option } from "../select.tsx";
 import { ItemIcon, NpcIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
 
-const MOD_FILTER = [["all", "全部"], ...NPC_MODS.map((mod) => [mod, MODS[mod].label] as const)] as readonly (readonly ["all" | NpcMod, string])[];
+const MOD_FILTER: readonly Option<NpcMod>[] = NPC_MODS.map((mod) => [mod, MODS[mod].label, TOWN_NPCS.filter((npc) => npc.modKey === mod).length]);
 const home = (name: string) => Boolean(app.presentNpcs()[name]);
 const percent = (price: number) => `${Math.round(price * 100)}%`;
 const PylonIcon = (props: { pylon: Pylon; size: number }) => <ItemIcon itemType={itemRef(props.pylon.name)?.itemType ?? 0} size={props.size} />;
@@ -211,7 +212,7 @@ export function NpcsPage() {
         {(mode) => mode === "list" ? (
         <HStack grow={1} spacing={16} align="stretch">
           <VStack width={236} spacing={9}>
-            <Segments options={MOD_FILTER} value={app.npcMod()} onSelect={(mod) => { playClick(); app.setNpcMod(mod); }} />
+            <Select id="npcs.source" label="来源" options={MOD_FILTER} value={chosen(app.npcMod())} onChange={([mod]) => app.setNpcMod(mod ?? "all")} />
             <Shelf grow={1}>
               <Gradual each={list()} step={2}>
                 {(entry) => (

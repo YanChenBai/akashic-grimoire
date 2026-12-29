@@ -1,12 +1,13 @@
 // 流程：Boss 与矿物是流程图，其余三条是步骤列表。
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, Show } from "solid-js";
 import { Scroll, Text, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { playClick } from "../bridge.ts";
 import { ALL_BOSSES, bossOf } from "../data/bosses.ts";
 import { FLOW_TABS, FLOWS, flowState, type Flow } from "../data/flows.ts";
 import { F } from "../fonts.ts";
 import { Button, Chips, Label, Later, Steps, TabBar, Views, type Step } from "../kit.tsx";
-import { modEnabled, MODS, PLAY_MODS, stepMod } from "../mods.ts";
+import { modEnabled, MODS, PLAY_MODS, stepMod, type PlayMod } from "../mods.ts";
+import { Select } from "../select.tsx";
 import { app } from "../state.ts";
 import { BossFlow } from "./bosses.tsx";
 import { OreFlow } from "./oreflow.tsx";
@@ -44,15 +45,17 @@ function Line(props: { flow: Flow }) {
 
 export function FlowsPage() {
   const mods = () => PLAY_MODS.filter((mod) => modEnabled(mod, app.enabledMods()));
+  const chosenMods = () => {
+    const on = mods().filter((mod) => app.flowMods()[mod]);
+    return on.length === mods().length ? [] : on;
+  };
   const beaten = () => ALL_BOSSES.filter((boss) => app.defeated()[boss.id]).length;
   return (
     <VStack grow={1} spacing={12}>
       <Later><TabBar options={FLOW_TABS.map((tab) => [tab.id, tab.label] as const)} value={app.flowId()} onSelect={(id) => { playClick(); app.setFlowId(id); }}>
         <Show when={app.flowId() === "bosses"}><Label text={`已讨伐 ${beaten()} / ${ALL_BOSSES.length}`} /></Show>
-        <Label text="模组" tone="muted" />
-        <For each={mods()}>
-          {(mod) => <Button label={MODS[mod].label} primary={app.flowMods()[mod]} onPress={() => { playClick(); app.setFlowMods((now) => ({ ...now, [mod]: !now[mod] })); }} />}
-        </For>
+        <Select id="flows.source" label="来源" multi width={132} options={mods().map((mod) => [mod, MODS[mod].label] as const)} value={chosenMods()}
+          onChange={(next) => app.setFlowMods(Object.fromEntries(PLAY_MODS.map((mod) => [mod, !next.length || next.includes(mod)])) as Record<PlayMod, boolean>)} />
       </TabBar></Later>
       <Views ids={FLOW_TABS.map((tab) => tab.id)} value={app.flowId()} ahead={app.warm()}>
         {(id) => id === "bosses" ? <BossFlow /> : id === "ores" ? <OreFlow /> : <Line flow={FLOWS.find((flow) => flow.id === id)!} />}

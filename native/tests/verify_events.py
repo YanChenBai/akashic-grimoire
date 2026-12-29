@@ -61,7 +61,7 @@ def verify_saves(world):
         def join(who, kills=()):
             push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": ["eye_of_cthulhu"], "presentTownNpcs": [],
                   "saves": {"goals": names[who], "records": records}, "bossKills": list(kills)})
-            tick(12)
+            tick(40)
 
         click(*TABS["tracker"])
         join("a")
