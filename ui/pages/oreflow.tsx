@@ -252,9 +252,11 @@ function OreDetail(props: { ore: FlowOre & { tier: number } }) {
       </Scroll>
       <Foot>
         <Show when={ref}>
-          {(item) => app.goalOf(item().id)
-            ? <Button label="在清单中 · 去看" onPress={() => { app.setGoalId(item().id); app.switchTab("tracker"); }} />
-            : <Button label="加入追踪" primary onPress={() => app.trackOre(ore.name)} />}
+          {(item) => (
+            <Show when={app.goalOf(item().id)} fallback={<Button label="加入追踪" primary onPress={() => app.trackOre(ore.name)} />}>
+              <Button label="在清单中 · 去看" onPress={() => { app.setGoalId(item().id); app.switchTab("tracker"); }} />
+            </Show>
+          )}
         </Show>
         <Show when={scanned()}>{(found) => <Button label="占卜位置" onPress={() => app.showOre(found().id)} />}</Show>
         <Button label="图鉴" onPress={() => app.openItemNamed(ore.name)} />

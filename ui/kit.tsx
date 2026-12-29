@@ -441,9 +441,11 @@ export function ListButton(props: { name: string; primary?: boolean }) {
   const ref = createMemo(() => itemRef(props.name));
   return (
     <Show when={ref()}>
-      {(item) => app.goalOf(item().id)
-        ? <Button label="在清单中 · 去看" onPress={() => { app.setGoalId(item().id); app.switchTab("tracker"); }} />
-        : <Button label="加入清单" primary={props.primary} onPress={() => app.addGoal(item().id)} />}
+      {(item) => (
+        <Show when={app.goalOf(item().id)} fallback={<Button label="加入清单" primary={props.primary} onPress={() => app.addGoal(item().id)} />}>
+          <Button label="在清单中 · 去看" onPress={() => { app.setGoalId(item().id); app.switchTab("tracker"); }} />
+        </Show>
+      )}
     </Show>
   );
 }
