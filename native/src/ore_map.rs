@@ -10,6 +10,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    thread::{self, JoinHandle},
 };
 
 use pocket_spec::tex_format;
@@ -259,6 +260,8 @@ type HoveredVein = (u32, usize, (u32, u32), usize);
 pub(crate) struct OreMapStore {
     resource_root: PathBuf,
     atlas: Option<Atlas>,
+    /// The next scan, while it is read in the background.
+    loading: Option<JoinHandle<Option<Atlas>>>,
     player: (f32, f32),
     rev: u32,
     textures: [i32; 6],
@@ -273,6 +276,7 @@ impl OreMapStore {
         let mut store = Self {
             resource_root,
             atlas: None,
+            loading: None,
             player: (0.5, 0.25),
             rev: 0,
             textures: [-1; 6],
@@ -284,9 +288,30 @@ impl OreMapStore {
         store
     }
 
+    fn path(&self) -> PathBuf {
+        self.resource_root.join("data").join("ore_scan.json")
+    }
+
+    /// Reads the new scan in the background, which takes a tenth of a second. `true` once
+    /// [`reload`](Self::reload) can take it without waiting.
+    pub(crate) fn prepare(&mut self) -> bool {
+        if let Some(loading) = &self.loading {
+            return loading.is_finished();
+        }
+        let path = self.path();
+        self.loading = thread::Builder::new()
+            .name("AkashicGrimoire-scan".to_owned())
+            .spawn(move || load(&path))
+            .ok();
+        self.loading.is_none()
+    }
+
     pub(crate) fn reload(&mut self) -> bool {
-        let path = self.resource_root.join("data").join("ore_scan.json");
-        let Some(atlas) = load(&path) else {
+        let loaded = match self.loading.take() {
+            Some(loading) => loading.join().ok().flatten(),
+            None => load(&self.path()),
+        };
+        let Some(atlas) = loaded else {
             return false;
         };
         self.set_player_pos(atlas.scan.player_x, atlas.scan.player_y);

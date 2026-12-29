@@ -1,5 +1,5 @@
 // 全书共用的状态：当前页、筛选、库存、清单、世界进度和地脉摘要。页面只读这里、调用这里的动作。
-import { batch, createMemo, createRoot, createSignal } from "solid-js";
+import { batch, createComputed, createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import type { ScrollHandle } from "@pocketjs/framework/ui";
@@ -99,6 +99,14 @@ export const today = (): string => {
   return `${two(now.getMonth() + 1)}/${two(now.getDate())}`;
 };
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** 按键跟踪的表：换上新表时，只有值真变了的那几格会更新。 */
+function createTable<T>() {
+  const [table, set] = createStore<Record<string, T>>({});
+  return [table as Readonly<Record<string, T>>, (next: Record<string, T>) => set(reconcile(next))] as const;
+}
+
 export const app = createRoot(() => {
   const [tab, showTab] = createSignal<TabId>("items");
   /** 筛选菜单属于图鉴页，离开时一起收起，否则游戏会以为它还开着。 */
@@ -173,12 +181,13 @@ export const app = createRoot(() => {
   // ---------- 世界进度 ----------
   /** 游戏里加载的模组版本，还没进世界时为空，旧模组不会报版本 */
   const [modVersion, setModVersion] = createSignal<string>();
-  const [worldDefeated, setWorldDefeated] = createSignal<Record<string, boolean>>({});
+  const [worldDefeated, setWorldDefeated] = createTable<boolean>();
   const [stamps, setStamps] = createSignal<Record<string, boolean>>({});
-  const defeated = createMemo<Record<string, boolean>>(() => ({ ...stamps(), ...worldDefeated() }));
-  const [enabledMods, setEnabledMods] = createSignal<readonly string[]>();
-  const [presentNpcs, setPresentNpcs] = createSignal<Record<string, boolean>>({});
-  const [bestPick, setBestPick] = createSignal<{ itemType: number; name: string; power: number }>();
+  const [defeated, setDefeated] = createTable<boolean>();
+  createComputed(() => setDefeated({ ...stamps(), ...worldDefeated }));
+  const [enabledMods, setEnabledMods] = createSignal<readonly string[] | undefined>(undefined, { equals: same });
+  const [presentNpcs, setPresentNpcs] = createTable<boolean>();
+  const [bestPick, setBestPick] = createSignal<{ itemType: number; name: string; power: number } | undefined>(undefined, { equals: same });
   let world: number | undefined;
 
   // 事件和手动盖的章按世界存盘
@@ -283,7 +292,11 @@ export const app = createRoot(() => {
   let asked = false;
   let playerX = -1;
   let playerY = -1;
+  /** 玩家走动过，摘要里的远近还没重算 */
+  let moved = false;
+  let nearbyShown = false;
   const refreshScan = () => batch(() => {
+    moved = false;
     const next = getOreScanSummary();
     // 换了世界而新的占卜还没好，旧地图不能拿来用
     const stale = next.available && world !== undefined && next.worldId !== world;
@@ -362,7 +375,8 @@ export const app = createRoot(() => {
   // ---------- 库存与清单 ----------
   const [rules, setRules] = createSignal<CraftingRules>({ yields: {}, groups: {}, members: {} });
   const [stock, setStock] = createSignal<Record<number, number>>();
-  const have = (itemType: number) => stock()?.[itemType] ?? 0;
+  const [owned, setOwned] = createTable<number>();
+  const have = (itemType: number) => owned[itemType] ?? 0;
   const [craftable, setCraftable] = createSignal<ReadonlySet<number>>(new Set());
   // 同一页库存更新时复用深层配方，切换物品时才丢掉。
   const deepRecipes = createMemo(() => {
@@ -588,7 +602,7 @@ export const app = createRoot(() => {
         placeEnded = event.placeEnded ?? 0;
         if (event.enabledMods) setEnabledMods(event.enabledMods);
         if (event.defeatedBosses) {
-          const before = worldDefeated();
+          const before = { ...worldDefeated };
           const kills = event.bossKills ?? [];
           let rank = Object.keys(before).length;
           // 进世界时的进度是旧事，那时分不出哪个是第一次打
@@ -600,7 +614,7 @@ export const app = createRoot(() => {
           setWorldDefeated(Object.fromEntries(event.defeatedBosses.map((id) => [id, true])));
         }
         if (event.presentTownNpcs) {
-          const before = presentNpcs();
+          const before = { ...presentNpcs };
           if (!joined) for (const name of event.presentTownNpcs) if (!before[name] && npcOf(name)) record("home", name);
           setPresentNpcs(Object.fromEntries(event.presentTownNpcs.map((name) => [name, true])));
         }
@@ -611,6 +625,7 @@ export const app = createRoot(() => {
       setRules(event);
     } else if (event?.type === "crafting_stock") {
       setStock(event.counts);
+      setOwned(event.counts);
       staleGoals = goals().map((goal) => goal.id);
     } else if (event?.type === "craftable") {
       setCraftable(new Set(event.items));
@@ -663,7 +678,7 @@ export const app = createRoot(() => {
       playerX = event.x;
       playerY = event.y;
       updatePlayerPos(playerX, playerY);
-      refreshScan();
+      moved = true;
     }
   };
 
@@ -685,6 +700,10 @@ export const app = createRoot(() => {
     const stale = staleGoals.shift();
     if (stale) refreshGoal(stale);
     receive();
+    // 远近只有这两页看得到，在别处走动时先记着；刚切过来的那一帧要留给页面
+    const nearby = tab() === "ores" || tab() === "tracker";
+    if (moved && nearby && nearbyShown) refreshScan();
+    nearbyShown = nearby;
     keepRecords();
   });
 
@@ -694,7 +713,7 @@ export const app = createRoot(() => {
     selectedId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
     monsters, monsterMods, monsterMask, setMonsterMask, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
-    modVersion, defeated, worldDefeated, toggleStamp, enabledMods, presentNpcs, bestPick, events, setEvents,
+    modVersion, defeated: () => defeated, worldDefeated: () => worldDefeated, toggleStamp, enabledMods, presentNpcs: () => presentNpcs, bestPick, events, setEvents,
     flowId, setFlowId, flowMods, setFlowMods, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,
     classId, setClassId, stageId, setStageId, branch, setBranch, guide, setGuide,
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,

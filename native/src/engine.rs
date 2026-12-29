@@ -151,6 +151,21 @@ struct HostBridge {
     script_chars: String,
 }
 
+impl HostBridge {
+    /// The next message from the game. A new ore scan is announced once it has been read, and
+    /// holds back what came after it: those changes belong on top.
+    fn next_event(&mut self) -> Option<String> {
+        let scanned = self
+            .events
+            .front()
+            .is_some_and(|event| event.contains("\"ore_scan_ready\""));
+        if scanned && !self.ore_map.prepare() {
+            return None;
+        }
+        self.events.pop_front()
+    }
+}
+
 struct MemPackage(Vec<u8>);
 
 impl PackageSource for MemPackage {
@@ -616,7 +631,7 @@ impl Guest for AkashicGuest {
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(ctx.clone(), move || -> String {
-                    b.borrow_mut().events.pop_front().unwrap_or_default()
+                    b.borrow_mut().next_event().unwrap_or_default()
                 })?;
                 api.set("pollEvent", f)?;
             }
@@ -1065,10 +1080,11 @@ impl PocketEngine {
     }
 
     pub(crate) fn has_pending_work(&self) -> bool {
-        self.bridge.borrow().pending
+        let bridge = self.bridge.borrow();
+        bridge.pending || !bridge.events.is_empty()
     }
 
-    /// A frame while the book is closed, which may take longer: it only builds pages.
+    /// A frame while the book is closed, which may take longer: it builds pages and takes in news.
     fn tick_unseen(&mut self) {
         self.bridge.borrow_mut().unseen = true;
         let _ = self.tick_and_composite("合上时搭页面");

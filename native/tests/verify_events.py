@@ -198,6 +198,12 @@ def state(world):
     tick(4)
 
 
+def read_scan():
+    tick(1)
+    time.sleep(0.5)
+    tick(20)
+
+
 def verify(world):
     tick(30)
     state(world["worldId"])
@@ -337,13 +343,22 @@ def verify(world):
     push({"type": "ore_tiles", "worldId": world["worldId"] + 1, "ores": [{**ore, "tiles": pack([(column * height + 900, 1)])}]})
     tick(10)
     assert same(full, frame(), MAP), "Edits of another world must be ignored"
-    push({"type": "ore_tiles", "worldId": world["worldId"], "ores": [{**ore, "tiles": pack([(column * height + 900, 1)])}]})
+    edit = {"type": "ore_tiles", "worldId": world["worldId"], "ores": [{**ore, "tiles": pack([(column * height + 900, 1)])}]}
+    push(edit)
     tick(10)
-    assert not same(full, frame("tiles-after"), MAP)
+    edited = frame("tiles-after")
+    assert not same(full, edited, MAP)
+    # The scan is read in the background, and what comes in meanwhile belongs on top of it.
+    push({"type": "ore_scan_ready"})
+    push(edit)
+    push({"type": "player_pos", "x": 0.2 + 11 * 0.05 + 0.001, "y": 0.3})
+    push({"type": "player_pos", "x": 0.2 + 11 * 0.05, "y": 0.3})
+    read_scan()
+    assert same(edited, frame(), MAP), "An edit during the reading must not be lost"
     push({"type": "ore_scan_ready"})
     push({"type": "player_pos", "x": 0.2 + 11 * 0.05 + 0.001, "y": 0.3})
     push({"type": "player_pos", "x": 0.2 + 11 * 0.05, "y": 0.3})
-    tick(20)
+    read_scan()
     assert same(full, frame("tiles-reloaded"), MAP)
 
     # The old map disappears in another world until its own scan arrives.
