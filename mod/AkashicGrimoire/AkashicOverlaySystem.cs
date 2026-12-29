@@ -164,6 +164,7 @@ public partial class AkashicOverlaySystem : ModSystem
         var keyboard = Keyboard.GetState();
         HandleToggle(keyboard);
         HandleEscape(keyboard);
+        InputMethod.Update();
         AkashicLog.Stop(Part.按键, start);
         if (!AkashicBridge.IsOpen)
         {
@@ -564,7 +565,7 @@ public partial class AkashicOverlaySystem : ModSystem
         bool ctrl = ks.IsKeyDown(Keys.LeftControl) || ks.IsKeyDown(Keys.RightControl);
         bool shift = ks.IsKeyDown(Keys.LeftShift) || ks.IsKeyDown(Keys.RightShift);
         // Capture typed text (ASCII / Pinyin / IME) for search input
-        Main.instance.HandleIME();
+        InputMethod.FollowBook(AkashicNative.Typing() != 0);
         string typed = "";
         if (ctrl && (ks.IsKeyDown(Keys.C) || ks.IsKeyDown(Keys.X) || ks.IsKeyDown(Keys.Insert)) || shift && ks.IsKeyDown(Keys.Delete))
         {

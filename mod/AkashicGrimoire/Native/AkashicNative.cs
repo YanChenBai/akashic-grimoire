@@ -53,6 +53,9 @@ internal static class AkashicNative
     [DllImport(DllName, EntryPoint = "akashic_grimoire_take_sfx", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern uint TakeSfx();
 
+    [DllImport(DllName, EntryPoint = "akashic_grimoire_typing", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    internal static extern uint Typing();
+
     [DllImport(DllName, EntryPoint = "akashic_grimoire_dismiss_filter", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     internal static extern uint DismissFilter();
 

@@ -411,6 +411,10 @@ impl Guest for AkashicGuest {
             // setPage(name) -> names the open page in the log
             api.set("setPage", Function::new(ctx.clone(), diag::set_page)?)?;
 
+            // setTyping(typing): a text box has the keyboard
+            let typing = |on: bool| TYPING.store(on, Ordering::Release);
+            api.set("setTyping", Function::new(ctx.clone(), typing)?)?;
+
             // setPending(pending): more frames would build more of the pages
             // unseen() -> bool: the book is closed during this frame
             {
@@ -1322,6 +1326,12 @@ static WORKER: Mutex<Option<WorkerRuntime>> = Mutex::new(None);
 static LAST_ERROR: Mutex<String> = Mutex::new(String::new());
 // Escape comes from the game thread, even when the UI worker is between ticks.
 static FILTER_OPEN: AtomicBool = AtomicBool::new(false);
+
+static TYPING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn typing() -> bool {
+    TYPING.load(Ordering::Acquire)
+}
 
 pub(crate) fn dismiss_filter() -> bool {
     FILTER_OPEN.swap(false, Ordering::AcqRel)

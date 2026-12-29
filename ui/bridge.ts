@@ -236,6 +236,8 @@ interface NativeAkashicApi {
   scriptChars?(): string;
   setFilterOpen(open: boolean): void;
   setPage?(name: string): void;
+  /** 有输入框占着键盘 */
+  setTyping?(typing: boolean): void;
   /** 还有页面没搭完，合上书后原生那边会继续调帧 */
   setPending?(pending: boolean): void;
   /** 书合着，这一帧没人在等 */
@@ -262,6 +264,11 @@ interface NativeAkashicApi {
 
 function api(): NativeAkashicApi | undefined {
   return (globalThis as { __akashic?: NativeAkashicApi }).__akashic;
+}
+
+let typing = false;
+export function setTyping(on: boolean) {
+  if (typing !== on) api()?.setTyping?.(typing = on);
 }
 
 export function setPending(pending: boolean) {

@@ -2,7 +2,7 @@
 import { createEffect, For, on, Show, type JSX } from "solid-js";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { HStack, useUI, VStack, ZStack } from "@pocketjs/framework/ui";
-import { searchItems, searchMonsters } from "./bridge.ts";
+import { searchItems, searchMonsters, setTyping } from "./bridge.ts";
 import { CLASS_GUIDES } from "./classes.ts";
 import { MOD_GUIDES } from "./data/guides.ts";
 import { F } from "./fonts.ts";
@@ -62,6 +62,7 @@ export default function App() {
   createEffect(on(app.tab, () => ui.input.setTextTarget(null), { defer: true }));
   let booting = true;
   onFrame(() => {
+    setTyping(ui.input.textTarget() !== null);
     workFrame(app.warm(), booting);
     booting = false;
   });

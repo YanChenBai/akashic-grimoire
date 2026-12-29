@@ -167,6 +167,12 @@ pub unsafe extern "C" fn akashic_grimoire_push_event(json_utf8: *const u8, json_
     });
 }
 
+/// `1` while a text box has the keyboard; only then does the book need the input method.
+#[unsafe(no_mangle)]
+pub extern "C" fn akashic_grimoire_typing() -> u32 {
+    u32::from(engine::typing())
+}
+
 /// Consume Escape only if the catalog has an open filter.
 #[unsafe(no_mangle)]
 pub extern "C" fn akashic_grimoire_dismiss_filter() -> u32 {
