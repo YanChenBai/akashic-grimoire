@@ -66,6 +66,7 @@ export function Gradual<T>(props: { each: readonly T[]; step?: number; /** 又�
 
 /**
  * 一组只露出一页的页面。搭好的停在原处，换回来马上就能看；`ahead` 为真时，空闲时把没看过的也搭好。
+ * 页面里的子页等这一页露过面才搭：流程的几张图很占内存，不去看就不用搭。
  */
 export function Views<T extends string>(props: { ids: readonly T[]; value: T; ahead?: boolean; children: (id: T) => Child }) {
   const outer = useShown();
@@ -81,7 +82,7 @@ export function Views<T extends string>(props: { ids: readonly T[]; value: T; ah
   });
   let cancel: (() => void) | undefined;
   createComputed(() => {
-    if (props.ahead) cancel ??= later(() => {
+    if (props.ahead && outer()) cancel ??= later(() => {
       const next = props.ids.find((id) => !built().includes(id));
       if (next === undefined) return;
       build(next);
