@@ -3,6 +3,7 @@ import { createMemo, For, mapArray, Show } from "solid-js";
 import { HStack, Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { getItemDetail, itemRef, playClick, type OreSummaryItem, type TrackedGoal, type TrackedMaterial, type TrackedPlace } from "../bridge.ts";
 import { F } from "../fonts.ts";
+import { nextFrame } from "../frames.ts";
 import { Button, Chip, Entry, Gradual, Label, Later, Meter, Need, Plate, Section, Shelf, StepButton, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
 import { stepTo } from "../holdRepeat.ts";
 import { itemMod } from "../mods.ts";
@@ -165,6 +166,7 @@ export function TrackerPage() {
   // 和清单一样，结束导航时留着最后一处给详情读
   const place = createMemo<TrackedPlace | undefined>((before) => app.place() ?? before);
   const chosen = createMemo(() => app.goals().find((goal) => goal.id === app.goalId()) ?? app.goals().find((goal) => goal.active) ?? app.goals()[0]);
+  const opened = nextFrame(() => onPlace() ? PLACE_GOAL : chosen()?.id);
   // 清空清单时，详情里的计算可能比详情自己被移除先跑，留着最后一项给它读
   const shown = createMemo<TrackedGoal | undefined>((before) => chosen() ?? before);
   return (
@@ -204,7 +206,7 @@ export function TrackerPage() {
             <Button label="清空清单" onPress={app.clearGoals} />
           </HStack>
         </VStack>
-        <Show when={onPlace()} fallback={<Show when={chosen()?.id} keyed>{(_id) => <GoalDetail goal={shown()!} />}</Show>}><PlaceDetail place={place()!} /></Show>
+        <Show when={opened() === PLACE_GOAL && place()} fallback={<Show when={opened()} keyed>{(_id) => <GoalDetail goal={shown()!} />}</Show>}><PlaceDetail place={place()!} /></Show>
       </HStack>
     </Show>
   );

@@ -4,6 +4,7 @@ import { HStack, Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/u
 import { itemRef, playClick } from "../bridge.ts";
 import { MOD_GUIDES, type ModGuide } from "../data/guides.ts";
 import { F } from "../fonts.ts";
+import { nextFrame } from "../frames.ts";
 import { Button, Chips, Entry, Gradual, Label, Later, Plate, Rich, Shelf, Steps } from "../kit.tsx";
 import { ItemIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
@@ -42,6 +43,7 @@ function Guide(props: { guide: ModGuide }) {
 }
 
 export function GuidesPage() {
+  const guide = nextFrame(() => MOD_GUIDES[app.guide()]);
   return (
     <HStack grow={1} spacing={18} align="stretch">
       <Shelf width={232}>
@@ -49,7 +51,7 @@ export function GuidesPage() {
           {(guide, index) => <Entry icon={icon(guide, 28)} title={plain(guide.title)} sub={<Label text={guide.tag} face={F.small} tone="muted" />} selected={app.guide() === index()} onPress={() => { playClick(); app.setGuide(index()); }} />}
         </Gradual>
       </Shelf>
-      <Show when={MOD_GUIDES[app.guide()]} keyed>{(guide) => <Guide guide={guide} />}</Show>
+      <Show when={guide()} keyed>{(guide) => <Guide guide={guide} />}</Show>
     </HStack>
   );
 }

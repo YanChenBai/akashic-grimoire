@@ -282,11 +282,11 @@ function upgradeRows(root: string): TreeRow[] {
 
 function CraftTree() {
   const keep = keepRows();
-  const rows = createMemo(() => keep(craftRows(app.selectedId(), app.detail()?.tree ?? [])));
+  const rows = createMemo(() => keep(craftRows(app.detailId(), app.detail()?.tree ?? [])));
   return (
     <Gradual each={rows()}>
       {(row) => (
-        <TreeLine row={row} color={CRAFT_LINE} onToggle={() => { playClick(); setCraftOpen(`${app.selectedId()}/${row.path}`, !row.open); }}>
+        <TreeLine row={row} color={CRAFT_LINE} onToggle={() => { playClick(); setCraftOpen(`${app.detailId()}/${row.path}`, !row.open); }}>
           <Chip target={row.name} id={row.id} itemType={row.itemType} count={row.count}>
             <Show when={app.stock()}><Label text={`${app.have(row.itemType)} / ${row.count}`} face={F.strong} tone={app.have(row.itemType) >= row.count! ? "good" : "bad"} /></Show>
             <Show when={row.station}><Label text={row.station!} face={F.small} tone="muted" /></Show>
@@ -299,13 +299,13 @@ function CraftTree() {
 
 function UpgradeTree() {
   const keep = keepRows();
-  const rows = createMemo(() => keep(upgradeRows(app.selectedId())));
-  const total = () => upgradesOf(app.selectedId()).length;
+  const rows = createMemo(() => keep(upgradeRows(app.detailId())));
+  const total = () => upgradesOf(app.detailId()).length;
   return (
     <>
       <Gradual each={rows()}>
         {(row) => (
-          <TreeLine row={row} color={UPGRADE_LINE} onToggle={() => { playClick(); setUpgradeOpen(`${app.selectedId()}/${row.path}`, !row.open); }}>
+          <TreeLine row={row} color={UPGRADE_LINE} onToggle={() => { playClick(); setUpgradeOpen(`${app.detailId()}/${row.path}`, !row.open); }}>
             <Chip target={row.name} id={row.id} itemType={row.itemType}>
               <Label text={row.station || "徒手合成"} face={F.small} tone="muted" />
               <Show when={row.more}><Label text={`还能做成 ${row.more} 种`} face={F.small} color="#2d6480" /></Show>
@@ -324,7 +324,7 @@ function UpgradeTree() {
 
 function expandCraft(open: boolean) {
   playClick();
-  const root = app.selectedId();
+  const root = app.detailId();
   const next: Record<string, boolean> = {};
   const walk = (nodes: readonly TreeNode[], parent: string) => nodes.forEach((node, index) => {
     if (!node.children.length) return;
@@ -338,7 +338,7 @@ function expandCraft(open: boolean) {
 
 function expandUpgrades(open: boolean) {
   playClick();
-  const root = app.selectedId();
+  const root = app.detailId();
   batch(() => {
     if (!open) return setUpgradeOpen(Object.fromEntries(upgradeRows(root).filter((row) => row.branches).map((row) => [`${root}/${row.path}`, false])));
     // 一层层展开，行数够多就停，免得铁锭这类材料铺出几千行
@@ -364,7 +364,7 @@ function expandUpgrades(open: boolean) {
 
 function Sources(props: { panel: (instance: Instance) => void }) {
   const [all, setAll] = createSignal(false);
-  createEffect(on(app.selectedId, () => setAll(false), { defer: true }));
+  createEffect(on(app.detailId, () => setAll(false), { defer: true }));
   const list = createMemo<ItemSource[]>(() => {
     const item = app.detail();
     if (!item) return [];
@@ -445,7 +445,7 @@ function Detail() {
   let scroll: ScrollHandle | undefined;
   /** 点标签滚动的途中不跟着改选中项 */
   let target: number | null = null;
-  const upgrades = createMemo(() => upgradesOf(app.selectedId()).length);
+  const upgrades = createMemo(() => upgradesOf(app.detailId()).length);
   const crafted = () => (item()?.tree.length ?? 0) > 0;
   const sections = createMemo<(readonly [SectionId, string])[]>(() => [
     ["sources", "获取来源"],
@@ -454,7 +454,7 @@ function Detail() {
     ...(crafted() ? [["tree", "合成树"]] as const : []),
     ...(upgrades() ? [["upgrades", `向上升级 ${upgrades()}`]] as const : []),
   ]);
-  createEffect(on(app.selectedId, () => {
+  createEffect(on(app.detailId, () => {
     target = null;
     setSection("sources");
     setUpgradeLimit(12);

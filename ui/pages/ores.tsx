@@ -5,7 +5,7 @@ import { HStack, VStack, ZStack } from "@pocketjs/framework/ui";
 import { biomeAt, itemRef, oreHoverLabel, pickOre, playClick, type OreSpot, type OreSummaryItem } from "../bridge.ts";
 import { PLACE_ICONS } from "../data/biomes.ts";
 import { F } from "../fonts.ts";
-import { useShown } from "../frames.ts";
+import { nextFrame, useShown } from "../frames.ts";
 import { Button, Entry, Gradual, Held, Label, Later, Plate, Section, Segments, Shelf, Stars, TabBar, Views } from "../kit.tsx";
 import { MODS, modStyle, PLAY_MODS, type PlayMod } from "../mods.ts";
 import { Compass, ItemIcon, OreMap } from "../sprite.tsx";
@@ -190,6 +190,7 @@ const listOf = (mode: OreMode) => app.summary()[mode].filter((ore) => app.oreMod
 export function OresPage() {
   const list = createMemo(() => listOf(app.oreMode()));
   const current = createMemo(() => list().find((ore) => ore.id === app.oreId()) ?? list()[0]);
+  const opened = nextFrame(current);
   const pick = (change: () => void) => { playClick(); app.resetView(); change(); };
   return (
     <VStack grow={1} spacing={14}>
@@ -214,7 +215,7 @@ export function OresPage() {
               </Gradual></Shelf>}
             </Views>
           </VStack>
-          <Held when={current()} fallback={<VStack grow={1} align="center" justify="center"><Label text={app.summary()[app.oreMode()].length ? "这个模组没有扫描到内容。" : "没有扫描到内容。点右上角“重新占卜”再试一次。"} tone="muted" /></VStack>}>
+          <Held when={opened()} fallback={<VStack grow={1} align="center" justify="center"><Label text={app.summary()[app.oreMode()].length ? "这个模组没有扫描到内容。" : "没有扫描到内容。点右上角“重新占卜”再试一次。"} tone="muted" /></VStack>}>
             {(ore) => <Later><OreDetail ore={ore()} /></Later>}
           </Held>
         </HStack>

@@ -1,6 +1,7 @@
 // 全书共用的状态：当前页、筛选、库存、清单、世界进度和地脉摘要。页面只读这里、调用这里的动作。
-import { batch, createComputed, createMemo, createRoot, createSignal } from "solid-js";
+import { batch, createComputed, createMemo, createRoot, createSignal, on } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
+import { nextFrame } from "./frames.ts";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import type { ScrollHandle } from "@pocketjs/framework/ui";
 import {
@@ -147,16 +148,18 @@ export const app = createRoot(() => {
       setTab("items");
       trail.push(id);
     });
-    detailScroll?.scrollTo(0, false);
+    if (detailId() === id) detailScroll?.scrollTo(0, false);
   };
   const openItemNamed = (name: string) => openItem(itemRef(name)?.id);
   const travel = (step: -1 | 1) => {
     if (!trail.canGo(step)) return;
     playClick();
     trail.go(step);
-    detailScroll?.scrollTo(0, false);
   };
-  const detail = createMemo<ItemDetail | null>(() => getItemDetail(selectedId()));
+  /** 详情里这一件，比列表的高亮慢一帧 */
+  const detailId = nextFrame(selectedId, () => true);
+  createComputed(on(detailId, () => detailScroll?.scrollTo(0, false), { defer: true }));
+  const detail = createMemo<ItemDetail | null>(() => getItemDetail(detailId()));
   const droppers = createMemo(() => getDroppers(detail()?.itemType ?? 0));
 
   // ---------- 怪物 ----------
@@ -168,7 +171,8 @@ export const app = createRoot(() => {
     .map((key, index) => [key, 1 << index] as const)
     .filter(([, bit]) => searchMonsters("", bit, "all", 0).total > 0));
   const monsterTrail = createTrail(monsters.rows()[0]?.id ?? "");
-  const monster = createMemo(() => getMonster(monsterTrail.current()));
+  const monsterId = nextFrame(monsterTrail.current, () => true);
+  const monster = createMemo(() => getMonster(monsterId()));
   const openMonster = (id: string | undefined | null) => {
     if (!id) return say("图鉴里没有这种怪物");
     playClick();
@@ -380,7 +384,7 @@ export const app = createRoot(() => {
   const [craftable, setCraftable] = createSignal<ReadonlySet<number>>(new Set());
   // 同一页库存更新时复用深层配方，切换物品时才丢掉。
   const deepRecipes = createMemo(() => {
-    void selectedId();
+    void detailId();
     return new Map<string, TreeNode[]>();
   });
   const plan = createMemo(() => {
@@ -710,7 +714,7 @@ export const app = createRoot(() => {
   return {
     start, warm, tab, switchTab, toast, say,
     items, sources, setSources, category, setCategory, classFilter, setClassFilter, menu, setMenu,
-    selectedId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
+    selectedId, detailId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
     monsters, monsterMods, monsterMask, setMonsterMask, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
     modVersion, defeated: () => defeated, worldDefeated: () => worldDefeated, toggleStamp, enabledMods, presentNpcs: () => presentNpcs, bestPick, events, setEvents,

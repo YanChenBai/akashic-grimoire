@@ -5,6 +5,7 @@ import { itemRef, playClick } from "../bridge.ts";
 import { bossOf } from "../data/bosses.ts";
 import { NO_PYLON_SHOP, npcOf, PYLONS, TOWN_NPCS, type Pylon, type PylonGroup, type TownNpc } from "../data/npcs.ts";
 import { F } from "../fonts.ts";
+import { nextFrame } from "../frames.ts";
 import { Button, Chip, Chips, Entry, Gradual, Label, Later, ModTag, Panel, Plate, Rich, Section, Segments, Shelf, Steps, TabBar, Views, Wrap, type Child, type Step } from "../kit.tsx";
 import { MODS, NPC_MODS, type NpcMod } from "../mods.ts";
 import { ItemIcon, NpcIcon } from "../sprite.tsx";
@@ -200,6 +201,7 @@ export function NpcsPage() {
   const pylon = () => PYLONS.find((entry) => entry.id === app.pylonId()) ?? PYLONS[0]!;
   const list = createMemo(() => TOWN_NPCS.filter((npc) => app.npcMod() === "all" || npc.modKey === app.npcMod()));
   const npc = () => list().find((entry) => entry.name === app.npcName()) ?? list()[0]!;
+  const [npcShown, pylonShown] = [nextFrame(npc), nextFrame(pylon)];
   return (
     <VStack grow={1} spacing={14}>
       <TabBar options={[["list", `全部 NPC (${TOWN_NPCS.length})`], ["pylons", "晶塔最佳室友"]] as const} value={app.npcMode()} onSelect={(mode) => { playClick(); app.setNpcMode(mode); }}>
@@ -219,7 +221,7 @@ export function NpcsPage() {
               </Gradual>
             </Shelf>
           </VStack>
-          <Show when={npc()} keyed>{(entry) => <NpcDetail npc={entry} />}</Show>
+          <Show when={npcShown()} keyed>{(entry) => <NpcDetail npc={entry} />}</Show>
         </HStack>
         ) : (
         <HStack grow={1} spacing={16} align="stretch">
@@ -228,7 +230,7 @@ export function NpcsPage() {
               {(entry) => <Entry icon={<PylonIcon pylon={entry} size={28} />} title={entry.name} mod={MODS[entry.modKey]} selected={pylon() === entry} onPress={() => app.openPylon(entry.id)} />}
             </Gradual>
           </Shelf>
-          <Show when={pylon()} keyed>{(entry) => <PylonDetail pylon={entry} />}</Show>
+          <Show when={pylonShown()} keyed>{(entry) => <PylonDetail pylon={entry} />}</Show>
         </HStack>
         )}
       </Views>

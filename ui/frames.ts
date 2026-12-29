@@ -1,5 +1,5 @@
 // 分帧干活：搭页面这种大活拆成小块，每帧只做一点，别让一帧拖太久。
-import { createContext, useContext } from "solid-js";
+import { createComputed, createContext, createMemo, createSignal, on, onCleanup, untrack, useContext } from "solid-js";
 import { setPending, unseen } from "./bridge.ts";
 
 export const Shown = createContext<() => boolean>(() => true);
@@ -25,10 +25,11 @@ export class FrameQueue {
 
   constructor(private readonly now: () => number) {}
 
-  /** 排一块活，返回的函数用来取消。 */
-  add(run: () => Left, shown: () => boolean = () => true): () => void {
+  /** 排一块活，返回的函数用来取消。`first` 插到最前面。 */
+  add(run: () => Left, shown: () => boolean = () => true, first = false): () => void {
     const job = { run, shown };
-    (this.born ?? this.jobs).push(job);
+    if (first) this.jobs.unshift(job);
+    else (this.born ?? this.jobs).push(job);
     return () => {
       this.jobs = this.jobs.filter((one) => one !== job);
       if (this.born) this.born = this.born.filter((one) => one !== job);
@@ -112,15 +113,31 @@ export const later = (run: () => Left, shown?: () => boolean) => queue.add(run, 
 /** 这一帧要整页重画，活留到下一帧。 */
 export const restThisFrame = () => { rest = true; };
 
+/**
+ * 慢一帧跟上的值。点了列表里的一项，当帧只换高亮，马上看得到反应；
+ * 拆掉旧详情、搭新详情都从下一帧开始。
+ */
+export function nextFrame<T>(value: () => T, shown = useShown()): () => T {
+  const now = createMemo(value);
+  const [held, setHeld] = createSignal<T>(untrack(now));
+  let cancel: (() => void) | undefined;
+  createComputed(on(now, (next) => {
+    cancel?.();
+    cancel = undefined;
+    if (next === untrack(held)) return;
+    restThisFrame();
+    cancel = queue.add(() => { setHeld(() => next); }, shown, true);
+  }, { defer: true }));
+  onCleanup(() => cancel?.());
+  return held;
+}
+
 /** 每帧调一次。`all` 用在启动时，没人在看，一次做完。 */
 export function workFrame(quiet: boolean, all = false): void {
   // 帧回调都在同一批更新里，信号要等它结束才生效，在里面量不到真正花的时间
   queueMicrotask(() => {
-    if (rest && !all) {
-      rest = false;
-      return;
-    }
-    if (all) queue.work(Infinity, 0);
+    if (rest && !all) rest = false;
+    else if (all) queue.work(Infinity, 0);
     else if (unseen()) queue.work(UNSEEN, quiet ? UNSEEN : 0, queueMicrotask);
     else queue.work(WORK, quiet ? QUIET : 0, queueMicrotask);
     // 还没预热完时也算有活，书没打开也接着跑帧，第一次翻开时页面就都在了

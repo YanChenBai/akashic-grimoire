@@ -4,6 +4,7 @@ import { HStack, Scroll, VStack } from "@pocketjs/framework/ui";
 import { itemRef, playClick } from "../bridge.ts";
 import { CLASS_GUIDES, CLASS_STAGES, recommendedStageForDefeated, WHUMMUS_GLOBAL_NOTES, type ClassGuideEntry } from "../classes.ts";
 import { F } from "../fonts.ts";
+import { nextFrame } from "../frames.ts";
 import { ChipStacks, Entry, Gradual, Label, Later, ModTag, Plate, Rich, Section, Segments, Shelf, Stars, type Child } from "../kit.tsx";
 import { MODS } from "../mods.ts";
 import { ItemIcon } from "../sprite.tsx";
@@ -108,6 +109,7 @@ function Guide(props: { entry: ClassGuideEntry }) {
 
 export function ClassesPage() {
   const active = () => CLASS_GUIDES.find((entry) => entry.id === app.classId());
+  const shown = nextFrame(() => app.classId());
   return (
     <HStack grow={1} spacing={18} align="stretch">
       <Shelf width={214}>
@@ -116,10 +118,10 @@ export function ClassesPage() {
           {(entry) => <Entry icon={icon(entry.iconItem, 28)} title={entry.name} mod={modOf(entry.id)} selected={active() === entry} onPress={() => open(entry.id)} />}
         </Gradual>
       </Shelf>
-      <Show when={app.classId()} keyed>
-        {(_id) => (
+      <Show when={shown()} keyed>
+        {(id) => (
           <Scroll grow={1} padding={[0, 10, 16, 0]} spacing={16}>
-            <Show when={active()} fallback={<Overview />} keyed>{(entry) => <Guide entry={entry} />}</Show>
+            <Show when={CLASS_GUIDES.find((entry) => entry.id === id)} fallback={<Overview />} keyed>{(entry) => <Guide entry={entry} />}</Show>
           </Scroll>
         )}
       </Show>

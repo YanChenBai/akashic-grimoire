@@ -102,3 +102,11 @@ test("what a job leaves for after it counts as its time", () => {
   expect(layouts).toBe(2);
   expect(queue.size).toBe(2);
 });
+
+test("urgent work goes before what is already waiting", () => {
+  const { queue, done, job } = setup();
+  queue.add(job("old", 1));
+  queue.add(job("urgent", 1), undefined, true);
+  queue.work(100, 0);
+  expect(done).toEqual(["urgent", "old"]);
+});

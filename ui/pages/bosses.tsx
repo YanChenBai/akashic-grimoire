@@ -4,7 +4,7 @@ import { HStack, Scroll, VStack, type Instance, type ScrollHandle } from "@pocke
 import { getItemDetail, itemRef, monsterOfBoss, playClick } from "../bridge.ts";
 import { bossOf, BOSS_STAGES, type BossEntry, type BossStage } from "../data/bosses.ts";
 import { bossProgress, isGate, visibleRows } from "../data/progress.ts";
-import { useShown } from "../frames.ts";
+import { nextFrame, useShown } from "../frames.ts";
 import { Button, Chip, Chips, contentTop, Fact, Gradual, Label, Later, ListButton, ModTag, Need, Plate, Rich, Wrap, type Progress } from "../kit.tsx";
 import { MODS, modStyle } from "../mods.ts";
 import { BossIcon } from "../sprite.tsx";
@@ -41,6 +41,7 @@ export function BossFlow() {
   });
   const stateOf = (id: string): Progress => chart().states.get(id) ?? (app.defeated()[id] ? "past" : "later");
   const selected = createMemo(() => bossOf(app.bossId()) ?? chart().current?.row?.[0] ?? BOSS_STAGES[0]!.rows[0]![0]!);
+  const opened = nextFrame(selected);
   let scroll: ScrollHandle | undefined;
   const marks = new Map<Line, Instance>();
   /** 停在当前这一步。 */
@@ -110,7 +111,7 @@ export function BossFlow() {
           </Gradual>
         </VStack>
       </Scroll>
-      <Show when={selected()} keyed>{(boss) => <Later><BossDetail boss={boss} state={stateOf(boss.id)} rows={chart().rows} /></Later>}</Show>
+      <Show when={opened()} keyed>{(boss) => <Later><BossDetail boss={boss} state={stateOf(boss.id)} rows={chart().rows} /></Later>}</Show>
     </HStack>
   );
 }

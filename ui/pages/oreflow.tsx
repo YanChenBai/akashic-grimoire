@@ -5,7 +5,7 @@ import { getItemDetail, getUpgrades, itemRef, playClick } from "../bridge.ts";
 import { bossOf } from "../data/bosses.ts";
 import { ORE_TIERS, type FlowOre } from "../data/ores.ts";
 import { F } from "../fonts.ts";
-import { useShown } from "../frames.ts";
+import { nextFrame, useShown } from "../frames.ts";
 import { Button, Chip, contentTop, Fact, Gradual, Label, Later, ListButton, ModTag, Need, Plate, Rich, Wrap, type Child, type Progress } from "../kit.tsx";
 import { MODS, modStyle, type PlayMod } from "../mods.ts";
 import { BossIcon, ItemIcon } from "../sprite.tsx";
@@ -184,9 +184,10 @@ function Detail() {
     const tier = ORE_TIERS.reduce((best, entry, index) => entry.pick <= own().power ? index : best, 0);
     return { ore: ALL_ORES.find((ore) => ore.name === pick?.name) ?? ALL_ORES.find((ore) => ore.tier === tier && shown(ore.mod)) ?? ALL_ORES[0]! };
   });
+  const opened = nextFrame(chosen);
   return (
     <VStack part="card" variant="sheet" grow={1}>
-      <Show when={chosen()} keyed>{(entry) => entry.pick ? <PickDetail pick={entry.pick} /> : <OreDetail ore={entry.ore!} />}</Show>
+      <Show when={opened()} keyed>{(entry) => entry.pick ? <PickDetail pick={entry.pick} /> : <OreDetail ore={entry.ore!} />}</Show>
     </VStack>
   );
 }
