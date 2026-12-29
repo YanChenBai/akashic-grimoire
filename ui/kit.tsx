@@ -556,7 +556,7 @@ export function Steps(props: { name: string; steps: readonly Step[]; initial?: s
                     <Show when={step.foot}>
                       <HStack part="card" variant="footer" padding={[10, 14, 10, 14]} spacing={14}>
                         <Label text={step.footLabel ?? "相关物品"} tone="muted" />
-                        <VStack grow={1}>{step.foot!()}</VStack>
+                        <VStack grow={1}>{step.foot?.()}</VStack>
                       </HStack>
                     </Show>
                   </VStack>
