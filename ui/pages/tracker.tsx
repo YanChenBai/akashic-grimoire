@@ -141,7 +141,7 @@ function PlaceDetail(props: { place: TrackedPlace }) {
   return (
     <VStack grow={1} padding={[0, 10, 0, 0]} spacing={16}>
       <Plate icon={<ItemIcon itemType={props.place.itemType} size={46} />} title={props.place.name}
-        sub={<Label text="◆ 已追踪 · 悬浮窗里有路线" tone="warn" />}>
+        sub={<Label text="◆ 已追踪 · 游戏地图上有路线" tone="warn" />}>
         <Show when={props.place.kind === "biomes"}><Button label="看这里的怪物" onPress={() => app.monstersAt(props.place.id)} /></Show>
         <Button label="看地图" onPress={() => app.showOnMap(props.place.kind, props.place.id)} />
         <Button label="取消追踪" primary onPress={app.endPlace} />

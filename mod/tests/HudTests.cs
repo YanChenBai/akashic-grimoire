@@ -18,7 +18,6 @@ static class HudTests
         /// <summary>按 MouseText 的字宽取偏大的估计：汉字约 20，数字和字母约 11。</summary>
         public int Measure(string text, float scale) => (int)Math.Ceiling(text.Sum(c => c > 0x2000 ? 20.0 : c == ' ' ? 6 : 11) * scale);
         public void Item(int type, Rectangle area) => Strokes.Add(new("item", area, Type: type));
-        public void Map(Rectangle area) => Strokes.Add(new("map", area));
     }
 
     private static readonly HudRoute Route = new(-1254, 803, "西1023 · 洞穴812");
@@ -33,7 +32,6 @@ static class HudTests
         ("mining", new() { Goal = new(9, "生命水晶", 3, 10), Route = Route, Position = Here }),
         ("materials", new() { Goal = Craft, Unit = " 种", Ore = Ore, CanCycle = true, Route = Route, Position = Here }),
         ("one ore", new() { Goal = Craft, Unit = " 种", Ore = Ore, Route = Route }),
-        ("map hidden", new() { Goal = Craft, Unit = " 种", Ore = Ore, CanCycle = true, Route = Route, MapHidden = true, Position = Here }),
         ("collapsed", new() { Goal = Craft, Unit = " 种", Collapsed = true, Position = Here }),
         ("collapsed bare", new() { Goal = Craft, Unit = " 种", Collapsed = true }),
         ("missing", new() { Goal = Craft, Unit = " 种", Missing = Parts, Position = Here }),
@@ -41,7 +39,7 @@ static class HudTests
         ("long name", new() { Goal = new(5, "一个名字长得离谱的模组终局武器", 12345, 99999), Status = "还需采集 87654 个", Lookup = "查物品" }),
         ("place", new() { Goal = Spot, Place = Spot, Route = Route, Position = Here }),
         ("goal and place", new() { Goal = Craft, Unit = " 种", Place = Spot, Route = Route, Position = Here }),
-        ("place without map", new() { Goal = Craft, Unit = " 种", Place = Spot, Route = Route, MapHidden = true }),
+        ("place without position", new() { Goal = Craft, Unit = " 种", Place = Spot, Route = Route }),
     ];
 
     public static void Run(Action<bool, string> check)
@@ -59,9 +57,6 @@ static class HudTests
                 for (int j = 0; j < i; j++) apart &= !texts[i].Area.Intersects(texts[j].Area);
             check(canvas.Strokes.All(s => (s.Kind == "fill" ? shadow : whole).Contains(s.Area)) && apart
                 && texts.All(t => t.Area.Width > 0 && t.Area.Height >= 20 * t.Scale), $"card '{name}' keeps everything inside and apart");
-            if (canvas.Strokes.Find(s => s.Kind == "map") is { } map)
-                check(map.Area is { Width: TrackerCard.MapWidth, Height: TrackerCard.MapHeight }
-                    && texts.All(t => !t.Area.Intersects(map.Area)), $"card '{name}' leaves the map uncovered");
         }
 
         foreach (int index in new[] { 0, 1 })
@@ -88,8 +83,14 @@ static class HudTests
             }
         var drawn = new Recorder();
         cycling.Draw(drawn, 0, 0, new Point(-1, -1), false);
-        check(hits.Count == 3 && hits.Values.All(hit => drawn.Strokes.Any(s => s.Kind == "text" && s.Align == Align.Center && s.Area == hit)), "buttons react exactly where they are drawn");
+        check(hits.Count == 2 && hits.Values.All(hit => drawn.Strokes.Any(s => s.Kind == "text" && s.Align == Align.Center && s.Area == hit)), "buttons react exactly where they are drawn");
         check(hits.Values.All(hit => !hit.Intersects(cycling.Handle)), "buttons never sit on the drag handle");
+
+        // 指着方向那一行，换成目标坐标
+        var row = drawn.Strokes.Single(s => s.Text == Route.Direction).Area;
+        var pointed = new Recorder();
+        cycling.Draw(pointed, 0, 0, new Point(row.X + 5, row.Y + 5), false);
+        check(pointed.Strokes.Any(s => s.Text == $"目标 {Route.Coordinates}" && s.Area == row), "pointing at the direction shows the coordinates");
 
         // 停靠：任何分辨率和界面缩放下都完整可见，改回来位置不变
         bool visible = true, kept = true;

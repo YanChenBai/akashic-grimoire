@@ -7,7 +7,7 @@
   <ItemGroup>
     <Compile Include="../AkashicGrimoire/GatheringPlan.cs" />
     <Compile Include="../AkashicGrimoire/OreTiles.cs" />
-    <Compile Include="../AkashicGrimoire/OreMinimap.cs" />
+    <Compile Include="../AkashicGrimoire/MapRoute.cs" />
     <Compile Include="../AkashicGrimoire/TrackerCard.cs" />
     <Compile Include="../AkashicGrimoire/BookViewport.cs" />
     <Compile Include="../AkashicGrimoire/BookKeys.cs" />

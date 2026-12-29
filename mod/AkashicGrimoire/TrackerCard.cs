@@ -15,8 +15,6 @@ internal interface IHudCanvas
     void Text(string text, Rectangle area, Color color, float scale, Align align = Align.Left);
     int Measure(string text, float scale);
     void Item(int type, Rectangle area);
-    /// <summary>以玩家为中心、1 像素 1 格的矿脉图。</summary>
-    void Map(Rectangle area);
 }
 
 internal sealed record HudItem(int Type, string Name, long Have, long Need);
@@ -50,20 +48,18 @@ internal sealed record HudModel
     /// <summary>正在前往的地点，路线指向它；没有物品目标时和 Goal 是同一个。</summary>
     public HudItem? Place { get; init; }
     public HudRoute? Route { get; init; }
-    public bool MapHidden { get; init; }
     public string? Status { get; init; }
     public string Lookup { get; init; } = "";
     public IReadOnlyList<HudItem> Missing { get; init; } = Array.Empty<HudItem>();
     public string? Position { get; init; }
 }
 
-internal enum HudAction { None, Collapse, Previous, Next, ToggleMap, Lookup, EndPlace }
+internal enum HudAction { None, Collapse, Previous, Next, Lookup, EndPlace }
 
 /// <summary>追踪悬浮窗的排版和样式，与魔典同一套木框、红色标题和金线。</summary>
 internal sealed class TrackerCard
 {
-    public const int MapWidth = 256, MapHeight = MapWidth;
-    public const int Width = MapWidth + 2 * Side;
+    public const int Width = 276;
     private const int Side = 10, HeaderHeight = 38, MostMissing = 6;
 
     private static readonly Color Edge = new(31, 16, 8), Wood = new(59, 36, 22), WoodLight = new(107, 69, 42), WoodDark = new(40, 23, 12);
@@ -80,8 +76,6 @@ internal sealed class TrackerCard
     public int Height { get; }
     /// <summary>可以按住拖动的标题。</summary>
     public Rectangle Handle { get; }
-    /// <summary>地图在卡片里的位置，没有显示时为空。</summary>
-    public Rectangle MapArea { get; private set; }
 
     public TrackerCard(HudModel model)
     {
@@ -141,28 +135,15 @@ internal sealed class TrackerCard
                 paint.Add(canvas => Entry(canvas, ore, inset, row, Width - 2 * inset, ore.Have >= ore.Need ? Mint : Amber));
                 y += 34;
             }
-            int line = y;
-            var toggle = new Rectangle(Width - Side - 48, line + 1, 48, 24);
-            Button(toggle, model.MapHidden ? "展开" : "收起", HudAction.ToggleMap);
+            var line = new Rectangle(Side, y, Width - 2 * Side, 26);
             paint.Add(canvas =>
             {
-                // 指着地图时改为目标坐标，地图收起后一直显示方向
-                string text = MapArea.Contains(mouse) ? $"目标 {route.Coordinates}" : route.Direction;
-                Diamond(canvas, Side + 4, line + 13, 4, Gold);
-                canvas.Text(text, new Rectangle(Side + 14, line, toggle.X - Side - 22, 26), Amber, .78f);
+                // 指着这一行时改为目标坐标
+                string text = line.Contains(mouse) ? $"目标 {route.Coordinates}" : route.Direction;
+                Diamond(canvas, Side + 4, line.Y + 13, 4, Gold);
+                canvas.Text(text, new Rectangle(Side + 14, line.Y, line.Width - 14, line.Height), Amber, .78f);
             });
             y += 32;
-            if (!model.MapHidden)
-            {
-                var area = MapArea = new Rectangle(Side, y, MapWidth, MapHeight);
-                paint.Add(canvas =>
-                {
-                    Frame(canvas, new Rectangle(area.X - 2, area.Y - 2, area.Width + 4, area.Height + 4), Edge, 1);
-                    Frame(canvas, new Rectangle(area.X - 1, area.Y - 1, area.Width + 2, area.Height + 2), Bronze, 1);
-                    canvas.Map(area);
-                });
-                y += MapHeight + 8;
-            }
             return y;
         }
         if (model.Status is { } status)
@@ -275,14 +256,6 @@ internal sealed class TrackerCard
         canvas.Item(type, new Rectangle(area.X + 3, area.Y + 3, area.Width - 6, area.Height - 6));
     }
 
-    private static void Frame(IHudCanvas canvas, Rectangle area, Color color, int size)
-    {
-        canvas.Fill(new Rectangle(area.X, area.Y, area.Width, size), color);
-        canvas.Fill(new Rectangle(area.X, area.Bottom - size, area.Width, size), color);
-        canvas.Fill(new Rectangle(area.X, area.Y + size, size, area.Height - 2 * size), color);
-        canvas.Fill(new Rectangle(area.Right - size, area.Y + size, size, area.Height - 2 * size), color);
-    }
-
     /// <summary>四角各缺 cut 像素的方块。</summary>
     private static void Notched(IHudCanvas canvas, Rectangle area, Color color, int cut)
     {
@@ -307,7 +280,6 @@ internal sealed class TrackerCard
         public void Text(string text, Rectangle area, Color color, float scale, Align align) => target.Text(text, Move(area), color, scale, align);
         public int Measure(string text, float scale) => target.Measure(text, scale);
         public void Item(int type, Rectangle area) => target.Item(type, Move(area));
-        public void Map(Rectangle area) => target.Map(Move(area));
     }
 }
 

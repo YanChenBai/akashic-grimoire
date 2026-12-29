@@ -22,7 +22,7 @@ namespace AkashicGrimoire;
 public partial class AkashicOverlaySystem
 {
     private int _hudPollCounter;
-    private bool _hudCollapsed, _mapHidden;
+    private bool _hudCollapsed;
     private bool _prevHudLeftDown;
     private HudAnchor? _hudAnchor;
     private Point? _hudGrab;
@@ -30,7 +30,6 @@ public partial class AkashicOverlaySystem
     private bool _hudDragMoved;
     // 最近的一块矿只在走动、换矿或矿被挖掉时重找
     private (int[] Tiles, Point From, Point To)? _nearest;
-    private (OreSpec Ore, Point Player, Point Target)? _hudMap;
     private HudPlace? _place;
     private bool _placeShared;
     private (string Path, DateTime Written) _placeFile;
@@ -49,8 +48,6 @@ public partial class AkashicOverlaySystem
         public int Y { get; set; }
 
         public HudItem Item => new(ItemType, Name, 0, 0);
-        /// <summary>悬浮窗的地图上只画路线，不标方块。</summary>
-        public OreSpec Mark => new() { Id = Id, Name = Name, ItemName = "", ModKey = "", ColorHex = "#ffffff", Tier = 0 };
     }
 
     private void RefreshPlace()
@@ -91,11 +88,6 @@ public partial class AkashicOverlaySystem
         AkashicBridge.Close(silent: true);
         _planGoal = null;
         _nearest = null;
-        _hudMap = null;
-        _mapTiles = null;
-        var old = _mapTexture;
-        _mapTexture = null;
-        if (old != null) Main.QueueMainThreadAction(old.Dispose);
     }
 
     private HudTrackedGoal? ActiveGoal() => _hudGoals.Find(goal => goal.Active);
@@ -160,7 +152,6 @@ public partial class AkashicOverlaySystem
         if (AkashicBridge.IsOpen || (goal == null && _place == null && !showCoordinates))
         {
             _hudGrab = null;
-            ZoomMap(false);
             return;
         }
 
@@ -172,9 +163,8 @@ public partial class AkashicOverlaySystem
 
         bool over = new Rectangle(corner.X, corner.Y, TrackerCard.Width, card.Height).Contains(mouse);
         if (over || _hudGrab != null) Main.LocalPlayer.mouseInterface = true;
-        ZoomMap(_hudGrab == null && card.MapArea.Contains(new Point(mouse.X - corner.X, mouse.Y - corner.Y)));
         // 从别处按住拖进来的不算点击
-        var action = card.Draw(new GameCanvas(this), corner.X, corner.Y, _hudGrab == null ? mouse : new Point(-1, -1), pressed);
+        var action = card.Draw(new GameCanvas(), corner.X, corner.Y, _hudGrab == null ? mouse : new Point(-1, -1), pressed);
         if (action == HudAction.None) return;
         SoundEngine.PlaySound(SoundID.MenuTick);
         if (action is HudAction.Previous or HudAction.Next)
@@ -183,24 +173,20 @@ public partial class AkashicOverlaySystem
             _plan.Cycle(action == HudAction.Next ? 1 : -1);
         }
         else if (action == HudAction.EndPlace) EndPlace();
-        else if (action == HudAction.ToggleMap) _mapHidden = !_mapHidden;
         else if (action == HudAction.Lookup)
             AkashicBridge.SendLookup(JsonSerializer.Serialize(new { type = "lookup", target = new { kind = "item", name = goal!.Name } }));
     }
 
     private HudModel Describe(HudTrackedGoal? goal, Point player, string? position)
     {
-        _hudMap = null;
         if (_place is { } place)
         {
-            // 去地点和攒物品互不影响：进度照常显示，地图和路线先给地点
+            // 去地点和攒物品互不影响：进度照常显示，路线先给地点
             var to = new Point(place.X, place.Y);
-            _hudMap = (place.Mark, player, to);
             return (goal == null ? new HudModel { Goal = place.Item, Collapsed = _hudCollapsed, Position = position } : Progress(goal, position)) with
             {
                 Place = place.Item,
                 Route = new HudRoute(to.X - player.X, to.Y - player.Y, FormatWorldCoord(to.X, to.Y)),
-                MapHidden = _mapHidden,
             };
         }
         AkashicMapMarks.Tracking = null;
@@ -211,14 +197,12 @@ public partial class AkashicOverlaySystem
         if (FindRoute(goal, player) is var (ore, target))
         {
             var mineral = _plan.Minerals.Find(m => m.OreId == ore.Id);
-            _hudMap = (ore, player, target);
             AkashicMapMarks.Tracking = new(ore.Name, target);
             return model with
             {
                 Ore = single || mineral == null ? null : new HudItem(mineral.Item.Type, ore.Name, mineral.Have, mineral.Item.Count),
                 CanCycle = _plan.PendingMinerals > 1,
                 Route = new HudRoute(target.X - player.X, target.Y - player.Y, FormatWorldCoord(target.X, target.Y)),
-                MapHidden = _mapHidden,
             };
         }
         if (model.Done || single)
@@ -287,7 +271,7 @@ public partial class AkashicOverlaySystem
     private static void Fill(Rectangle area, Color color) =>
         Main.spriteBatch.Draw(TextureAssets.MagicPixel.Value, area, new Rectangle(0, 0, 1, 1), color);
 
-    private sealed class GameCanvas(AkashicOverlaySystem owner) : IHudCanvas
+    private sealed class GameCanvas : IHudCanvas
     {
         private static DynamicSpriteFont Font => FontAssets.MouseText.Value;
 
@@ -321,11 +305,6 @@ public partial class AkashicOverlaySystem
             float scale = Math.Min((float)area.Width / frame.Width, (float)area.Height / frame.Height);
             int w = Math.Max(1, (int)Math.Round(frame.Width * scale)), h = Math.Max(1, (int)Math.Round(frame.Height * scale));
             Main.spriteBatch.Draw(texture, new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h), frame, Color.White);
-        }
-
-        public void Map(Rectangle area)
-        {
-            if (owner._hudMap is { } map) owner.DrawTrackerMap(area, map.Player, map.Ore, map.Target);
         }
     }
 }

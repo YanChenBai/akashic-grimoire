@@ -11,7 +11,7 @@ using Terraria.ModLoader;
 namespace AkashicGrimoire;
 
 /// <summary>
-/// 联机时共享地图探索。写进的就是游戏自己的地图，所以全屏地图、小地图、悬浮窗和占卜底图
+/// 联机时共享地图探索。写进的就是游戏自己的地图，所以全屏地图、小地图和占卜底图
 /// 用的是同一份。服务器把大家探索过的合在一起，后进来的人先收下已有的，再补上自己多出来的。
 /// </summary>
 public sealed class AkashicFog : ModSystem

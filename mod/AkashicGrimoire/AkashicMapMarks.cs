@@ -67,7 +67,7 @@ public sealed class AkashicMapMarks : ModSystem
     private int ticks, turn;
     private string? lastMarks;
 
-    /// <summary>自己正在追踪的，由悬浮窗得出。</summary>
+    /// <summary>自己正在追踪的，由悬浮窗得出，标在游戏的地图和占卜地图上。</summary>
     internal static Tracked? Tracking { get; set; }
 
     public override void Load()
@@ -112,14 +112,6 @@ public sealed class AkashicMapMarks : ModSystem
             if (!team && (me.hostile || player.hostile)) continue;
             yield return (player, Instance.targets[i]);
         }
-    }
-
-    /// <summary>在悬浮窗上画头像，还没准备好时返回假。</summary>
-    internal static bool DrawHead(Player player, Vector2 center, float scale)
-    {
-        if (Instance.heads?.Get(player) is not { IsDisposed: false } head) return false;
-        Main.spriteBatch.Draw(head, center, null, Color.White, 0f, new Vector2(head.Width, head.Height) / 2f, scale, SpriteEffects.None, 0f);
-        return true;
     }
 
     // 暂停时也在走

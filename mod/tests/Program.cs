@@ -44,6 +44,7 @@ Check(!plan.NeedsSmelting && plan.Ready == plan.Total, "finished bars replace ra
 
 OreTests.Run(Check);
 HudTests.Run(Check);
+MapTests.Run(Check);
 BookTests.Run(Check);
 KeyTests.Run(Check);
 CropTests.Run(Check);

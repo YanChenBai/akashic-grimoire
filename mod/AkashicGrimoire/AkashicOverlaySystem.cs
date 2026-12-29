@@ -87,9 +87,6 @@ public partial class AkashicOverlaySystem : ModSystem
     {
         if (!Main.dedServ)
         {
-            var map = _mapTexture;
-            _mapTexture = null;
-            Main.QueueMainThreadAction(() => map?.Dispose());
             var tex = _texture;
             _texture = null;
             Main.QueueMainThreadAction(() => tex?.Dispose());
