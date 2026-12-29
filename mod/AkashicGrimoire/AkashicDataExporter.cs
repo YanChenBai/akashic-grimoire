@@ -98,6 +98,7 @@ public static class AkashicDataExporter
 
     public static bool IsCurrent(string path)
     {
+        if (!File.Exists(path)) return false;
         try
         {
             using var fs = File.OpenRead(path);

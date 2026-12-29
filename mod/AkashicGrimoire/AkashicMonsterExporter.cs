@@ -38,6 +38,7 @@ internal static class AkashicMonsterExporter
 
     internal static bool IsCurrent()
     {
+        if (!File.Exists(FilePath)) return false;
         try
         {
             using var reader = new StreamReader(FilePath);
