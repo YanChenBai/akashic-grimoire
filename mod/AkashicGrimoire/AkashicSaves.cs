@@ -54,7 +54,9 @@ internal static class AkashicSaves
     {
         try
         {
-            return JsonSerializer.Deserialize<T>(File.ReadAllText(PathOf(name)), options);
+            // 还没存过很平常，不必让游戏记下一次异常
+            string path = PathOf(name);
+            return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), options) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
