@@ -590,6 +590,8 @@ public partial class AkashicOverlaySystem : ModSystem
             AkashicNative.KeyDown((uint)Keys.Enter);
         if (ctrl && ks.IsKeyDown(Keys.A) && !_prevKeyState.IsKeyDown(Keys.A))
             AkashicNative.KeyDown((uint)Keys.A | modifiers);
+        if (!composing && ctrl && ks.IsKeyDown(Keys.Tab) && !_prevKeyState.IsKeyDown(Keys.Tab))
+            AkashicBridge.StepTab(back: shift);
 
         _prevKeyState = ks;
     }

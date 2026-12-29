@@ -18,7 +18,7 @@ import { MonstersPage } from "./pages/monsters.tsx";
 import { NpcsPage } from "./pages/npcs.tsx";
 import { OresPage } from "./pages/ores.tsx";
 import { TrackerPage } from "./pages/tracker.tsx";
-import { ALL_SOURCES, app, type TabId } from "./state.ts";
+import { ALL_SOURCES, app, TAB_IDS, type TabId } from "./state.ts";
 
 const TOTAL_ITEMS = searchItems("", ALL_SOURCES, "all", 0, 1).total;
 const TOTAL_MONSTERS = searchMonsters("", ALL_SOURCES, "all", 0).total;
@@ -31,17 +31,17 @@ interface Tab {
   page: () => JSX.Element;
 }
 
-const TABS: readonly Tab[] = [
-  { id: "items", label: "物品图鉴", color: "#2a628f", count: () => TOTAL_ITEMS, page: ItemsPage },
-  { id: "monsters", label: "怪物图鉴", color: "#5b3a6e", count: () => TOTAL_MONSTERS, page: MonstersPage },
-  { id: "flows", label: "流程", color: "#9e2a2b", page: FlowsPage },
-  { id: "classes", label: "职业流派", color: "#216e75", count: () => CLASS_GUIDES.length, page: ClassesPage },
-  { id: "guides", label: "模组手册", color: "#2f6e49", count: () => MOD_GUIDES.length, page: GuidesPage },
-  { id: "ores", label: "地脉占卜", color: "#a36617", page: OresPage },
-  { id: "npcs", label: "城镇 NPC", color: "#7a4c28", page: NpcsPage },
-  { id: "tracker", label: "追踪清单", color: "#8f3f1d", count: () => app.goals().length + (app.place() ? 1 : 0), page: TrackerPage },
-  { id: "events", label: "事件", color: "#643ca3", count: () => app.events().length, page: EventsPage },
-];
+const TABS: Record<TabId, Tab> = {
+  items: { id: "items", label: "物品图鉴", color: "#2a628f", count: () => TOTAL_ITEMS, page: ItemsPage },
+  monsters: { id: "monsters", label: "怪物图鉴", color: "#5b3a6e", count: () => TOTAL_MONSTERS, page: MonstersPage },
+  flows: { id: "flows", label: "流程", color: "#9e2a2b", page: FlowsPage },
+  classes: { id: "classes", label: "职业流派", color: "#216e75", count: () => CLASS_GUIDES.length, page: ClassesPage },
+  guides: { id: "guides", label: "模组手册", color: "#2f6e49", count: () => MOD_GUIDES.length, page: GuidesPage },
+  ores: { id: "ores", label: "地脉占卜", color: "#a36617", page: OresPage },
+  npcs: { id: "npcs", label: "城镇 NPC", color: "#7a4c28", page: NpcsPage },
+  tracker: { id: "tracker", label: "追踪清单", color: "#8f3f1d", count: () => app.goals().length + (app.place() ? 1 : 0), page: TrackerPage },
+  events: { id: "events", label: "事件", color: "#643ca3", count: () => app.events().length, page: EventsPage },
+};
 
 function TabButton(props: { tab: Tab }) {
   const on = () => app.tab() === props.tab.id;
@@ -68,12 +68,12 @@ export default function App() {
   return (
     <ZStack width={1080} height={760}>
       <HStack anchor="topLeading" height={56} padding={[0, 0, 0, 78]} align="end" spacing={3}>
-        <For each={TABS}>{(tab) => <TabButton tab={tab} />}</For>
+        <For each={TAB_IDS}>{(id) => <TabButton tab={TABS[id]} />}</For>
       </HStack>
       {/* 底色要铺满纸面的合成区域（y 56–686），内容再往里收 4 */}
       <VStack padding={[56, 76, 74, 77]}>
         <VStack grow={1} padding={[4, 0, 2, 0]} background="#edd9b4">
-          <Views ids={TABS.map((tab) => tab.id)} value={app.tab()} ahead={app.warm()}>{(id) => TABS.find((tab) => tab.id === id)!.page()}</Views>
+          <Views ids={TAB_IDS} value={app.tab()} ahead={app.warm()}>{(id) => TABS[id].page()}</Views>
         </VStack>
       </VStack>
       {/* 斜边图形第一次用要逐像素画，画好还会让整本书重画一次。启动时先画好流程图的菱形钉。 */}

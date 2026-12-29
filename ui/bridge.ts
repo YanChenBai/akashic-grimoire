@@ -393,6 +393,8 @@ export type GameEvent =
   /** 开着书时矿被挖掉或放下，只带有变化的几种矿 */
   | { type: "ore_tiles"; worldId: number; ores: unknown[] }
   | { type: "ore_scan_state"; busy: boolean }
+  /** Ctrl+Tab 往后一页，带 Shift 往前一页 */
+  | { type: "step_tab"; by: 1 | -1 }
   /** 地图上的头像和床，联机时还有好友在追踪的地方。坐标是格数 */
   | {
     type: "map_marks";

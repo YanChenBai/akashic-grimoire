@@ -54,7 +54,9 @@ import { createSearchRows, createTrail } from "./rows.ts";
 import { mapCenter, mapZoomLevel } from "./mapGesture.ts";
 import type { NpcMod, PlayMod } from "./mods.ts";
 
-export type TabId = "items" | "monsters" | "flows" | "classes" | "guides" | "ores" | "npcs" | "tracker" | "events";
+/** 书签从左到右的顺序，Ctrl+Tab 也按它切换。 */
+export const TAB_IDS = ["items", "monsters", "flows", "classes", "guides", "ores", "npcs", "tracker", "events"] as const;
+export type TabId = typeof TAB_IDS[number];
 export type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
 export type ClassFilterId = "all" | "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
 export type FilterId = "source" | "category" | "class";
@@ -564,6 +566,9 @@ export const app = createRoot(() => {
     if (next === "ores" && !scan.summary.available && !scanning()) divine();
   };
 
+  /** 到头后从另一头接着走。 */
+  const stepTab = (by: number) => switchTab(TAB_IDS[(TAB_IDS.indexOf(tab()) + by + TAB_IDS.length) % TAB_IDS.length]!);
+
   // ---------- 每帧 ----------
   const receive = () => {
     const event = pollGameEvent();
@@ -634,6 +639,8 @@ export const app = createRoot(() => {
     } else if (event?.type === "ore_scan_state") {
       scanFrames = event.busy ? SCAN_TIMEOUT : 0;
       setScanning(event.busy);
+    } else if (event?.type === "step_tab") {
+      stepTab(event.by);
     } else if (event?.type === "ore_tiles") {
       if (updateOres(event)) refreshScan();
     } else if (event?.type === "map_marks") {

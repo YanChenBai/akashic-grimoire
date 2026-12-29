@@ -322,6 +322,9 @@ public static class AkashicBridge
         Opened();
     }
 
+    /// <summary>翻到后一个或前一个书签页。</summary>
+    public static void StepTab(bool back) => SendEventInternal($"{{\"type\":\"step_tab\",\"by\":{(back ? -1 : 1)}}}");
+
     private static void SendEventInternal(string json)
     {
         try
