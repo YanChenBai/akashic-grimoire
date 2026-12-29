@@ -273,6 +273,29 @@ def verify(world):
     click(x, y)
     assert dll.akashic_grimoire_take_craft_request() == kind, "The button must ask for the item"
     assert dll.akashic_grimoire_take_craft_request() == 0, "One click crafts once"
+
+    # Holding it crafts on and on, but only after the game answered the last one.
+    def press_craft(frames, answer):
+        """Holds the button and plays the game: answers each request as `answer(nth)` says."""
+        asked = 0
+        push({"type": "crafted", "text": "已合成"})
+        for _ in range(frames):
+            mouse(x, y, True)
+            tick(1)
+            if dll.akashic_grimoire_take_craft_request():
+                asked += 1
+                if text := answer(asked):
+                    push({"type": "crafted", "text": text})
+        mouse(x, y)
+        tick(12)
+        return asked, dll.akashic_grimoire_take_craft_request()
+
+    asked, late = press_craft(120, lambda nth: "已合成：火把 ×3")
+    assert 15 < asked < 40 and late == 0, f"Holding must repeat, and letting go must not craft again: {asked}"
+    assert press_craft(120, lambda nth: None) == (1, 0), "Without an answer there is no next one"
+    assert press_craft(120, lambda nth: "已合成" if nth < 4 else "先放下手上的东西") == (4, 0), "A full hand must stop it"
+    click(x, y)
+    assert dll.akashic_grimoire_take_craft_request() == kind, "The click after a hold counts"
     push({"type": "crafted", "text": "已合成"})
     push({"type": "craftable", "items": []})
     mouse(700, 740)

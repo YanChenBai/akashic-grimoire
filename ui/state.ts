@@ -382,6 +382,22 @@ export const app = createRoot(() => {
   const [owned, setOwned] = createTable<number>();
   const have = (itemType: number) => owned[itemType] ?? 0;
   const [craftable, setCraftable] = createSignal<ReadonlySet<number>>(new Set());
+  /** 按住“合成”的这一轮：做的是什么、成了几次、是不是还能接着做 */
+  let crafting = { itemType: 0, done: 0, going: false };
+  let craftAsked = false;
+  /** 做一份。`nth` 是按住后的第几次，点一下是 0。按住时等游戏答复了才做下一份，做不成就停到松手。 */
+  const craft = (itemType: number, nth: number) => {
+    if (nth <= 1) crafting = { itemType, done: 0, going: nth === 1 };
+    else if (craftAsked || !crafting.going || crafting.itemType !== itemType) return;
+    craftAsked = true;
+    requestCraft(itemType);
+  };
+  const craftAnswered = (text: string) => {
+    craftAsked = false;
+    if (!text.startsWith("已合成")) crafting.going = false;
+    else if (crafting.going) crafting.done++;
+    say(crafting.done > 1 && crafting.going ? `${text}，连做了 ${crafting.done} 次` : text);
+  };
   // 同一页库存更新时复用深层配方，切换物品时才丢掉。
   const deepRecipes = createMemo(() => {
     void detailId();
@@ -634,7 +650,7 @@ export const app = createRoot(() => {
     } else if (event?.type === "craftable") {
       setCraftable(new Set(event.items));
     } else if (event?.type === "crafted") {
-      say(event.text);
+      craftAnswered(event.text);
     } else if (event?.type === "lookup" && event.target?.name) {
       const { name, kind, mod, boss, town } = event.target;
       if (kind === "npc") {
@@ -723,7 +739,7 @@ export const app = createRoot(() => {
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,
     summary: () => scan.summary, scanRevision, marksRevision, friendCount, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
     view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, showOnMap, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
-    canCraft: (itemType: number) => craftable().has(itemType), craft: requestCraft,
+    canCraft: (itemType: number) => craftable().has(itemType), craft,
     stock, have, goals, goalOf, goalId, setGoalId, isGathering, addGoal, trackOre, removeGoal, setActiveGoal, navigateGoal, quantityOf, setQuantity, clearGoals,
     place, goPlace, endPlace, placeWay, isPlace,
   };

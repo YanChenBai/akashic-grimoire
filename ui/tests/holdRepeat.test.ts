@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { HoldRepeat, stepTo } from "../holdRepeat.ts";
+import { CRAFTING, HoldRepeat, stepTo } from "../holdRepeat.ts";
 
 const hold = (repeat: HoldRepeat, frames: number) => Array.from({ length: frames }, () => repeat.frame(true)).filter(Boolean);
 
@@ -38,4 +38,15 @@ test("large steps land on round numbers", () => {
   expect(stepTo(30, 10, 1)).toBe(40);
   expect(stepTo(23, 10, -1)).toBe(20);
   expect(stepTo(200, 100, -1)).toBe(100);
+});
+
+test("crafting goes one at a time, slowly at first", () => {
+  const repeat = new HoldRepeat(CRAFTING);
+  expect(hold(repeat, 23)).toEqual([]);
+  // about ten a second, then thirty
+  expect(hold(repeat, 60)).toEqual(Array(10).fill(1));
+  expect(hold(repeat, 60)).toEqual(Array(20).fill(1));
+  expect(hold(repeat, 60)).toEqual(Array(30).fill(1));
+  repeat.frame(false);
+  expect(repeat.clicked()).toBe(false);
 });

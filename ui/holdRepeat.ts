@@ -2,9 +2,12 @@
 
 /** 按住多久才算长按，和游戏里长按键盘一样约 0.4 秒。 */
 const DELAY = 24;
-const EVERY = 4;
-/** 连续加了这么多次以后，每次改动变大。 */
-const PACE = [[45, 100], [20, 10], [0, 1]] as const;
+/** 连续这么多次以后，每次改多少、隔几帧一次。次数多的写在前面。 */
+export type Pace = readonly (readonly [from: number, step: number, every: number])[];
+/** 改数字：步子越走越大 */
+const COUNTING: Pace = [[45, 100, 4], [20, 10, 4], [0, 1, 4]];
+/** 合成：每次都只做一份，越做越快。开头慢，免得多做了收不回来 */
+export const CRAFTING: Pace = [[30, 1, 2], [10, 1, 3], [0, 1, 6]];
 
 /**
  * 每帧告诉它按钮是不是还按着，返回这一帧该改多少，0 是不动。
@@ -12,19 +15,28 @@ const PACE = [[45, 100], [20, 10], [0, 1]] as const;
  */
 export class HoldRepeat {
   private frames = 0;
-  private count = 0;
+  private next = DELAY;
   private repeated = false;
+  /** 这次按住，已经连续了几次 */
+  count = 0;
+
+  constructor(private readonly pace: Pace = COUNTING) {}
 
   frame(held: boolean): number {
     if (!held) {
       this.frames = this.count = 0;
       return 0;
     }
-    if (this.frames++ === 0) this.repeated = false;
-    if (this.frames < DELAY || (this.frames - DELAY) % EVERY) return 0;
+    if (this.frames++ === 0) {
+      this.repeated = false;
+      this.next = DELAY;
+    }
+    if (this.frames < this.next) return 0;
     this.repeated = true;
-    const done = this.count++;
-    return PACE.find(([from]) => done >= from)![1];
+    const [, step, every] = this.pace.find(([from]) => this.count >= from)!;
+    this.count++;
+    this.next = this.frames + every;
+    return step;
   }
 
   /** 这次点击算不算数。 */

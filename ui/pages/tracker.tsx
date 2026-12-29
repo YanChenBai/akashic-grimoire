@@ -4,7 +4,7 @@ import { HStack, Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/u
 import { getItemDetail, itemRef, playClick, type OreSummaryItem, type TrackedGoal, type TrackedMaterial, type TrackedPlace } from "../bridge.ts";
 import { F } from "../fonts.ts";
 import { nextFrame } from "../frames.ts";
-import { Button, Chip, Entry, Gradual, Label, Later, Meter, Need, Plate, Section, Shelf, StepButton, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
+import { Button, Chip, Entry, Gradual, HoldButton, Label, Later, Meter, Need, Plate, Section, Shelf, Steps, Tracked, Wrap, type Step } from "../kit.tsx";
 import { stepTo } from "../holdRepeat.ts";
 import { itemMod } from "../mods.ts";
 import { Compass, ItemIcon } from "../sprite.tsx";
@@ -32,12 +32,12 @@ export function wayText(spot: { dx: number; dy: number; layer: string }): string
 function Quantity(props: { goal: TrackedGoal }) {
   const value = () => app.quantityOf(props.goal);
   // 按住时一秒走很多步，不逐步响
-  const walk = (sign: 1 | -1) => (step: number, held: boolean) => app.setQuantity(props.goal, stepTo(value(), step, sign), held);
+  const walk = (sign: 1 | -1) => (step: number, nth: number) => app.setQuantity(props.goal, stepTo(value(), step, sign), nth > 0);
   return (
     <HStack spacing={7}>
-      <StepButton label="−" disabled={value() <= 1} onStep={walk(-1)} />
+      <HoldButton width={26} label="−" disabled={value() <= 1} onStep={walk(-1)} />
       <HStack part="well" width={56} height={26} justify="center"><Label text={value()} face={F.strong} /></HStack>
-      <StepButton label="+" disabled={value() >= 9999} onStep={walk(1)} />
+      <HoldButton width={26} label="+" disabled={value() >= 9999} onStep={walk(1)} />
     </HStack>
   );
 }

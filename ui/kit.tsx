@@ -3,14 +3,14 @@ import { type Accessor, createComputed, createMemo, createSignal, For, Index, on
 import { pointer } from "@pocketjs/framework/input";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { Glyph, HStack, Scroll, Text, VStack, ZStack, type Face, type GlyphName, type Instance, type ScrollHandle, type Tone } from "@pocketjs/framework/ui";
-import { itemRef, monsterNamed, type MonsterHit } from "./bridge.ts";
+import { itemRef, monsterNamed, unseen, type MonsterHit } from "./bridge.ts";
 import { placeId } from "./data/biomes.ts";
 import { bossOf } from "./data/bosses.ts";
 import { npcOf, PYLONS } from "./data/npcs.ts";
 import { Grid, Prose, Wrap } from "./flow.ts";
 import { F } from "./fonts.ts";
 import { fillIn, later, restThisFrame, Shown, useShown } from "./frames.ts";
-import { HoldRepeat } from "./holdRepeat.ts";
+import { HoldRepeat, type Pace } from "./holdRepeat.ts";
 import { linkify, type LinkKind } from "./links.ts";
 import { itemMod, modStyle, type ModStyle } from "./mods.ts";
 import { BossIcon, ItemIcon, MonsterIcon, NpcIcon, PlaceIcon } from "./sprite.tsx";
@@ -147,9 +147,10 @@ export function Button(props: { label: string; onPress: () => void; onDown?: () 
   );
 }
 
-/** 点一下走一步，按住就连续走，越按越快。松手、移出按钮或到头就停。 */
-export function StepButton(props: { label: string; disabled: boolean; onStep: (step: number, held: boolean) => void }) {
-  const repeat = new HoldRepeat();
+/** 点一下走一步，按住就连续走，越按越快。松手、移出按钮或到头就停。`nth` 是按住后的第几次，点一下是 0。 */
+export function HoldButton(props: { label: string; disabled: boolean; primary?: boolean; width?: number; pace?: Pace; onStep: (step: number, nth: number) => void }) {
+  const repeat = new HoldRepeat(props.pace);
+  const shown = useShown();
   let button: Instance | undefined;
   let held = false;
   // 手抖几个像素框架就当成拖动，不再算按着，所以按下之后自己看鼠标还在不在按钮上
@@ -161,12 +162,12 @@ export function StepButton(props: { label: string; disabled: boolean; onStep: (s
   };
   onFrame(() => {
     if (!button) return;
-    held = (held || button.pressed) && !props.disabled && over();
+    held = (held || button.pressed) && !props.disabled && shown() && !unseen() && over();
     const step = repeat.frame(held);
-    if (step) props.onStep(step, true);
+    if (step) props.onStep(step, repeat.count);
   });
-  return <Button label={props.label} width={26} disabled={props.disabled} ref={(instance) => { button = instance; }}
-    onPress={() => { if (repeat.clicked()) props.onStep(1, false); }} />;
+  return <Button label={props.label} width={props.width} primary={props.primary} disabled={props.disabled} ref={(instance) => { button = instance; }}
+    onPress={() => { if (repeat.clicked()) props.onStep(1, 0); }} />;
 }
 
 /** 一排互斥的按钮。 */

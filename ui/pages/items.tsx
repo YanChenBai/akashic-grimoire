@@ -6,7 +6,8 @@ import { getUpgrades, playClick, type ItemSource, type TreeNode, type Upgrade } 
 import type { Requirement } from "../crafting.ts";
 import { ALL_BOSSES } from "../data/bosses.ts";
 import { F } from "../fonts.ts";
-import { Button, Chip, contentTop, Gradual, Grid, Label, Later, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
+import { CRAFTING } from "../holdRepeat.ts";
+import { Button, Chip, contentTop, Gradual, Grid, HoldButton, Label, Later, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
 import { itemMod } from "../mods.ts";
 import { chosen, ModSelect, Select, type Option } from "../select.tsx";
@@ -416,7 +417,7 @@ function Detail() {
     <Show when={item()} fallback={<VStack grow={1} align="center" justify="center"><Label text="从左边选一件物品" tone="muted" /></VStack>}>
       <VStack grow={1} spacing={8}>
         <Later><Plate icon={<ItemIcon itemType={item()!.itemType} size={46} />} title={item()!.name} mod={itemMod(item()!.id)} sub={<Label text={facts()} tone="muted" />}>
-          <Show when={crafted() || app.canCraft(item()!.itemType)}><Button label="合成" primary disabled={!app.canCraft(item()!.itemType)} onPress={() => app.craft(item()!.itemType)} /></Show>
+          <Show when={crafted() || app.canCraft(item()!.itemType)}><HoldButton label="合成" primary pace={CRAFTING} disabled={!app.canCraft(item()!.itemType)} onStep={(_, nth) => app.craft(item()!.itemType, nth)} /></Show>
           <Show when={ore()}>{(found) => <Button label="占卜矿脉" onPress={() => app.showOre(found().id)} />}</Show>
           <ListButton name={item()!.name} primary />
         </Plate></Later>
