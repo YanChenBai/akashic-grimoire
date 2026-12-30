@@ -17,10 +17,10 @@ using Terraria.ModLoader;
 
 namespace AkashicGrimoire;
 
-/// <summary>把怪物的图鉴描述、属性、出没环境和完整掉落，以及城镇 NPC 的喜好和售货写成 monsters.json，原版和模组一视同仁。</summary>
+/// <summary>把怪物的图鉴描述、属性、出没环境和完整掉落，城镇 NPC 的喜好和售货，以及装了哪些模组写成 monsters.json，原版和模组一视同仁。</summary>
 internal static class AkashicMonsterExporter
 {
-    private const int Version = 2;
+    private const int Version = 3;
 
     private sealed record Drop(int item, float rate, int min, int max, string condition, bool some);
 
@@ -37,7 +37,8 @@ internal static class AkashicMonsterExporter
 
     /// <summary>换了模组、模组版本或语言，资料就过期了。</summary>
     private static string Signature => $"{Version}|{Language.ActiveCulture.Name}|"
-        + string.Join(',', ModLoader.Mods.Where(mod => mod.Name != nameof(AkashicGrimoire)).Select(mod => $"{mod.Name}@{mod.Version}"));
+        // 自己更新了资料照样能用，但要占一个位置：图标是按次序取的
+        + string.Join(',', ModLoader.Mods.Select(mod => mod.Name == nameof(AkashicGrimoire) ? mod.Name : $"{mod.Name}@{mod.Version}"));
 
     internal static bool IsCurrent()
     {
@@ -78,7 +79,7 @@ internal static class AkashicMonsterExporter
         var monsters = groups.Select(pair => Describe(pair.Key.Mod, pair.Key.Name, pair.Value)).ToArray();
         string path = FilePath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(new { signature = Signature, monsters, towns = Towns() }));
+        File.WriteAllText(path, JsonSerializer.Serialize(new { signature = Signature, monsters, towns = Towns(), mods = Mods() }));
         return monsters.Length;
     }
 
@@ -199,6 +200,38 @@ internal static class AkashicMonsterExporter
     private sealed record Goods(int item, string price, string condition);
 
     /// <summary>会搬来住的和会做买卖的 NPC，装了哪个模组就有哪个模组的。</summary>
+    private static object[] Mods() => ModLoader.Mods.Select(mod => new
+    {
+        id = mod.Name,
+        name = AkashicDataExporter.PlainText(mod.DisplayNameClean).Trim(),
+        version = mod.Version.ToString(),
+        about = About(mod)
+    }).ToArray<object>();
+
+    private const int AboutLength = 700;
+
+    /// <summary>模组作者写的介绍，太长只留开头。tModLoader 自己和读不出来的留空。</summary>
+    private static string About(Mod mod)
+    {
+        try
+        {
+            if (!mod.FileExists("Info")) return "";
+            var properties = typeof(Mod).Assembly.GetType("Terraria.ModLoader.Core.BuildProperties");
+            var read = properties?.GetMethod("ReadFromStream", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+            var description = properties?.GetField("description", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            using var info = new MemoryStream(mod.GetFileBytes("Info"));
+            if (description?.GetValue(read?.Invoke(null, new object[] { info })) is not string text) return "";
+            var lines = AkashicDataExporter.PlainText(text).Trim('\uFEFF').Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string about = string.Join('\n', lines);
+            return about.Length <= AboutLength ? about : about[..AboutLength].TrimEnd() + "…";
+        }
+        catch (Exception error)
+        {
+            AkashicLog.Info($"读不出 {mod.Name} 的介绍：{(error.InnerException ?? error).Message}");
+            return "";
+        }
+    }
+
     private static object[] Towns()
     {
         var shops = NPCShopDatabase.AllShops.Where(shop => shop != null).ToLookup(shop => shop.NpcType);

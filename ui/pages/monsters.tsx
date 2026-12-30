@@ -30,7 +30,7 @@ function SearchBar() {
       <Button label="←" disabled={!trail.canGo(-1)} onPress={() => go(-1)} />
       <Button label="→" disabled={!trail.canGo(1)} onPress={() => go(1)} />
       <VStack part="well" grow={1} height={26} justify="center" padding={[0, 9, 0, 9]}>
-        <TextEditor ui={ui} singleLine handle={(handle) => { editor = handle; }} initial={{ text: source.query() }}
+        <TextEditor ui={ui} singleLine handle={(handle) => { editor = handle; source.bind(handle); }} initial={{ text: source.query() }}
           placeholder="搜索怪物名、拼音、英文名或出没地" onChange={(snapshot) => source.type(snapshot.text)} />
       </VStack>
       <Show when={source.query()}><Button label="清空" onPress={() => { playClick(); editor?.clear(); }} /></Show>

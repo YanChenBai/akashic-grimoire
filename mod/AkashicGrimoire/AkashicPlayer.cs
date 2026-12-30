@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Xna.Framework;
 using Terraria;
@@ -112,6 +113,7 @@ public class AkashicPlayer : ModPlayer
             worldName = Main.worldName ?? "",
             isHardmode = Main.hardMode,
             enabledMods = ModLoader.Mods.Select(m => m.Name).ToArray(),
+            modKeys = ModKeys(),
             defeatedBosses = defeated.ToArray(),
             presentTownNpcs = presentTownNpcs.ToArray(),
             bestPick = pick == null ? null : new { itemType = pick.type, name = pick.Name, power = pick.pick }
@@ -125,6 +127,18 @@ public class AkashicPlayer : ModPlayer
         AkashicBridge.PushState(kills.Length == 0 ? state
             : $"{state[..^1]},\"bossKills\":{JsonSerializer.Serialize(kills)}}}");
     }
+
+    [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "modKeybinds")]
+    private static extern ref IDictionary<string, ModKeybind> KeybindsOf(KeybindLoader? loader);
+
+    /// <summary>每个模组的快捷键和玩家现在给它设的键，没设的键是空的。</summary>
+    private static Dictionary<string, object[]> ModKeys() => KeybindsOf(null)
+        .GroupBy(pair => pair.Key[..pair.Key.IndexOf('/')])
+        .ToDictionary(group => group.Key, group => group.Select(pair => (object)new
+        {
+            name = AkashicDataExporter.PlainText(pair.Value.DisplayName.Value),
+            key = string.Join(" / ", pair.Value.GetAssignedKeys())
+        }).ToArray());
 
     private static void LookupHoveredTarget()
     {

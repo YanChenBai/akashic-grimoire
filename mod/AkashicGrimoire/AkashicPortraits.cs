@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -21,6 +23,9 @@ internal static class AkashicPortraits
     private const int GrayItems = -1_000_000;
     /// <summary>怪物是 Monsters 减去 NPC 编号，一直到 GrayItems 为止。</summary>
     private const int Monsters = -40_000;
+    /// <summary>模组图标是 ModIcons 减去它在 ModLoader.Mods 里的次序，一直到 Monsters 为止。</summary>
+    private const int ModIcons = -31_001;
+    private static readonly Dictionary<int, Asset<Texture2D>?> Icons = new();
 
     // 顺序与 ui/data/bosses.ts 的 ALL_BOSSES 一致。一个条目写了多个名字时用第一张找得到的头像。
     private static readonly (string Id, string[] Npcs)[] Bosses =
@@ -132,7 +137,28 @@ internal static class AkashicPortraits
     internal static int MonsterOf(int key) => key < Monsters && key > GrayItems ? Monsters - key : 0;
 
     private static Asset<Texture2D>? HeadOf(int key) =>
-        key <= FirstNpc ? TownHead(FirstNpc - key) : BossHead((-key - 1) / 2);
+        key <= ModIcons ? ModIcon(ModIcons - key) : key <= FirstNpc ? TownHead(FirstNpc - key) : BossHead((-key - 1) / 2);
+
+    /// <summary>模组自带的 icon.png，和游戏的模组列表里那张一样。</summary>
+    private static Asset<Texture2D>? ModIcon(int index)
+    {
+        if (Icons.TryGetValue(index, out var icon)) return icon;
+        if (index < ModLoader.Mods.Length && ModLoader.Mods[index] is var mod && mod.FileExists("icon.png"))
+        {
+            try
+            {
+                icon = Main.Assets.CreateUntracked<Texture2D>(new MemoryStream(mod.GetFileBytes("icon.png")), ".png");
+            }
+            catch (Exception error)
+            {
+                AkashicLog.Info($"读不出 {mod.Name} 的图标：{error.Message}");
+            }
+        }
+        return Icons[index] = icon;
+    }
+
+    /// <summary>重新加载模组后次序会变。</summary>
+    internal static void Unload() => Icons.Clear();
 
     private static Asset<Texture2D>? AssetOf(int key)
     {

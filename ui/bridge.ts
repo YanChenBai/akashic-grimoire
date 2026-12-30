@@ -228,6 +228,7 @@ interface NativeAkashicApi {
   itemMods?(): string;
   changingMods?(): string;
   monsterMods?(): string;
+  installedMods?(): string;
   detail(id: string): string;
   findByName(name: string): string;
   lookup(name: string): string[];
@@ -338,6 +339,16 @@ export interface ModCount {
 export const getItemMods = () => JSON.parse(api()?.itemMods?.() ?? "[]") as ModCount[];
 /** 改过别家物品的模组，和它改了几件。 */
 export const getChangingMods = () => JSON.parse(api()?.changingMods?.() ?? "[]") as ModCount[];
+/** 装了的模组，和游戏里的次序一样。 */
+export interface InstalledMod {
+  id: string;
+  /** 游戏模组列表里的名字 */
+  name: string;
+  version: string;
+  /** 作者写的介绍，一行一段，可能是英文 */
+  about: string;
+}
+export const getInstalledMods = () => JSON.parse(api()?.installedMods?.() ?? "[]") as InstalledMod[];
 export const getMonsterMods = () => JSON.parse(api()?.monsterMods?.() ?? "[]") as ModCount[];
 
 /** `mods` 是模组内部名，空着就是不限；`changedBy` 只留这些模组改过的。 */
@@ -442,6 +453,12 @@ export function glyphAdvances(slot: number, size: number, bold: boolean, chars: 
   return api()?.glyphs(slot, size, bold, chars);
 }
 
+/** 模组的一个快捷键，没设键时 key 是空的。 */
+export interface ModKeybind {
+  name: string;
+  key: string;
+}
+
 export type GameEvent =
   | ({ type: "crafting_rules" } & CraftingRules)
   | { type: "crafting_stock"; counts: Record<number, number> }
@@ -477,6 +494,7 @@ export type GameEvent =
     /** 在悬浮窗上结束过几次导航 */
     placeEnded?: number;
     enabledMods?: string[];
+    modKeys?: Record<string, ModKeybind[]>;
     presentTownNpcs?: string[];
     /** 背包里镐力最高的镐 */
     bestPick?: { itemType: number; name: string; power: number };

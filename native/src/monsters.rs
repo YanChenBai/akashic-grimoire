@@ -12,6 +12,18 @@ struct RawMonsters {
     monsters: Vec<RawMonster>,
     #[serde(default)]
     towns: Vec<Town>,
+    #[serde(default)]
+    mods: Vec<ModInfo>,
+}
+
+/// A loaded mod, in the order the game holds them.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(crate) struct ModInfo {
+    id: String,
+    name: String,
+    version: String,
+    /// What its author wrote about it, one paragraph per line.
+    about: String,
 }
 
 /// Someone who moves in or trades, with what they like and sell.
@@ -191,6 +203,7 @@ pub(crate) struct Monsters {
     /// Item type -> `(monster, drop)` positions, the likeliest first.
     droppers: HashMap<i32, Vec<(usize, usize)>>,
     towns: Vec<Town>,
+    installed: Vec<ModInfo>,
 }
 
 impl Monsters {
@@ -202,6 +215,7 @@ impl Monsters {
         match serde_json::from_str::<RawMonsters>(&text) {
             Ok(raw) => Self {
                 towns: raw.towns,
+                installed: raw.mods,
                 ..Self::new(raw.monsters)
             },
             Err(error) => {
@@ -251,6 +265,11 @@ impl Monsters {
             name: &raw.name,
             boss: raw.boss,
         }
+    }
+
+    /// Every mod that was loaded when the game exported its data.
+    pub(crate) fn installed(&self) -> &[ModInfo] {
+        &self.installed
     }
 
     /// Every mod with monsters, ordered like [`Catalog::mods`].

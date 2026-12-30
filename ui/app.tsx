@@ -4,7 +4,6 @@ import { onFrame } from "@pocketjs/framework/solid/lifecycle";
 import { HStack, useUI, VStack, ZStack } from "@pocketjs/framework/ui";
 import { searchItems, searchMonsters, setTyping } from "./bridge.ts";
 import { CLASS_GUIDES } from "./classes.ts";
-import { MOD_GUIDES } from "./data/guides.ts";
 import { F } from "./fonts.ts";
 import { workFrame } from "./frames.ts";
 import { atOnce, Label, Mark, Views } from "./kit.tsx";
@@ -37,7 +36,7 @@ const TABS: Record<TabId, Tab> = {
   monsters: { id: "monsters", label: "怪物图鉴", color: "#5b3a6e", count: () => TOTAL_MONSTERS, page: MonstersPage },
   flows: { id: "flows", label: "流程", color: "#9e2a2b", page: FlowsPage },
   classes: { id: "classes", label: "职业流派", color: "#216e75", count: () => CLASS_GUIDES.length, page: ClassesPage },
-  guides: { id: "guides", label: "模组手册", color: "#2f6e49", count: () => MOD_GUIDES.length, page: GuidesPage },
+  guides: { id: "guides", label: "模组手册", color: "#2f6e49", count: () => app.guides.length, page: GuidesPage },
   ores: { id: "ores", label: "地脉占卜", color: "#a36617", page: OresPage },
   npcs: { id: "npcs", label: "城镇 NPC", color: "#7a4c28", page: NpcsPage },
   tracker: { id: "tracker", label: "追踪清单", color: "#8f3f1d", count: () => app.goals().length + (app.place() ? 1 : 0), page: TrackerPage },

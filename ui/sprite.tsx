@@ -189,6 +189,8 @@ const COMPASSES = -20_001;
 const MONSTERS = -40_000;
 /** 问号，没有图时用它占位，空着像坏了。游戏里没有对应贴图时，原生端也会换成它。 */
 const UNKNOWN = -30_001;
+/** 模组图标，后面接它在游戏模组列表里的次序 */
+const MOD_ICONS = -31_001;
 
 /** 罗盘，红针指向 angle（正东为 0，顺时针）。原生端按 5° 一档画好；贴图四周留了 9 的空边。 */
 export function Compass(props: { angle: number }) {
@@ -210,6 +212,9 @@ export function BossIcon(props: { bossId: string; size: number; gray?: boolean }
 
 /** 地形、空岛这类地方，用代表它的物品。 */
 export const PlaceIcon = (props: { id: string; size: number }) => <ItemIcon itemType={itemRef(PLACE_ICONS[props.id] ?? "")?.itemType ?? 0} size={props.size} />;
+
+/** 模组自带的图标，和游戏的模组列表里那张一样。 */
+export const ModIcon = (props: { slot: number; size: number }) => <Slot spriteKey={MOD_ICONS - props.slot} size={props.size} {...slotFrame(props.size)} />;
 
 /** 怪物贴图的第一帧。 */
 export function MonsterIcon(props: { npcType: number; size: number }) {

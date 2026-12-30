@@ -39,6 +39,7 @@ public class AkashicGrimoire : Mod
         ToggleGrimoireKey = null!;
         LookupHoveredKey = null!;
         AkashicBridge.Shutdown();
+        AkashicPortraits.Unload();
         AkashicLog.Close();
     }
 }

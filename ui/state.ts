@@ -10,6 +10,7 @@ import {
   getDroppers,
   getItemDetail,
   getChangingMods,
+  getInstalledMods,
   getItemMods,
   getMonster,
   getMonsterMods,
@@ -40,6 +41,7 @@ import {
   type ItemDetail,
   type OreSpot,
   type OreSummaryItem,
+  type ModKeybind,
   type MonsterKind,
   type TrackedGoal,
   type TrackedMaterial,
@@ -51,6 +53,7 @@ import { type ClassStageId } from "./classes.ts";
 import { placeId, placesOf } from "./data/biomes.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
 import { type FlowId } from "./data/flows.ts";
+import { guidePages } from "./data/guides.ts";
 import { npcOf, PYLONS } from "./data/npcs.ts";
 import { prefetchFonts } from "./fonts.ts";
 import { linkOf } from "./links.ts";
@@ -259,7 +262,42 @@ export const app = createRoot(() => {
   const [classId, setClassId] = createSignal("overview");
   const [stageId, setStageId] = createSignal<ClassStageId | null>(null);
   const [branch, setBranch] = createSignal(0);
-  const [guide, setGuide] = createSignal(0);
+  const installedMods = getInstalledMods();
+  const guides = guidePages(installedMods);
+  const [guide, setGuide] = createSignal(guides[0]!.id);
+  /** 每个模组的快捷键，和玩家现在设的键 */
+  const [modKeys, setModKeys] = createSignal<Readonly<Record<string, readonly ModKeybind[]>>>({}, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  /** 打开图鉴，只列这些模组的、被这些模组改过的，或这个职业的物品。 */
+  const showItems = (filter: { mods?: readonly string[]; changedBy?: readonly string[]; kind?: ClassFilterId }) => {
+    playClick();
+    batch(() => {
+      items.restart(() => {
+        setSources(filter.mods ?? []);
+        setChangedBy(filter.changedBy ?? []);
+        setCategory("all");
+        setClassFilter(filter.kind ?? "all");
+      });
+      switchTab("items");
+    });
+  };
+  const showMonsters = (mod: string) => {
+    playClick();
+    batch(() => {
+      monsters.restart(() => {
+        setMonsterSources([mod]);
+        setMonsterKind("all");
+      });
+      switchTab("monsters");
+    });
+  };
+  const showNpcs = (mod: string) => {
+    playClick();
+    batch(() => {
+      setNpcMode("list");
+      setNpcMods([mod]);
+      switchTab("npcs");
+    });
+  };
   const [npcMode, setNpcMode] = createSignal<"pylons" | "list">("list");
   const [pylonId, setPylonId] = createSignal(PYLONS[0]!.id);
   const [combo, setCombo] = createSignal(0);
@@ -628,6 +666,7 @@ export const app = createRoot(() => {
         } else if ((event.placeEnded ?? 0) !== placeEnded) setPlace(undefined);
         placeEnded = event.placeEnded ?? 0;
         if (event.enabledMods) setEnabledMods(event.enabledMods);
+        if (event.modKeys) setModKeys(event.modKeys);
         if (event.defeatedBosses) {
           const before = { ...worldDefeated };
           const kills = event.bossKills ?? [];
@@ -742,7 +781,7 @@ export const app = createRoot(() => {
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
     modVersion, defeated: () => defeated, worldDefeated: () => worldDefeated, toggleStamp, enabledMods, presentNpcs: () => presentNpcs, bestPick, events, setEvents,
     flowId, setFlowId, flowMods, setFlowMods, flowShows, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,
-    classId, setClassId, stageId, setStageId, branch, setBranch, guide, setGuide,
+    classId, setClassId, stageId, setStageId, branch, setBranch, guides, guide, setGuide, modKeys, showItems, showMonsters, showNpcs,
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMods, setNpcMods, openPylon, openNpc,
     summary: () => scan.summary, scanRevision, marksRevision, friendCount, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
     view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, showOnMap, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,

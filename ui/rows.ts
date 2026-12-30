@@ -25,6 +25,10 @@ export interface SearchRows<T> {
   find(text: string, change?: () => void): void;
   /** 改筛选条件，列表回到顶部 */
   refilter(change: () => void): void;
+  /** 只按这些条件重新列，搜索框里的字也清掉 */
+  restart(change: () => void): void;
+  /** 搜索框 */
+  bind(box: { clear(): void }): void;
   loadMore(): void;
   attach(scroll: ScrollHandle): void;
   /** 每帧调一次 */
@@ -38,6 +42,7 @@ export function createSearchRows<T>(search: (query: string, limit: number) => Fo
   // 从下一帧起分几帧换完看得见的那些，免得和搜索栏挤在一帧里
   const [rows, setRows] = createSignal<readonly T[]>(results().items);
   let scroll: ScrollHandle | undefined;
+  let box: { clear(): void } | undefined;
   let typed = "";
   let typedFrames = 0;
   let filled = Infinity;
@@ -61,6 +66,16 @@ export function createSearchRows<T>(search: (query: string, limit: number) => Fo
   };
   return {
     query, results, rows, refilter,
+    restart(change) {
+      if (typed) box?.clear();
+      typed = "";
+      typedFrames = 0;
+      refilter(() => {
+        change();
+        setQuery("");
+      });
+    },
+    bind(handle) { box = handle; },
     type(text) {
       typed = text;
       typedFrames = SEARCH_DELAY;

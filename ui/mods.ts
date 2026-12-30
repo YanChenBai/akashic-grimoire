@@ -1,4 +1,5 @@
 // 模组分组与标记。书里写好的内容只分这五种；物品和怪物按各自的模组名分，装了什么就有什么。
+import { getInstalledMods } from "./bridge.ts";
 
 export type ModKey = "vanilla" | "calamity" | "thorium" | "magicstorage" | "other";
 
@@ -55,18 +56,37 @@ const MOD_NAMES: Record<string, { label: string; key: ModKey }> = {
   WingSlotExtra: { label: "翅膀栏位", key: "other" },
   GodNPC: { label: "友善 NPC 强化", key: "other" },
   RecipeBrowser: { label: "合成表", key: "other" },
+  RecipeBrowserPinyin: { label: "合成表拼音搜索", key: "other" },
+  MagicStoragePinYin144: { label: "魔法存储拼音搜索", key: "other" },
+  BossChecklist: { label: "Boss 清单", key: "other" },
+  BetterMultiplayer: { label: "联机规则", key: "other" },
+  GravityDontFlipScreen: { label: "重力不翻转屏幕", key: "other" },
+  CalamityCrossmodVulnerabilities: { label: "跨模组弱点", key: "other" },
+  CalamityCN: { label: "灾厄汉化", key: "other" },
+  ThoriumModzhcn: { label: "瑟银汉化", key: "other" },
+  PackBuilder: { label: "tPackBuilder", key: "other" },
+  SilkyUIFramework: { label: "SilkyUI", key: "other" },
+  SerousCommonLib: { label: "Serous 公共库", key: "other" },
+  AkashicGrimoire: { label: "阿卡西魔典", key: "other" },
 };
 
 /** 书里写的分组对应的模组内部名。 */
 export const modId = (key: ModKey): string => Object.keys(MOD_NAMES).find((id) => MOD_NAMES[id]!.key === key) ?? key;
 
+let titles: Map<string, string> | undefined;
+/** 没收录的模组用它在游戏里的名字，方括号里的补充说明不要。 */
+const titleOf = (mod: string) => {
+  titles ??= new Map(getInstalledMods().map((one) => [one.id, one.name.replace(/\s*[([（【].*/, "") || one.name]));
+  return titles.get(mod) ?? mod;
+};
+
 const styles = new Map<string, ModStyle>();
-/** 按模组名得到来源标记，没收录的模组直接显示它的名字。同一个模组总是同一个对象，标签不会无谓重画。 */
+/** 按模组名得到来源标记，没收录的模组显示它在游戏里的名字。同一个模组总是同一个对象，标签不会无谓重画。 */
 export function modNamed(mod: string): ModStyle {
   let style = styles.get(mod);
   if (!style) {
     const known = MOD_NAMES[mod];
-    styles.set(mod, style = { ...MODS[known?.key ?? "other"], label: known?.label ?? mod });
+    styles.set(mod, style = { ...MODS[known?.key ?? "other"], label: known?.label ?? titleOf(mod) });
   }
   return style;
 }

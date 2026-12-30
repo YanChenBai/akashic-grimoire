@@ -471,7 +471,7 @@ impl Guest for AkashicGuest {
                 api.set("search", f)?;
             }
 
-            // itemMods(), changingMods(), monsterMods() -> JSON [{id, count}]
+            // itemMods(), changingMods(), monsterMods() -> JSON [{id, count}]; installedMods() -> [{id, name, version, about}]
             {
                 let b = Rc::clone(&bridge);
                 let changing = move || to_json(&b.borrow().catalog.changing_mods());
@@ -482,6 +482,9 @@ impl Guest for AkashicGuest {
                 let b = Rc::clone(&bridge);
                 let monsters = move || to_json(&b.borrow().monsters.mods());
                 api.set("monsterMods", Function::new(ctx.clone(), monsters)?)?;
+                let b = Rc::clone(&bridge);
+                let installed = move || to_json(&b.borrow().monsters.installed());
+                api.set("installedMods", Function::new(ctx.clone(), installed)?)?;
             }
 
             // detail(id) -> JSON string
