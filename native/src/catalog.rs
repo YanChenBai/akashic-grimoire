@@ -32,6 +32,13 @@ pub(crate) struct ItemSource {
     pub text: String,
 }
 
+/// What one mod did to an item it does not own.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub(crate) struct ItemChange {
+    pub r#mod: String,
+    pub lines: Vec<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawItem {
@@ -56,6 +63,9 @@ struct RawItem {
     stats: Vec<String>,
     #[serde(default)]
     sources: Vec<ItemSource>,
+    /// Most items have none, which the export writes as `null`.
+    #[serde(default)]
+    changes: Option<Vec<ItemChange>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -93,6 +103,7 @@ pub(crate) struct CatalogItem {
     summary_lower: String,
     pub stats: Vec<String>,
     pub sources: Vec<ItemSource>,
+    changes: Vec<ItemChange>,
     pub has_recipe: bool,
     name_lower: String,
     en_lower: String,
@@ -156,6 +167,7 @@ pub(crate) struct ItemDetail {
     pub summary: String,
     pub stats: Vec<String>,
     pub sources: Vec<ItemSource>,
+    pub changes: Vec<ItemChange>,
     pub station: Option<String>,
     pub tree: Vec<TreeNode>,
     pub total_materials: Vec<MaterialTotal>,
@@ -209,7 +221,7 @@ pub(crate) struct Catalog {
 }
 
 const CACHE_MAGIC: &[u8; 8] = b"AKCAT001";
-const CACHE_VERSION: u32 = 6;
+const CACHE_VERSION: u32 = 7;
 
 impl Catalog {
     pub(crate) fn load_from_resource_root(resource_root: &Path) -> Self {
@@ -268,6 +280,7 @@ impl Catalog {
                 summary_lower,
                 stats: r.stats,
                 sources: r.sources,
+                changes: r.changes.unwrap_or_default(),
                 has_recipe,
                 py_full,
                 py_initials,
@@ -347,6 +360,14 @@ impl Catalog {
             for src in &it.sources {
                 write_str(&mut buf, &src.kind);
                 write_str(&mut buf, &src.text);
+            }
+            write_u32(&mut buf, it.changes.len() as u32);
+            for change in &it.changes {
+                write_str(&mut buf, &change.r#mod);
+                write_u32(&mut buf, change.lines.len() as u32);
+                for line in &change.lines {
+                    write_str(&mut buf, line);
+                }
             }
             write_str(&mut buf, &it.name_lower);
             write_str(&mut buf, &it.en_lower);
@@ -452,6 +473,15 @@ impl Catalog {
                 let text = rd.read_string()?;
                 sources.push(ItemSource { kind, text });
             }
+            let change_count = rd.read_u32()? as usize;
+            let mut changes = Vec::with_capacity(change_count);
+            for _ in 0..change_count {
+                let r#mod = rd.read_string()?;
+                let lines = (0..rd.read_u32()?)
+                    .map(|_| rd.read_string())
+                    .collect::<Option<Vec<_>>>()?;
+                changes.push(ItemChange { r#mod, lines });
+            }
             let name_lower = rd.read_string()?;
             let en_lower = rd.read_string()?;
             let py_full = rd.read_string()?;
@@ -472,6 +502,7 @@ impl Catalog {
                 summary_lower,
                 stats,
                 sources,
+                changes,
                 has_recipe,
                 name_lower,
                 en_lower,
@@ -585,11 +616,14 @@ impl Catalog {
     /// Searches all items using Chinese, English, full Pinyin, Pinyin initials, and full-text
     /// tooltip keywords (`summary_lower`), plus optional class filtering (`all` or class key).
     /// Name/pinyin matches are always ranked ahead of tooltip-only matches.
-    /// `mods` are mod names as in item ids; none means every mod.
+    /// `mods` are mod names as in item ids; none means every mod. `changed_by` keeps only
+    /// items that one of those mods changed.
+    #[expect(clippy::too_many_arguments, reason = "one per filter of the page")]
     pub(crate) fn search(
         &self,
         query: &str,
         mods: &[String],
+        changed_by: &[String],
         category: &str,
         class_filter: &str,
         offset: usize,
@@ -598,7 +632,7 @@ impl Catalog {
         let q = query.trim().to_lowercase();
         let wanted = self.by_mod.wanted(mods);
         let has_class = !class_filter.is_empty() && class_filter != "all";
-        if q.is_empty() && !has_class {
+        if q.is_empty() && !has_class && changed_by.is_empty() {
             return self.search_by_buckets(&wanted, category, offset, limit);
         }
 
@@ -618,6 +652,11 @@ impl Catalog {
                 return;
             }
             if has_class && it.class_key != class_filter {
+                return;
+            }
+            if !changed_by.is_empty()
+                && !it.changes.iter().any(|one| changed_by.contains(&one.r#mod))
+            {
                 return;
             }
             if q.is_empty() || matches_item(it, &q, &q_nospace) {
@@ -731,6 +770,13 @@ impl Catalog {
     /// Every mod with items: the ones the book covers first, then by number of items.
     pub(crate) fn mods(&self) -> &[ModCount] {
         &self.by_mod.mods
+    }
+
+    /// Every mod that changed items of others, and how many.
+    pub(crate) fn changing_mods(&self) -> Vec<ModCount> {
+        count_mods(
+            (self.items.iter()).flat_map(|it| it.changes.iter().map(|one| one.r#mod.as_str())),
+        )
     }
 
     /// Intersects the rarest pre-sorted posting lists covering `(q, q_nospace, class_slice)` so
@@ -885,6 +931,7 @@ impl Catalog {
             summary: it.summary.clone(),
             stats: it.stats.clone(),
             sources,
+            changes: it.changes.clone(),
             station: forward.map(|r| r.station.clone()),
             tree,
             total_materials,
@@ -1604,6 +1651,7 @@ mod tests {
                 kind: "boss".to_owned(),
                 text: "月亮领主（22.2%）".to_owned(),
             }],
+            changes: Vec::new(),
             has_recipe: true,
             py_full,
             py_initials,
@@ -1648,28 +1696,40 @@ mod tests {
             "tdj",
             "吸血",
         ] {
-            let res = cat.search(q, &[], "all", "all", 0, 10);
+            let res = cat.search(q, &[], &[], "all", "all", 0, 10);
             assert_eq!(res.total, 1, "query {q} should match Zenith");
         }
-        assert_eq!(cat.search("", &vanilla, "weapon", "melee", 0, 10).total, 1);
-        assert_eq!(cat.search("", &vanilla, "weapon", "mage", 0, 10).total, 0);
-        assert_eq!(cat.search("", &calamity, "all", "all", 0, 10).total, 0);
-        assert_eq!(cat.search("zzz", &[], "all", "all", 0, 10).total, 0);
+        assert_eq!(
+            cat.search("", &vanilla, &[], "weapon", "melee", 0, 10)
+                .total,
+            1
+        );
+        assert_eq!(
+            cat.search("", &vanilla, &[], "weapon", "mage", 0, 10).total,
+            0
+        );
+        assert_eq!(cat.search("", &calamity, &[], "all", "all", 0, 10).total, 0);
+        assert_eq!(cat.search("zzz", &[], &[], "all", "all", 0, 10).total, 0);
 
         let cache = std::env::temp_dir().join("akashic_catalog_test_cache.bin");
         cat.save_binary_cache(&cache, 1234, 5678)
             .expect("save binary cache");
         let reloaded =
             Catalog::load_binary_cache(&cache, 1234, 5678).expect("reload matching binary cache");
-        assert_eq!(reloaded.search("tdj", &[], "all", "all", 0, 10).total, 1);
+        assert_eq!(
+            reloaded.search("tdj", &[], &[], "all", "all", 0, 10).total,
+            1
+        );
         assert_eq!(
             reloaded
-                .search("吸血", &vanilla, "all", "melee", 0, 10)
+                .search("吸血", &vanilla, &[], "all", "melee", 0, 10)
                 .total,
             1
         );
         assert_eq!(
-            reloaded.search("", &vanilla, "weapon", "all", 0, 10).total,
+            reloaded
+                .search("", &vanilla, &[], "weapon", "all", 0, 10)
+                .total,
             1
         );
         let detail = reloaded.detail("Vanilla:Zenith").expect("detail zenith");
@@ -1678,6 +1738,51 @@ mod tests {
         assert_eq!(detail.sources[1].kind, "boss");
         assert!(Catalog::load_binary_cache(&cache, 9999, 5678).is_none());
         let _ = fs::remove_file(&cache);
+    }
+
+    #[test]
+    fn items_are_found_by_the_mod_that_changed_them() {
+        let root = std::env::temp_dir().join("akashic_catalog_changes");
+        fs::create_dir_all(root.join("data")).unwrap();
+        let _ = fs::remove_file(root.join("data/catalog.cache.bin"));
+        let item = |id: &str, name: &str, changes: serde_json::Value| serde_json::json!({"id": id, "type": 1, "name": name, "enName": name, "changes": changes});
+        let json = serde_json::json!({"items": [
+            item("Vanilla:1", "铁镐", serde_json::Value::Null),
+            item("Vanilla:757", "泰拉刃", serde_json::json!([
+                {"mod": "CalamityMod", "lines": ["配方加入：生命碎片 ×12", "伤害：85 → 90"]},
+                {"mod": "Balance", "lines": ["伤害：90 → 80"]},
+            ])),
+            item("CalamityMod:Sludge", "淤泥", serde_json::json!([{"mod": "Balance", "lines": ["伤害：1 → 2"]}])),
+        ]});
+        fs::write(root.join("data/catalog.json"), json.to_string()).unwrap();
+        // The second time comes from the cache.
+        for _ in 0..2 {
+            let catalog = Catalog::load_from_resource_root(&root);
+            let mods: Vec<_> = (catalog.changing_mods().into_iter())
+                .map(|one| (one.id, one.count))
+                .collect();
+            assert_eq!(
+                mods,
+                [("CalamityMod".to_owned(), 1), ("Balance".to_owned(), 2)]
+            );
+            let names = |query: &str, mods: &[String], by: &str| -> Vec<String> {
+                (catalog
+                    .search(query, mods, &[by.to_owned()], "all", "all", 0, 10)
+                    .items)
+                    .into_iter()
+                    .map(|hit| hit.name)
+                    .collect()
+            };
+            assert_eq!(names("", &[], "Balance"), ["泰拉刃", "淤泥"]);
+            assert_eq!(names("淤泥", &[], "Balance"), ["淤泥"]);
+            assert_eq!(names("", &["Vanilla".to_owned()], "Balance"), ["泰拉刃"]);
+            let changes = catalog.detail("Vanilla:757").unwrap().changes;
+            assert_eq!(
+                changes[0].lines,
+                ["配方加入：生命碎片 ×12", "伤害：85 → 90"]
+            );
+            assert!(catalog.detail("Vanilla:1").unwrap().changes.is_empty());
+        }
     }
 
     #[test]
@@ -1710,7 +1815,7 @@ mod tests {
             assert_eq!(mods, [("Vanilla", 1), ("ImproveGame", 2), ("Unheard", 1)]);
             let names = |query: &str, mods: &[&str]| -> Vec<String> {
                 let mods: Vec<String> = mods.iter().map(|one| (*one).to_owned()).collect();
-                (catalog.search(query, &mods, "all", "all", 0, 10).items)
+                (catalog.search(query, &mods, &[], "all", "all", 0, 10).items)
                     .into_iter()
                     .map(|hit| hit.name)
                     .collect()

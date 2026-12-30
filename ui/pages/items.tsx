@@ -7,9 +7,9 @@ import type { Requirement } from "../crafting.ts";
 import { ALL_BOSSES } from "../data/bosses.ts";
 import { F } from "../fonts.ts";
 import { CRAFTING } from "../holdRepeat.ts";
-import { Button, Chip, contentTop, Gradual, Grid, HoldButton, Label, Later, ListButton, Mark, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
+import { Button, Chip, contentTop, Gradual, Grid, HoldButton, Label, Later, ListButton, Mark, ModTag, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
-import { itemMod } from "../mods.ts";
+import { itemMod, modNamed } from "../mods.ts";
 import { chosen, ModSelect, Select, type Option } from "../select.tsx";
 import { ItemIcon } from "../sprite.tsx";
 import { app, type CatId, type ClassFilterId } from "../state.ts";
@@ -52,6 +52,9 @@ function SearchBar() {
       </VStack>
       <Show when={app.items.query()}><Button label="清空" onPress={() => { playClick(); editor?.clear(); }} /></Show>
       <ModSelect id="items.source" mods={app.itemMods} value={app.sources()} onChange={(mods) => app.items.refilter(() => app.setSources(mods))} />
+      <Show when={app.changingMods.length}>
+        <ModSelect id="items.changed" label="改动" mods={app.changingMods} value={app.changedBy()} onChange={(mods) => app.items.refilter(() => app.setChangedBy(mods))} />
+      </Show>
       <Select id="items.category" label="分类" width={112} options={CATEGORIES} value={chosen(app.category())} onChange={([id]) => app.items.refilter(() => app.setCategory(id ?? "all"))} />
       <Select id="items.class" label="职业" width={112} options={CLASSES} value={chosen(app.classFilter())} onChange={([id]) => app.items.refilter(() => app.setClassFilter(id ?? "all"))} />
       <Button label="重置" onPress={() => {
@@ -59,6 +62,7 @@ function SearchBar() {
         editor?.clear();
         app.items.refilter(() => {
           app.setSources([]);
+          app.setChangedBy([]);
           app.setCategory("all");
           app.setClassFilter("all");
         });
@@ -316,6 +320,23 @@ function Sources(props: { panel: (instance: Instance) => void }) {
   );
 }
 
+/** 装着的模组改了它什么，按改的先后排，最后一个说了算。 */
+function Changes(props: { panel: (instance: Instance) => void }) {
+  const list = () => app.detail()?.changes ?? [];
+  return (
+    <Panel ref={props.panel} title="模组改动" meta={<Label text={list().length > 1 ? `按先后排，以最后一个为准` : ""} tone="muted" />}>
+      <Gradual each={list()}>
+        {(change, index) => (
+          <HStack minHeight={42} padding={[9, 12, 9, 12]} spacing={14} align="start" background={index() % 2 ? "#f3e4c2" : "#fbf1d9"}>
+            <HStack width={104} height={22}><ModTag mod={modNamed(change.mod)} /></HStack>
+            <VStack grow={1} spacing={6}><For each={change.lines}>{(line) => <Rich text={line} self={app.detail()?.name} />}</For></VStack>
+          </HStack>
+        )}
+      </Gradual>
+    </Panel>
+  );
+}
+
 function Material(props: { need: Requirement }) {
   const have = () => props.need.available ?? 0;
   const ready = () => have() >= props.need.count;
@@ -358,7 +379,7 @@ function Materials(props: { panel: (instance: Instance) => void }) {
   );
 }
 
-type SectionId = "sources" | "materials" | "droppers" | "tree" | "upgrades";
+type SectionId = "sources" | "changes" | "materials" | "droppers" | "tree" | "upgrades";
 
 function Detail() {
   const item = app.detail;
@@ -373,6 +394,7 @@ function Detail() {
   const sections = createMemo<(readonly [SectionId, string])[]>(() => [
     ["sources", "获取来源"],
     ...(crafted() ? [["materials", `原材料 ${app.materials().length}`]] as const : []),
+    ...(item()?.changes?.length ? [["changes", "模组改动"]] as const : []),
     ...(app.droppers().length ? [["droppers", `掉落怪物 ${new Set(app.droppers().map((entry) => entry.id)).size}`]] as const : []),
     ...(crafted() ? [["tree", "合成树"]] as const : []),
     ...(upgrades() ? [["upgrades", `向上升级 ${upgrades()}`]] as const : []),
@@ -428,6 +450,7 @@ function Detail() {
           <Show when={crafted()}>
             <Later><Materials panel={keep("materials")} /></Later>
           </Show>
+          <Show when={item()!.changes?.length}><Later><Changes panel={keep("changes")} /></Later></Show>
           <Show when={app.droppers().length}><Later last><Droppers panel={keep("droppers")} /></Later></Show>
           <Show when={crafted()}>
             <Later last><Panel ref={keep("tree")} title="完整合成树" meta={<Label text={`在 ${item()!.station || "徒手"} 合成`} tone="muted" />}

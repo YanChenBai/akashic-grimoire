@@ -9,6 +9,7 @@ import {
   findItemIdByName,
   getDroppers,
   getItemDetail,
+  getChangingMods,
   getItemMods,
   getMonster,
   getMonsterMods,
@@ -129,6 +130,9 @@ export const app = createRoot(() => {
   /** 只看这些模组的物品，空着是全部 */
   const [sources, setSources] = createSignal<readonly string[]>([], { equals: same });
   const itemMods = getItemMods();
+  /** 只看被这些模组改过的，空着是全部 */
+  const [changedBy, setChangedBy] = createSignal<readonly string[]>([], { equals: same });
+  const changingMods = getChangingMods();
   const [category, setCategory] = createSignal<CatId>("all");
   const [classFilter, setClassFilter] = createSignal<ClassFilterId>("all");
   /** 打开着的下拉框 */
@@ -139,7 +143,7 @@ export const app = createRoot(() => {
     setFilterOpen(id !== null);
     showMenu(id);
   };
-  const items = createSearchRows((query, limit) => searchItems(query, sources(), category(), 0, limit, classFilter()));
+  const items = createSearchRows((query, limit) => searchItems(query, sources(), category(), 0, limit, classFilter(), changedBy()));
 
   const first = (itemRef("永夜刃") ?? itemRef("天顶剑"))?.id ?? "";
   const trail = createTrail(first);
@@ -729,7 +733,7 @@ export const app = createRoot(() => {
 
   return {
     start, warm, tab, switchTab, toast, say,
-    items, itemMods, sources, setSources, category, setCategory, classFilter, setClassFilter, menu, setMenu,
+    items, itemMods, sources, setSources, changingMods, changedBy, setChangedBy, category, setCategory, classFilter, setClassFilter, menu, setMenu,
     selectedId, detailId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
     monsters, monsterMods, monsterSources, setMonsterSources, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },

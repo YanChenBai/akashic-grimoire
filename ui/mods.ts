@@ -53,6 +53,12 @@ const MOD_NAMES: Record<string, { label: string; key: ModKey }> = {
   SummonersAssociation: { label: "召唤师联盟", key: "other" },
   ArmorBag: { label: "盔甲袋", key: "other" },
   TransferAnchor: { label: "传送锚", key: "other" },
+  WHummusMultiModBalancing: { label: "多模组平衡", key: "other" },
+  ThrowerUnification: { label: "投手统一", key: "other" },
+  EquipmentReforge: { label: "装备重铸", key: "other" },
+  WingSlotExtra: { label: "翅膀栏位", key: "other" },
+  GodNPC: { label: "友善 NPC 强化", key: "other" },
+  RecipeBrowser: { label: "合成表", key: "other" },
 };
 
 const styles = new Map<string, ModStyle>();

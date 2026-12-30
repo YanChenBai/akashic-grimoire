@@ -58,8 +58,8 @@ export function Select<T extends string>(props: SelectProps<T>) {
 }
 
 /** 按模组筛选，装了的都在里面。 */
-export const ModSelect = (props: { id: string; mods: readonly ModCount[]; value: readonly string[]; onChange: (value: readonly string[]) => void }) => (
-  <Select id={props.id} label="来源" multi width={132} menuWidth={214} value={props.value} onChange={props.onChange}
+export const ModSelect = (props: { id: string; label?: string; wide?: boolean; mods: readonly ModCount[]; value: readonly string[]; onChange: (value: readonly string[]) => void }) => (
+  <Select id={props.id} label={props.label ?? "来源"} multi width={props.wide ? undefined : 132} menuWidth={214} value={props.value} onChange={props.onChange}
     options={props.mods.map(({ id, count }) => [id, modNamed(id).label, count] as const)} />
 );
 

@@ -441,7 +441,7 @@ impl Guest for AkashicGuest {
                 api.set("unseen", Function::new(ctx.clone(), unseen)?)?;
             }
 
-            // search(query, mods, category, offset, limit, classFilter?) -> JSON string
+            // search(query, mods, category, offset, limit, classFilter?, changedBy?) -> JSON string
             {
                 let b = Rc::clone(&bridge);
                 let f = Function::new(
@@ -451,12 +451,14 @@ impl Guest for AkashicGuest {
                           category: String,
                           offset: u32,
                           limit: u32,
-                          class_filter: rquickjs::function::Opt<String>|
+                          class_filter: rquickjs::function::Opt<String>,
+                          changed_by: rquickjs::function::Opt<Vec<String>>|
                           -> String {
                         let cls = class_filter.0.as_deref().unwrap_or("all");
                         let res = b.borrow().catalog.search(
                             &query,
                             &mods,
+                            changed_by.0.as_deref().unwrap_or_default(),
                             &category,
                             cls,
                             offset as usize,
@@ -469,8 +471,11 @@ impl Guest for AkashicGuest {
                 api.set("search", f)?;
             }
 
-            // itemMods(), monsterMods() -> JSON [{id, count}]
+            // itemMods(), changingMods(), monsterMods() -> JSON [{id, count}]
             {
+                let b = Rc::clone(&bridge);
+                let changing = move || to_json(&b.borrow().catalog.changing_mods());
+                api.set("changingMods", Function::new(ctx.clone(), changing)?)?;
                 let b = Rc::clone(&bridge);
                 let items = move || to_json(&b.borrow().catalog.mods());
                 api.set("itemMods", Function::new(ctx.clone(), items)?)?;

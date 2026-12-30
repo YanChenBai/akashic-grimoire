@@ -29,6 +29,7 @@ public class AkashicGrimoire : Mod
         ToggleGrimoireKey = KeybindLoader.RegisterKeybind(this, "ToggleAkashicGrimoire", "F6");
         LookupHoveredKey = KeybindLoader.RegisterKeybind(this, "LookupHoveredItem", "K");
         AkashicBridge.RegisterResolver();
+        AkashicChanges.Watch();
     }
 
     public override void Unload()

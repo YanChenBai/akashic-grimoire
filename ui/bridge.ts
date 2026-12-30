@@ -97,6 +97,11 @@ export interface Pickaxe {
   ores: string[];
 }
 
+export interface ItemChange {
+  mod: string;
+  lines: string[];
+}
+
 export interface ItemDetail {
   id: string;
   itemType: number;
@@ -110,6 +115,8 @@ export interface ItemDetail {
   summary: string;
   stats: string[];
   sources?: ItemSource[];
+  /** 别的模组改了它什么，按改的先后。旧的数据文件里没有 */
+  changes?: ItemChange[];
   station?: string | null;
   tree: TreeNode[];
   totalMaterials: MaterialTotal[];
@@ -216,8 +223,10 @@ interface NativeAkashicApi {
     offset: number,
     limit: number,
     classFilter?: string,
+    changedBy?: string[],
   ): string;
   itemMods?(): string;
+  changingMods?(): string;
   monsterMods?(): string;
   detail(id: string): string;
   findByName(name: string): string;
@@ -299,9 +308,11 @@ export interface ModCount {
 }
 /** 有物品、有怪物的模组：书里介绍过的在前，其余按数量排。 */
 export const getItemMods = () => JSON.parse(api()?.itemMods?.() ?? "[]") as ModCount[];
+/** 改过别家物品的模组，和它改了几件。 */
+export const getChangingMods = () => JSON.parse(api()?.changingMods?.() ?? "[]") as ModCount[];
 export const getMonsterMods = () => JSON.parse(api()?.monsterMods?.() ?? "[]") as ModCount[];
 
-/** `mods` 是模组内部名，空着就是不限。 */
+/** `mods` 是模组内部名，空着就是不限；`changedBy` 只留这些模组改过的。 */
 export function searchItems(
   query: string,
   mods: readonly string[],
@@ -309,11 +320,12 @@ export function searchItems(
   offset: number,
   limit: number,
   classFilter = "all",
+  changedBy: readonly string[] = [],
 ): SearchResponse {
   const host = api();
   if (!host) return { total: 0, items: [] };
   try {
-    return JSON.parse(host.search(query, [...mods], category, offset, limit, classFilter)) as SearchResponse;
+    return JSON.parse(host.search(query, [...mods], category, offset, limit, classFilter, [...changedBy])) as SearchResponse;
   } catch {
     return { total: 0, items: [] };
   }

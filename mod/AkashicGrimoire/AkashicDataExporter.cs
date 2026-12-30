@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.GameContent;
@@ -42,6 +43,7 @@ public class AkashicAutoExportSystem : ModSystem
         if (stale || !AkashicDataExporter.IsCurrent(CatalogPath))
             Try("物品", () => AkashicDataExporter.ExportFullCatalog().itemCount);
         if (stale) Try("怪物", AkashicMonsterExporter.Export);
+        AkashicChanges.Settle();
         return error;
 
         void Try(string kind, Func<int> export)
@@ -85,7 +87,7 @@ public class AkashicExportCommand : ModCommand
 
 public static class AkashicDataExporter
 {
-    private const int SourcesSchemaVersion = 7;
+    private const int SourcesSchemaVersion = 8;
 
     /// <summary>魔典版本、导出格式和游戏配方，任何一样变了，导出过的图鉴就作废。</summary>
     private static string Stamp => $"{ModContent.GetInstance<AkashicGrimoire>().Version}-{SourcesSchemaVersion}-{AkashicRecipes.Fingerprint}";
@@ -118,6 +120,7 @@ public static class AkashicDataExporter
         var sourcesByType = BuildItemSourcesIndex();
         var items = new List<object>(ContentSamples.ItemsByType.Count);
         var idByType = new Dictionary<int, string>(ContentSamples.ItemsByType.Count);
+        var changes = AkashicChanges.Collect();
 
         foreach (var kv in ContentSamples.ItemsByType)
         {
@@ -167,7 +170,7 @@ public static class AkashicDataExporter
                 itemSources = new List<SourceRecord>();
                 sourcesByType[type] = itemSources;
             }
-            string summaryText = tooltipLines.Count > 0 ? string.Join("；", tooltipLines) : $"{modRaw} 物品（ID: {type}）";
+            string summaryText = tooltipLines.Count > 0 ? PlainText(string.Join("；", tooltipLines)) : $"{modRaw} 物品（ID: {type}）";
             string damageClass = ClassifyDamageClass(item, summaryText);
 
             items.Add(new
@@ -183,7 +186,8 @@ public static class AkashicDataExporter
                 rarity = $"稀有度 {item.rare}",
                 summary = summaryText,
                 stats = stats.ToArray(),
-                sources = itemSources
+                sources = itemSources,
+                changes = changes.GetValueOrDefault(type)
             });
         }
 
@@ -204,6 +208,8 @@ public static class AkashicDataExporter
             }
             if (stations.Count == 0) stations.Add("徒手合成");
             string stationLabel = string.Join(" / ", stations.Distinct());
+            string conditions = string.Join("、", r.Conditions.Select(condition => condition.Description.Value).Where(text => !string.IsNullOrWhiteSpace(text)).Distinct());
+            if (conditions != "") stationLabel += $"（{conditions}）";
 
             var ingredients = new List<object>();
             var ingSummary = new List<string>();
@@ -296,7 +302,7 @@ public static class AkashicDataExporter
         return (items.Count, recipesByResult.Count, primaryPath);
     }
 
-    private static string GetFriendlyTileName(int tileId)
+    internal static string GetFriendlyTileName(int tileId)
     {
         return tileId switch
         {
@@ -625,6 +631,29 @@ public static class AkashicDataExporter
         if (pct >= 1f) return $"{pct:0.##}%";
         if (pct >= 0.01f) return $"{pct:0.##}%";
         return "<0.01%";
+    }
+
+    private static readonly Regex IconTag = new(@"\[i[^\]:]*:([^\]]+)\]", RegexOptions.Compiled);
+    private static readonly Regex TextTag = new(@"\[c\w*/[^:\]]+:([^\]]*)\]", RegexOptions.Compiled);
+    private static readonly Regex BuffTag = new(@"\[\w*buff\w*:([^\]]+)\]", RegexOptions.Compiled);
+    private static readonly Regex KeyTag = new(@"\s*\[KEY\]\s*键", RegexOptions.Compiled);
+
+    /// <summary>去掉聊天框才认识的颜色标记，物品图标和状态图标换成名字。</summary>
+    internal static string PlainText(string text)
+    {
+        if (!text.Contains('[')) return text;
+        text = IconTag.Replace(text, tag =>
+        {
+            string name = tag.Groups[1].Value;
+            int type = int.TryParse(name, out int number) || ItemID.Search.TryGetId(name, out number) ? number : 0;
+            return type > 0 && type < ItemLoader.ItemCount ? $"「{Lang.GetItemNameValue(type)}」" : "";
+        });
+        text = BuffTag.Replace(text, tag =>
+        {
+            string name = tag.Groups[1].Value;
+            return int.TryParse(name, out int buff) || BuffID.Search.TryGetId(name, out buff) ? $"「{Lang.GetBuffName(buff)}」" : name[(name.IndexOf('/') + 1)..];
+        });
+        return KeyTag.Replace(TextTag.Replace(text, "$1"), "快捷键");
     }
 
     internal static string FormatCoinPrice(int copper)
