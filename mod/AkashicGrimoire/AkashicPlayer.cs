@@ -40,6 +40,7 @@ public class AkashicPlayer : ModPlayer
 
         AkashicLogSystem.EnterWorld();
         AkashicSaves.EnterWorld();
+        AkashicBridge.KnowsWorld = false;
         // Usually under way since the world began to load
         AkashicBridge.PrewarmAsync();
         _lastState = null;
@@ -127,6 +128,7 @@ public class AkashicPlayer : ModPlayer
         AkashicBridge.PushState(kills.Length == 0 ? state
             : $"{state[..^1]},\"bossKills\":{JsonSerializer.Serialize(kills)}}}");
     }
+        AkashicBridge.KnowsWorld = AkashicBridge.IsReady;
 
     [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "modKeybinds")]
     private static extern ref IDictionary<string, ModKeybind> KeybindsOf(KeybindLoader? loader);

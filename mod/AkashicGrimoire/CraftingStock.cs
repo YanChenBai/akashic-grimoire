@@ -14,6 +14,9 @@ internal sealed class CraftingStock
     private int _frames;
     public int Revision { get; private set; }
     private int _pushed = -1;
+    /// <summary>书合着时隔这么多次清点才往书里送一次，约两秒。挖矿时库存一直在变，不必次次重算清单。</summary>
+    private const int QuietCounts = 8;
+    private int _quiet;
     private string? _rules;
     /// <summary>每个物品在书里展开的那条配方，Main.recipe 里的位置。</summary>
     public Dictionary<int, int> Shown { get; } = new();
@@ -50,24 +53,23 @@ internal sealed class CraftingStock
         _frames = 0;
     }
 
-    /// <summary>悬浮窗和书共用一份库存。书开着时 pushToUi 为真，补发书还没收到的那一版。</summary>
+    /// <summary>
+    /// 悬浮窗和书共用一份库存。书开着时 pushToUi 为真，补发书还没收到的那一版。
+    /// 书合着也要送，只是送得少：清单里的材料由书来算，做出半成品后不重算，悬浮窗的进度就是错的。
+    /// </summary>
     public void Update(Player player, bool pushToUi)
     {
-        if (pushToUi && _pushed < 0) _frames = 0;
+        if (pushToUi && _pushed != Revision) _frames = 0;
         bool firstFrame = _frames == 0;
         if (!firstFrame && --_frames > 0)
             return;
 
-        if (pushToUi && _rules != null)
-        {
-            AkashicBridge.PushState(_rules);
-            _rules = null;
-        }
-
         _current.Clear();
 
-        // 与 Recipe.CollectItemsToCraftWithFrom 相同，排除鼠标槽，虚空袋只计一次。
+        // 与 Recipe.CollectItemsToCraftWithFrom 相同，虚空袋只计一次。
         Add(player.inventory.AsSpan(0, 58));
+        // 比它多算手上拿着的：在书里合成的东西先到手上，不算的话进度就不动
+        Count(Main.mouseItem);
         if (player.useVoidBag() && player.chest != -5)
             Add(player.bank4.item);
 
@@ -92,8 +94,12 @@ internal sealed class CraftingStock
             Revision++;
             (_last, _current) = (_current, _last);
         }
-        if (pushToUi && _pushed != Revision)
+        if (_quiet > 0) _quiet--;
+        if (_pushed != Revision && (pushToUi || (_quiet == 0 && AkashicBridge.KnowsWorld)))
         {
+            if (_rules != null) AkashicBridge.PushState(_rules);
+            _rules = null;
+            _quiet = QuietCounts;
             _pushed = Revision;
             AkashicBridge.PushState(JsonSerializer.Serialize(new { type = "crafting_stock", counts = _last }));
         }

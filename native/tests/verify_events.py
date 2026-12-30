@@ -221,6 +221,26 @@ def read_scan():
     tick(20)
 
 
+def verify_closed(goals):
+    """With the book closed no frames are asked for, but the goals must follow the stock: the tracker reads them."""
+    silk = next(part for part in sample_goals()[0]["materials"] if part["name"] == "丝绸")
+
+    def silk_needed(counts, expected):
+        push({"type": "crafting_stock", "counts": counts})
+        # The engine notices after half a second without a frame that the book is closed
+        for _ in range(40):
+            time.sleep(0.1)
+            goal = json.loads(goals.read_text(encoding="utf8"))[0]
+            if [part["count"] for part in goal["materials"] if part["name"] == "丝绸"] == expected:
+                return
+        raise AssertionError(f"The goals did not follow the stock while the book was closed: {goal['materials']}")
+
+    silk_needed({}, [])
+    silk_needed({str(silk["itemType"]): 1}, [1])
+    push({"type": "crafting_stock", "counts": {}})
+    tick(12)
+
+
 def verify(world):
     tick(30)
     state(world["worldId"])
@@ -228,6 +248,7 @@ def verify(world):
     verify_saves(world["worldId"])
     verify_place(world["worldId"])
     verify_friends(world)
+    verify_closed(Path(root.decode()) / "data/tracked_goals.json")
     click(*TABS["catalog"])
     mouse(700, 740)
 

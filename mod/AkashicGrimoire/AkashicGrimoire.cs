@@ -56,6 +56,8 @@ public static class AkashicBridge
 
     public static bool IsOpen { get; private set; }
     public static bool IsReady => _initialized;
+    /// <summary>书已经知道现在是哪个角色、哪个世界。在那之前送库存，会算到上一个角色的清单上。</summary>
+    internal static bool KnowsWorld { get; set; }
 
     private static readonly byte[] LogBuffer = new byte[8192];
     /// <summary>按下按键的时刻，等书画出第一帧时算用了多久。</summary>
@@ -349,6 +351,7 @@ public static class AkashicBridge
             _prewarmStarted = false;
             _incompatibleEngine = false;
             _mismatchReported = false;
+            KnowsWorld = false;
             if (_initialized)
             {
                 try

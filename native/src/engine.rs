@@ -1363,6 +1363,8 @@ pub(crate) struct SharedFrame {
     /// What the game has not taken yet
     dirty: Area,
 }
+/// Closed, the game still sends what the player carries every other second while they gather.
+const COLLECT_EVERY: Duration = Duration::from_secs(30);
 
 struct WorkerRuntime {
     tx: mpsc::Sender<EngineCmd>,
@@ -1536,10 +1538,11 @@ pub(crate) fn init_on_current_thread(
                     Ok(cmd) => cmd,
                     Err(RecvTimeoutError::Timeout) => {
                         closed = true;
+            let mut collected: Option<Instant> = None;
                         if eng.has_pending_work() {
                             eng.tick_unseen();
                             used = true;
-                        } else if std::mem::take(&mut used) {
+                        } else if used && collected.is_none_or(|at| at.elapsed() > COLLECT_EVERY) {
                             eng.collect_garbage();
                         }
                         continue;
@@ -1554,6 +1557,8 @@ pub(crate) fn init_on_current_thread(
                     }
                     EngineCmd::Mouse { x, y, pressed } => {
                         if (*x, *y) != pointer || *pressed != was_pressed {
+                            collected = Some(Instant::now());
+                            used = false;
                             pointer = (*x, *y);
                             (still, used) = (0, true);
                         }

@@ -16,6 +16,7 @@ import {
   getMonsterMods,
   getOreScanSummary,
   itemRef,
+  unseen,
   loadTrackedGoals,
   monsterNamed,
   oreBlock,
@@ -773,6 +774,8 @@ export const app = createRoot(() => {
     keepRecords();
   });
 
+    // 书合着时没有下一帧可等，悬浮窗又等着用，一次算完
+    if (unseen()) for (const id of staleGoals.splice(0)) refreshGoal(id);
   return {
     start, warm, tab, switchTab, toast, say,
     items, itemMods, sources, setSources, changingMods, changedBy, setChangedBy, category, setCategory, classFilter, setClassFilter, menu, setMenu,
