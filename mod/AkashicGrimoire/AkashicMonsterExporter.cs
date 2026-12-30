@@ -4,20 +4,23 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Terraria;
+using Terraria.GameContent;
 using Terraria.GameContent.Bestiary;
 using Terraria.GameContent.ItemDropRules;
+using Terraria.GameContent.Personalities;
 using Terraria.ID;
 using Terraria.Localization;
 using Terraria.ModLoader;
 
 namespace AkashicGrimoire;
 
-/// <summary>把怪物的图鉴描述、属性、出没环境和完整掉落写成 monsters.json，原版和模组一视同仁。</summary>
+/// <summary>把怪物的图鉴描述、属性、出没环境和完整掉落，以及城镇 NPC 的喜好和售货写成 monsters.json，原版和模组一视同仁。</summary>
 internal static class AkashicMonsterExporter
 {
-    private const int Version = 1;
+    private const int Version = 2;
 
     private sealed record Drop(int item, float rate, int min, int max, string condition, bool some);
 
@@ -75,7 +78,7 @@ internal static class AkashicMonsterExporter
         var monsters = groups.Select(pair => Describe(pair.Key.Mod, pair.Key.Name, pair.Value)).ToArray();
         string path = FilePath;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(new { signature = Signature, monsters }));
+        File.WriteAllText(path, JsonSerializer.Serialize(new { signature = Signature, monsters, towns = Towns() }));
         return monsters.Length;
     }
 
@@ -187,4 +190,74 @@ internal static class AkashicMonsterExporter
         .OrderByDescending(drop => drop.rate)
         .ThenBy(drop => drop.item)
         .ToArray();
+
+    // ---------- 城镇 NPC ----------
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_database")]
+    private static extern ref PersonalityDatabase DatabaseOf(ShopHelper helper);
+
+    private sealed record Goods(int item, string price, string condition);
+
+    /// <summary>会搬来住的和会做买卖的 NPC，装了哪个模组就有哪个模组的。</summary>
+    private static object[] Towns()
+    {
+        var shops = NPCShopDatabase.AllShops.Where(shop => shop != null).ToLookup(shop => shop.NpcType);
+        var towns = new List<object>();
+        foreach (var (netId, npc) in ContentSamples.NpcsByNetId.OrderBy(pair => pair.Key))
+        {
+            if (netId <= 0 || npc == null || !npc.townNPC && !NPCID.Sets.ActsLikeTownNPC[npc.type]) continue;
+            if (NPCID.Sets.IsTownPet[npc.type] || string.IsNullOrWhiteSpace(npc.TypeName)) continue;
+            var traits = DatabaseOf(Main.ShopHelper).TryGetProfileByNPCID(npc.type, out var profile) ? profile.ShopModifiers : new List<IShopPersonalityTrait>();
+            var goods = shops[npc.type].SelectMany(GoodsOf).Distinct().ToArray();
+            string? known = AkashicPortraits.Entry(npc).Town;
+            // 被绑着的、还没救出来的那种，既不做买卖也没有喜好
+            if (known == null && goods.Length == 0 && traits.Count == 0) continue;
+
+            string[] Neighbors(AffectionLevel level) => traits.OfType<NPCPreferenceTrait>().Where(trait => trait.Level == level)
+                .Select(trait => TownName(trait.NpcId)).Distinct().ToArray();
+            string[] Homes(params AffectionLevel[] levels) => traits.OfType<BiomePreferenceListTrait>().SelectMany(list => list.Preferences)
+                .Where(one => levels.Contains(one.Affection)).Select(one => ShopHelper.BiomeNameByKey(one.Biome.NameKey)).Distinct().ToArray();
+            towns.Add(new
+            {
+                type = npc.type,
+                name = known ?? npc.TypeName.Trim(),
+                mod = npc.ModNPC?.Mod.Name ?? "Vanilla",
+                arrive = Arrival(npc),
+                head = NPC.TypeToDefaultHeadIndex(npc.type) > 0,
+                love = Neighbors(AffectionLevel.Love),
+                like = Neighbors(AffectionLevel.Like),
+                dislike = Neighbors(AffectionLevel.Dislike),
+                hate = Neighbors(AffectionLevel.Hate),
+                biomes = Homes(AffectionLevel.Love, AffectionLevel.Like),
+                avoid = Homes(AffectionLevel.Dislike, AffectionLevel.Hate),
+                goods,
+            });
+        }
+        return towns.ToArray();
+    }
+
+    /// <summary>模组给别的模组准备的入住条件，大多数带 NPC 的模组都写了。</summary>
+    private static string Arrival(NPC npc)
+    {
+        if (npc.ModNPC is not { } mod) return "";
+        string key = mod.GetLocalizationKey("Census.SpawnCondition");
+        return Language.Exists(key) ? AkashicDataExporter.PlainText(Language.GetTextValue(key)).Trim() : "";
+    }
+
+    /// <summary>书里已有的 NPC 用书里的名字，别处才对得上。</summary>
+    private static string TownName(int type) =>
+        ContentSamples.NpcsByNetId.TryGetValue(type, out var npc) && AkashicPortraits.Entry(npc).Town is { } known ? known : Lang.GetNPCNameValue(type);
+
+    private static IEnumerable<Goods> GoodsOf(AbstractNPCShop shop)
+    {
+        foreach (var entry in shop.ActiveEntries)
+        {
+            if (entry?.Item is not { IsAir: false } item) continue;
+            var conditions = entry.Conditions.Select(condition => condition.Description.Value.Trim()).Where(text => text.Length > 0).Distinct();
+            int price = item.shopCustomPrice ?? item.value;
+            // 用专门的货币买的，标价不是钱
+            string label = item.shopSpecialCurrency >= 0 || price <= 0 ? "" : AkashicDataExporter.FormatCoinPrice(price);
+            yield return new Goods(item.type, label, string.Join("，", conditions));
+        }
+    }
 }

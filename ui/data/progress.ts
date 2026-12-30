@@ -4,9 +4,9 @@ import type { BossEntry, BossStage } from "./bosses.ts";
 import type { FlowState } from "./flows.ts";
 
 /** 关掉某个模组后重新排行，每行三个；阶段末尾的关底 Boss 独占一行。 */
-export function visibleRows(stage: BossStage, mods: Record<PlayMod, boolean>): BossEntry[][] {
+export function visibleRows(stage: BossStage, shownMod: (mod: PlayMod) => boolean): BossEntry[][] {
   const lastRow = stage.rows[stage.rows.length - 1]!;
-  const shown = stage.rows.flat().filter((boss) => mods[boss.modKey as PlayMod]);
+  const shown = stage.rows.flat().filter((boss) => shownMod(boss.modKey as PlayMod));
   const gate = lastRow.length === 1 && shown[shown.length - 1] === lastRow[0] ? shown.pop() : undefined;
   const rows: BossEntry[][] = [];
   for (let i = 0; i < shown.length; i += 3) rows.push(shown.slice(i, i + 3));

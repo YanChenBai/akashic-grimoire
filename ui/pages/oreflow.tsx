@@ -18,7 +18,7 @@ const FEW = 6;
 const STARTER = { itemType: 3509, name: "铜镐", power: 35 };
 const own = () => app.bestPick() ?? STARTER;
 const typeOf = (name: string) => itemRef(name)?.itemType ?? 0;
-const shown = (mod: string) => app.flowMods()[mod as PlayMod] ?? false;
+const shown = (mod: string) => app.flowShows(mod as PlayMod);
 const ready = (pick: TieredPick) => pick.craftable && pick.materials.length > 0 && pick.materials.every(([type, count]) => app.have(type) >= count);
 
 const [expanded, setExpanded] = createSignal<Record<number, boolean>>({});

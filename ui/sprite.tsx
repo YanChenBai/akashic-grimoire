@@ -12,7 +12,7 @@ import {
 } from "./bridge.ts";
 import { PLACE_ICONS } from "./data/biomes.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
-import { TOWN_NPCS } from "./data/npcs.ts";
+import { npcOf, writtenIndex } from "./data/npcs.ts";
 
 const NODE_IMAGE = 2;
 const P_WIDTH = 1;
@@ -183,6 +183,8 @@ const slotFrame = (size: number) => size >= 28 ? { frame: 2, pad: size >= 40 ? 4
 // 贴图编号的分段见 native/src/sprites.rs 的 is_gray。
 const GRAY_ITEMS = -1_000_000;
 const NPC_HEADS = -10_001;
+/** 后面接 NPC 的种类 */
+const NPC_TYPES = NPC_HEADS - 1000;
 const COMPASSES = -20_001;
 const MONSTERS = -40_000;
 /** 问号，没有图时用它占位，空着像坏了。游戏里没有对应贴图时，原生端也会换成它。 */
@@ -216,7 +218,10 @@ export function MonsterIcon(props: { npcType: number; size: number }) {
 
 export function NpcIcon(props: { name: string; size: number }) {
   const key = () => {
-    const index = TOWN_NPCS.findIndex((npc) => npc.name === props.name);
+    const { type, head } = npcOf(props.name) ?? {};
+    // 路过的商人没有头像，画整个人
+    if (type) return head ? NPC_TYPES - type : MONSTERS - type;
+    const index = writtenIndex(props.name);
     return index < 0 ? 0 : NPC_HEADS - index;
   };
   return <Slot spriteKey={key()} size={props.size} {...slotFrame(props.size)} />;

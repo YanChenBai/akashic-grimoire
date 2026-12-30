@@ -6,7 +6,7 @@ import { ORE_TIERS } from "../data/ores.ts";
 import { bossProgress, visibleRows } from "../data/progress.ts";
 import { tierPicks } from "../pages/pickaxes.ts";
 
-const all = { vanilla: true, calamity: true, thorium: true };
+const all = () => true;
 
 test("every reference in the guides points at real data", () => {
   const bosses = new Set(ALL_BOSSES.map((boss) => boss.id));
@@ -60,7 +60,7 @@ test("a row opens once any boss of the previous row is beaten", () => {
 });
 
 test("hiding mods leaves rows of at most three and loses no vanilla boss", () => {
-  const rows = BOSS_STAGES.flatMap((stage) => visibleRows(stage, { ...all, calamity: false, thorium: false }));
+  const rows = BOSS_STAGES.flatMap((stage) => visibleRows(stage, (mod) => mod === "vanilla"));
   expect(rows.every((row) => row.length > 0 && row.length <= 3)).toBe(true);
   expect(rows.flat()).toEqual(ALL_BOSSES.filter((boss) => boss.modKey === "vanilla"));
 });

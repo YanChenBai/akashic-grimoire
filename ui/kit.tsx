@@ -12,7 +12,7 @@ import { F } from "./fonts.ts";
 import { fillIn, later, restThisFrame, Shown, useShown } from "./frames.ts";
 import { HoldRepeat, type Pace } from "./holdRepeat.ts";
 import { linkify, type LinkKind } from "./links.ts";
-import { itemMod, modStyle, type ModStyle } from "./mods.ts";
+import { itemMod, modNamed, modStyle, type ModStyle } from "./mods.ts";
 import { BossIcon, ItemIcon, MonsterIcon, NpcIcon, PlaceIcon } from "./sprite.tsx";
 import { app } from "./state.ts";
 import type { MarkName } from "./theme.ts";
@@ -253,7 +253,7 @@ function subjectOf(props: ChipProps): Subject {
     }
     case "npc": {
       const npc = npcOf(target);
-      return { label: target, mod: npc && modStyle(npc.modKey), icon: (size) => <NpcIcon name={target} size={size} />, open: () => app.openNpc(target) };
+      return { label: target, mod: npc && modNamed(npc.mod), icon: (size) => <NpcIcon name={target} size={size} />, open: () => app.openNpc(target) };
     }
     case "monster": {
       const found = props.id ? { id: props.id, npcType: props.itemType ?? 0 } : monsterNamed(target);

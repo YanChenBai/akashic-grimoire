@@ -1,6 +1,8 @@
 // 城镇 NPC 的入住条件、邻居与群系偏好，以及每座晶塔的室友组合。
-// 名字顺序必须和 C# 的 TownNpcs（AkashicPortraits.cs）一致，头像按下标取。
-import type { ModKey } from "../mods.ts";
+// 有哪些 NPC、他们的喜好和售货以游戏里导出的为准，这里手写的只补充入住说明；没有导出过时才全用手写的。
+// 手写名单的顺序必须和 C# 的 TownNpcs（AkashicPortraits.cs）一致，旧资料的头像按下标取。
+import { getTownNpcs, type ModCount } from "../bridge.ts";
+import { modId, type ModKey } from "../mods.ts";
 
 export interface PylonGroup {
   npcs: readonly string[];
@@ -21,9 +23,19 @@ export interface Pylon {
   combos: readonly PylonGroup[];
 }
 
+interface WrittenNpc extends Omit<TownNpc, "mod"> {
+  modKey: ModKey;
+}
+
 export interface TownNpc {
   name: string;
-  modKey: ModKey;
+  /** 模组的内部名 */
+  mod: string;
+  /** 游戏里的种类，手写的没有 */
+  type?: number;
+  head?: boolean;
+  /** 只是路过，不会搬来住 */
+  visitor?: boolean;
   condition: string;
   detail: string;
   items?: readonly { name: string; tag?: string }[];
@@ -379,7 +391,7 @@ export const PYLONS: readonly Pylon[] = [
   { id: "crags", name: "硫火崖晶塔", modKey: "calamity", place: "硫火之崖", rule: "find", combos: [] },
 ];
 
-export const TOWN_NPCS: readonly TownNpc[] = [
+const WRITTEN: readonly WrittenNpc[] = [
   {
     name: "商人",
     modKey: "vanilla",
@@ -999,4 +1011,31 @@ export const TOWN_NPCS: readonly TownNpc[] = [
   },
 ];
 
+/** 不搬来住、只是路过的，说明要自己写。 */
+const VISITORS: Record<string, Pick<TownNpc, "condition" | "detail">> = {
+  旅商: { condition: "镇上住着至少 2 位 NPC + 早上碰运气，傍晚离开", detail: "不用准备房子。每次来带的货都不一样，下面是他可能会卖的全部东西。" },
+  骷髅商人: { condition: "在地下洞穴里随机遇到", detail: "他不会搬来住，走远了就会消失。多数货物跟着月相换。" },
+  可疑猪贩: { condition: "击败骇人猪猪 + 至少 2 位 NPC 有房住 + 夜里碰运气", detail: "符合条件时每晚有四分之一的机会来。用猪猪许可证养了城镇猪猪的话，入夜后猪猪会变成他。" },
+};
+
+const facts = getTownNpcs();
+/** 装着的模组里所有的城镇 NPC。 */
+export const TOWN_NPCS: readonly TownNpc[] = facts.length
+  ? facts.map(({ arrive, ...npc }) => {
+    const { modKey: _, ...written } = WRITTEN.find((one) => one.name === npc.name)
+      ?? { modKey: "other", goods: [], ...(VISITORS[npc.name] ? { visitor: true, ...VISITORS[npc.name]! } : { condition: arrive, detail: "" }) };
+    return { ...written, ...npc };
+  })
+  : WRITTEN.map(({ modKey, ...npc }) => ({ ...npc, mod: modId(modKey) }));
+
+/** 会搬来住的。 */
+export const RESIDENTS = TOWN_NPCS.filter((npc) => !npc.visitor);
+
+const counts = new Map<string, number>();
+for (const { mod } of TOWN_NPCS) counts.set(mod, (counts.get(mod) ?? 0) + 1);
+/** 有城镇 NPC 的模组，和各有几位。 */
+export const NPC_MODS: readonly ModCount[] = [...counts].map(([id, count]) => ({ id, count }));
+
+/** 手写名单里的位置，给没有种类的旧资料取头像。 */
+export const writtenIndex = (name: string): number => WRITTEN.findIndex((npc) => npc.name === name);
 export const npcOf = (name: string): TownNpc | undefined => TOWN_NPCS.find((npc) => npc.name === name);

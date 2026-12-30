@@ -170,9 +170,12 @@ internal static class AkashicPortraits
         return null;
     }
 
+    private const int TownTypes = 1000;
+
     private static Asset<Texture2D>? TownHead(int index)
     {
-        int type = (uint)index < TownNpcs.Length ? NpcType(TownNpcs[index].Npc) : 0;
+        // 从游戏里导出的 NPC 直接给种类
+        int type = index >= TownTypes ? index - TownTypes : (uint)index < TownNpcs.Length ? NpcType(TownNpcs[index].Npc) : 0;
         int head = type > 0 ? NPC.TypeToDefaultHeadIndex(type) : 0;
         return head > 0 && head < TextureAssets.NpcHead.Length ? TextureAssets.NpcHead[head] : null;
     }

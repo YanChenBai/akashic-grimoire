@@ -10,6 +10,47 @@ use crate::catalog::{Catalog, ModCount, compute_pinyin, count_mods};
 struct RawMonsters {
     #[serde(default)]
     monsters: Vec<RawMonster>,
+    #[serde(default)]
+    towns: Vec<Town>,
+}
+
+/// Someone who moves in or trades, with what they like and sell.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub(crate) struct Town {
+    #[serde(rename = "type")]
+    npc_type: i32,
+    name: String,
+    r#mod: String,
+    /// What brings them, as their mod puts it.
+    arrive: String,
+    /// Has a map head; the others are drawn whole.
+    head: bool,
+    love: Vec<String>,
+    like: Vec<String>,
+    dislike: Vec<String>,
+    hate: Vec<String>,
+    biomes: Vec<String>,
+    avoid: Vec<String>,
+    #[serde(skip_serializing)]
+    goods: Vec<Goods>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Goods {
+    item: i32,
+    price: String,
+    condition: String,
+}
+
+/// Something for sale.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Offer<'a> {
+    id: &'a str,
+    item_type: i32,
+    name: &'a str,
+    price: &'a str,
+    condition: &'a str,
 }
 
 #[derive(Debug, Deserialize)]
@@ -149,6 +190,7 @@ pub(crate) struct Monsters {
     by_name: HashMap<String, usize>,
     /// Item type -> `(monster, drop)` positions, the likeliest first.
     droppers: HashMap<i32, Vec<(usize, usize)>>,
+    towns: Vec<Town>,
 }
 
 impl Monsters {
@@ -158,7 +200,10 @@ impl Monsters {
             return Self::default();
         };
         match serde_json::from_str::<RawMonsters>(&text) {
-            Ok(raw) => Self::new(raw.monsters),
+            Ok(raw) => Self {
+                towns: raw.towns,
+                ..Self::new(raw.monsters)
+            },
             Err(error) => {
                 crate::diag::log(
                     crate::diag::Level::Error,
@@ -289,6 +334,29 @@ impl Monsters {
         })
     }
 
+    /// Town NPCs of every mod, without what they sell.
+    pub(crate) fn towns(&self) -> &[Town] {
+        &self.towns
+    }
+
+    /// Everything one of them sells, in the order of the shop.
+    pub(crate) fn offers<'a>(&'a self, npc_type: i32, catalog: &'a Catalog) -> Vec<Offer<'a>> {
+        (self.towns.iter())
+            .filter(|town| town.npc_type == npc_type)
+            .flat_map(|town| &town.goods)
+            .filter_map(|goods| {
+                let item = catalog.by_type(goods.item)?;
+                Some(Offer {
+                    id: &item.id,
+                    item_type: item.item_type,
+                    name: &item.name,
+                    price: &goods.price,
+                    condition: &goods.condition,
+                })
+            })
+            .collect()
+    }
+
     /// Every monster dropping the item, the likeliest first.
     pub(crate) fn droppers(&self, item_type: i32) -> Vec<Dropper<'_>> {
         self.droppers
@@ -322,7 +390,9 @@ impl Monsters {
     pub(crate) fn name_chars(&self) -> impl Iterator<Item = char> {
         self.list
             .iter()
-            .flat_map(|monster| monster.raw.name.chars())
+            .map(|monster| &monster.raw.name)
+            .chain(self.towns.iter().map(|town| &town.name))
+            .flat_map(|name| name.chars())
     }
 }
 

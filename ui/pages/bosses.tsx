@@ -32,7 +32,7 @@ const lineOf = (() => {
 export function BossFlow() {
   const chart = createMemo(() => {
     const defeated = app.defeated();
-    const stages = BOSS_STAGES.map((stage) => ({ stage, rows: visibleRows(stage, app.flowMods()) })).filter(({ rows }) => rows.length);
+    const stages = BOSS_STAGES.map((stage) => ({ stage, rows: visibleRows(stage, app.flowShows) })).filter(({ rows }) => rows.length);
     const rows = stages.flatMap((entry) => entry.rows);
     const states = bossProgress(rows, defeated);
     const current = rows.find((row) => row.some((boss) => states.get(boss.id) === "now"));

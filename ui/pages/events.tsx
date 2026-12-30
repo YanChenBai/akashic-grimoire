@@ -6,7 +6,7 @@ import { ALL_BOSSES, bossOf } from "../data/bosses.ts";
 import { npcOf, PYLONS } from "../data/npcs.ts";
 import { F } from "../fonts.ts";
 import { At, Box, Button, Gradual, Label, ListButton, Mark, ModTag, TabBar, type Child } from "../kit.tsx";
-import { itemMod, modStyle, type ModStyle } from "../mods.ts";
+import { itemMod, modNamed, modStyle, type ModStyle } from "../mods.ts";
 import { BossIcon, ItemIcon, NpcIcon } from "../sprite.tsx";
 import { app, today, type EventKind, type EventRecord } from "../state.ts";
 
@@ -61,7 +61,7 @@ function tell(event: EventRecord): Told {
     return {
       icon: <NpcIcon name={name} size={34} />,
       name,
-      mod: npc && modStyle(npc.modKey),
+      mod: npc && modNamed(npc.mod),
       note: pylon ? `适合住在${pylon.name}附近` : "按喜欢的群系安排",
       actions: <><Show when={pylon}>{(entry) => <Button label="看晶塔" onPress={() => app.openPylon(entry().id)} />}</Show><Button label="看 NPC" onPress={() => app.openNpc(name)} /></>,
     };

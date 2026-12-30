@@ -56,7 +56,7 @@ import { prefetchFonts } from "./fonts.ts";
 import { linkOf } from "./links.ts";
 import { createSearchRows, createTrail } from "./rows.ts";
 import { mapCenter, mapZoomLevel } from "./mapGesture.ts";
-import type { ModKey, NpcMod, PlayMod } from "./mods.ts";
+import type { ModKey, PlayMod } from "./mods.ts";
 
 /** 书签从左到右的顺序，Ctrl+Tab 也按它切换。 */
 export const TAB_IDS = ["items", "monsters", "flows", "classes", "guides", "ores", "npcs", "tracker", "events"] as const;
@@ -237,7 +237,9 @@ export const app = createRoot(() => {
 
   // ---------- 流程 ----------
   const [flowId, setFlowId] = createSignal<FlowId>("bosses");
-  const [flowMods, setFlowMods] = createSignal<Record<PlayMod, boolean>>({ vanilla: true, calamity: true, thorium: true });
+  /** 流程只看这些来源，空着是全部 */
+  const [flowMods, setFlowMods] = createSignal<readonly PlayMod[]>([], { equals: same });
+  const flowShows = (mod: PlayMod) => !flowMods().length || flowMods().includes(mod);
   const [bossId, setBossId] = createSignal("");
   const [orePick, setOrePick] = createSignal<{ kind: "ore" | "pick"; name: string }>();
   /** 每个步骤列表展开的那一步；没记录时由页面决定默认展开哪步 */
@@ -249,7 +251,7 @@ export const app = createRoot(() => {
       setFlowId("bosses");
       setBossId(id);
       const boss = ALL_BOSSES.find((entry) => entry.id === id);
-      if (boss && !flowMods()[boss.modKey as PlayMod]) setFlowMods((mods) => ({ ...mods, [boss.modKey]: true }));
+      if (boss && !flowShows(boss.modKey as PlayMod)) setFlowMods((mods) => [...mods, boss.modKey as PlayMod]);
     });
   };
 
@@ -262,7 +264,8 @@ export const app = createRoot(() => {
   const [pylonId, setPylonId] = createSignal(PYLONS[0]!.id);
   const [combo, setCombo] = createSignal(0);
   const [npcName, setNpcName] = createSignal("");
-  const [npcMod, setNpcMod] = createSignal<"all" | NpcMod>("all");
+  /** 只看这些模组的 NPC，空着是全部 */
+  const [npcMods, setNpcMods] = createSignal<readonly string[]>([], { equals: same });
   const openPylon = (id: string, group = 0) => {
     playClick();
     batch(() => {
@@ -278,7 +281,7 @@ export const app = createRoot(() => {
       setTab("npcs");
       setNpcMode("list");
       setNpcName(name);
-      if (npcMod() !== "all" && npcOf(name)?.modKey !== npcMod()) setNpcMod("all");
+      if (npcMods().length && !npcMods().includes(npcOf(name)?.mod ?? "")) setNpcMods([]);
     });
   };
 
@@ -738,9 +741,9 @@ export const app = createRoot(() => {
     monsters, monsterMods, monsterSources, setMonsterSources, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
     modVersion, defeated: () => defeated, worldDefeated: () => worldDefeated, toggleStamp, enabledMods, presentNpcs: () => presentNpcs, bestPick, events, setEvents,
-    flowId, setFlowId, flowMods, setFlowMods, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,
+    flowId, setFlowId, flowMods, setFlowMods, flowShows, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,
     classId, setClassId, stageId, setStageId, branch, setBranch, guide, setGuide,
-    npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMod, setNpcMod, openPylon, openNpc,
+    npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMods, setNpcMods, openPylon, openNpc,
     summary: () => scan.summary, scanRevision, marksRevision, friendCount, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
     view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, showOnMap, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
     canCraft: (itemType: number) => craftable().has(itemType), craft,

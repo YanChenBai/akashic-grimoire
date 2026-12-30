@@ -593,6 +593,19 @@ impl Guest for AkashicGuest {
                 api.set("droppers", Function::new(ctx.clone(), droppers)?)?;
             }
 
+            // townNpcs(), townGoods(npcType) -> JSON
+            {
+                let b = Rc::clone(&bridge);
+                let towns = move || to_json(&b.borrow().monsters.towns());
+                api.set("townNpcs", Function::new(ctx.clone(), towns)?)?;
+                let b = Rc::clone(&bridge);
+                let goods = move |npc: i32| -> String {
+                    let b = b.borrow();
+                    to_json(&b.monsters.offers(npc, &b.catalog))
+                };
+                api.set("townGoods", Function::new(ctx.clone(), goods)?)?;
+            }
+
             // monsterNamed(name) -> JSON for an exact display name; monstersIn(text) like namesIn
             {
                 let b = Rc::clone(&bridge);

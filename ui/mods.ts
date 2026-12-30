@@ -19,12 +19,8 @@ export const MODS: Record<ModKey, ModStyle> = {
 
 export const modStyle = (key: string): ModStyle => MODS[key as ModKey] ?? MODS.other;
 
-/** 流程、地脉和 NPC 页能单独开关的三个来源。 */
-export const PLAY_MODS = ["vanilla", "calamity", "thorium"] as const;
-export type PlayMod = (typeof PLAY_MODS)[number];
-/** 有城镇 NPC 的模组。 */
-export const NPC_MODS = [...PLAY_MODS, "magicstorage"] as const;
-export type NpcMod = (typeof NPC_MODS)[number];
+/** 流程里写到的来源。 */
+export type PlayMod = "vanilla" | "calamity" | "thorium";
 
 /** 收到游戏状态之前按全部启用处理。 */
 export function modEnabled(key: string, enabled: readonly string[] | undefined): boolean {
@@ -60,6 +56,9 @@ const MOD_NAMES: Record<string, { label: string; key: ModKey }> = {
   GodNPC: { label: "友善 NPC 强化", key: "other" },
   RecipeBrowser: { label: "合成表", key: "other" },
 };
+
+/** 书里写的分组对应的模组内部名。 */
+export const modId = (key: ModKey): string => Object.keys(MOD_NAMES).find((id) => MOD_NAMES[id]!.key === key) ?? key;
 
 const styles = new Map<string, ModStyle>();
 /** 按模组名得到来源标记，没收录的模组直接显示它的名字。同一个模组总是同一个对象，标签不会无谓重画。 */

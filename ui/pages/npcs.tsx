@@ -1,18 +1,17 @@
 // 城镇 NPC：晶塔最佳室友，和每位 NPC 的入住条件、邻居偏好、售货。
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { HStack, Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
-import { itemRef, playClick } from "../bridge.ts";
+import { getTownGoods, itemRef, playClick, type Offer } from "../bridge.ts";
 import { bossOf } from "../data/bosses.ts";
-import { NO_PYLON_SHOP, npcOf, PYLONS, TOWN_NPCS, type Pylon, type PylonGroup, type TownNpc } from "../data/npcs.ts";
+import { NO_PYLON_SHOP, NPC_MODS, npcOf, PYLONS, RESIDENTS, TOWN_NPCS, type Pylon, type PylonGroup, type TownNpc } from "../data/npcs.ts";
 import { F } from "../fonts.ts";
 import { nextFrame } from "../frames.ts";
 import { Button, Chip, Chips, Entry, Gradual, Label, Later, ModTag, Panel, Plate, Rich, Section, Shelf, Steps, TabBar, Views, Wrap, type Child, type Step } from "../kit.tsx";
-import { MODS, NPC_MODS, type NpcMod } from "../mods.ts";
-import { chosen, Select, type Option } from "../select.tsx";
+import { modNamed, MODS } from "../mods.ts";
+import { ModSelect } from "../select.tsx";
 import { ItemIcon, NpcIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
 
-const MOD_FILTER: readonly Option<NpcMod>[] = NPC_MODS.map((mod) => [mod, MODS[mod].label, TOWN_NPCS.filter((npc) => npc.modKey === mod).length]);
 const home = (name: string) => Boolean(app.presentNpcs()[name]);
 const percent = (price: number) => `${Math.round(price * 100)}%`;
 const PylonIcon = (props: { pylon: Pylon; size: number }) => <ItemIcon itemType={itemRef(props.pylon.name)?.itemType ?? 0} size={props.size} />;
@@ -30,14 +29,14 @@ const Needs = (props: { npc: TownNpc }) => (
 );
 
 function Combo(props: { pylon: Pylon; group: PylonGroup; index: number }) {
-  const mods = () => [...new Set(props.group.npcs.map((name) => npcOf(name)?.modKey))].filter((mod) => mod && mod !== "vanilla");
+  const mods = () => [...new Set(props.group.npcs.map((name) => npcOf(name)?.mod))].filter((mod) => mod && mod !== "Vanilla");
   const inside = () => props.group.npcs.filter(home).length;
   const title = () => mods().length ? "加入模组 NPC" : props.pylon.modKey === "calamity" ? "原版 NPC" : "原版组合";
   return (
     <VStack part="card" variant="combo" selected={app.combo() === props.index} padding={[11, 13, 13, 15]} spacing={10} onPress={() => { playClick(); app.setCombo(props.index); }}>
       <HStack spacing={6}>
         <Label text={title()} face={F.strong} />
-        <For each={mods()}>{(mod) => <ModTag mod={MODS[mod!]} />}</For>
+        <For each={mods()}>{(mod) => <ModTag mod={modNamed(mod!)} />}</For>
         <VStack grow={1} />
         <Label text={`已入住 ${inside()} / ${props.group.npcs.length}`} tone={inside() === props.group.npcs.length ? "good" : "muted"} />
       </HStack>
@@ -68,7 +67,7 @@ function PylonDetail(props: { pylon: Pylon }) {
         id: name,
         state: inside ? "past" : "now",
         title: name,
-        mod: MODS[npc.modKey],
+        mod: modNamed(npc.mod),
         icon: () => <NpcIcon name={name} size={34} />,
         eyebrow: inside ? "✓ 已入住" : "待入住",
         note: (inside ? "已入住" : "待入住") + (why && ` · ${why}`),
@@ -137,6 +136,39 @@ function Side(props: { good?: boolean; title: string; rows: readonly (readonly [
   );
 }
 
+const PYLON_NAMES = new Set(PYLONS.map((pylon) => pylon.name));
+const FEW_GOODS = 24;
+
+/** 他卖的东西，随时都有的在前，其余按条件分开。 */
+function Goods(props: { npc: TownNpc }) {
+  const all = props.npc.type ? getTownGoods(props.npc.type) : [];
+  // 晶塔的条件又长又都一样，合成一句话
+  const goods = all.filter((offer) => !PYLON_NAMES.has(offer.name));
+  const [open, setOpen] = createSignal(goods.length <= FEW_GOODS);
+  const groups = createMemo(() => {
+    const out = new Map<string, Offer[]>();
+    const sorted = [...goods.filter((offer) => !offer.condition), ...goods.filter((offer) => offer.condition)];
+    for (const offer of open() ? sorted : sorted.slice(0, FEW_GOODS)) out.set(offer.condition, [...(out.get(offer.condition) ?? []), offer]);
+    return [...out];
+  });
+  return (
+    <Show when={goods.length} fallback={<Show when={props.npc.goods.length}><Panel title="出售"><VStack padding={14}><Chips names={props.npc.goods} /></VStack></Panel></Show>}>
+      <Panel title="出售" meta={<Label text={`${goods.length} 种，标的是没有打折的价`} tone="muted" />}
+        action={<Show when={goods.length > FEW_GOODS}><Button label={open() ? "收起" : "展开全部"} onPress={() => { playClick(); setOpen(!open()); }} /></Show>}>
+        <Gradual each={groups()}>
+          {([condition, offers], index) => (
+            <VStack padding={[11, 14, 12, 14]} spacing={9} background={index() % 2 ? "#f3e4c2" : "#fbf1d9"}>
+              <Rich text={condition || "随时都有"} tone="muted" self={props.npc.name} />
+              <Wrap gap={9}><For each={offers}>{(offer) => <Chip target={offer.name} id={offer.id} itemType={offer.itemType}><Show when={offer.price}><Label text={offer.price} face={F.small} tone="muted" /></Show></Chip>}</For></Wrap>
+            </VStack>
+          )}
+        </Gradual>
+        <Show when={all.length > goods.length}><Bar><VStack padding={[11, 14, 12, 14]}><Label text="住得开心、附近还有别的 NPC 时，会卖所在地的晶塔。" tone="muted" /></VStack></Bar></Show>
+      </Panel>
+    </Show>
+  );
+}
+
 function NpcDetail(props: { npc: TownNpc }) {
   const { npc } = props;
   const inside = () => home(npc.name);
@@ -144,10 +176,10 @@ function NpcDetail(props: { npc: TownNpc }) {
   const taste = [npc.biomes.length ? `喜欢住 ${npc.biomes.join("、")}` : "", npc.avoid.length ? `不喜欢 ${npc.avoid.join("、")}` : ""].filter(Boolean).join("　·　");
   return (
     <Scroll grow={1} padding={[0, 10, 18, 0]} spacing={18}>
-      <Later><Plate icon={<NpcIcon name={npc.name} size={46} />} title={npc.name} mod={MODS[npc.modKey]} sub={<Label text={taste || "对群系没有偏好"} tone="muted" />}>
-        <Label text={inside() ? "已入住" : "未入住"} face={F.strong} tone={inside() ? "good" : "warn"} />
+      <Later><Plate icon={<NpcIcon name={npc.name} size={46} />} title={npc.name} mod={modNamed(npc.mod)} sub={<Label text={npc.visitor ? "只是路过，不会搬来住" : taste || "对群系没有偏好"} tone="muted" />}>
+        <Label text={npc.visitor ? inside() ? "现在就在" : "不在" : inside() ? "已入住" : "未入住"} face={F.strong} tone={inside() ? "good" : "warn"} />
       </Plate></Later>
-      <Later><Panel title="入住条件" meta={<Label text={inside() ? "已满足" : "全部满足就会搬来"} tone="muted" />}>
+      <Later><Show when={npc.condition}><Panel title={npc.visitor ? "怎么遇到" : "入住条件"} meta={<Label text={npc.visitor ? "" : inside() ? "已满足" : "全部满足就会搬来"} tone="muted" />}>
         <VStack padding={[14, 14, 14, 14]} spacing={12}>
           <For each={conditions(npc)}>
             {(text) => (
@@ -166,8 +198,8 @@ function NpcDetail(props: { npc: TownNpc }) {
         <Show when={needs(npc)}>
           <HStack part="card" variant="footer" padding={[10, 14, 11, 14]} spacing={14}><Label text="需要" tone="muted" /><VStack grow={1}><Needs npc={npc} /></VStack></HStack>
         </Show>
-      </Panel></Later>
-      <Later><Panel title="和谁住" meta={<Label text="住得近的人和所在群系会影响售价" tone="muted" />}>
+      </Panel></Show></Later>
+      <Show when={!npc.visitor}><Later><Panel title="和谁住" meta={<Label text="住得近的人和所在群系会影响售价" tone="muted" />}>
         <Show when={npc.name !== "公主"} fallback={<VStack padding={14}><Label text="喜欢和所有人同住，放哪一组都行。" /></VStack>}>
           <HStack align="stretch">
             <Side good title="适合" rows={[["最爱", npc.love, "npc"], ["喜欢", npc.like, "npc"], ["群系", npc.biomes, "biome"]]} />
@@ -175,8 +207,8 @@ function NpcDetail(props: { npc: TownNpc }) {
             <Side title="避开" rows={[["讨厌", npc.hate, "npc"], ["不喜欢", npc.dislike, "npc"], ["群系", npc.avoid, "biome"]]} />
           </HStack>
         </Show>
-      </Panel></Later>
-      <Later last><Panel title="适合的晶塔" meta={<Show when={pylons.length}><Label text={`${pylons.length} 种组合`} tone="muted" /></Show>}>
+      </Panel></Later></Show>
+      <Show when={!npc.visitor}><Later last><Panel title="适合的晶塔" meta={<Show when={pylons.length}><Label text={`${pylons.length} 种组合`} tone="muted" /></Show>}>
         <Show when={!pylons.length}><VStack padding={14}><Label text="不在推荐组合里，按喜欢的群系安排即可。" tone="muted" /></VStack></Show>
         <Gradual each={pylons}>
           {({ pylon, group, index }, at) => (
@@ -192,31 +224,31 @@ function NpcDetail(props: { npc: TownNpc }) {
             </>
           )}
         </Gradual>
-      </Panel></Later>
-      <Show when={npc.goods.length}><Later last><Panel title="出售"><VStack padding={14}><Chips names={npc.goods} /></VStack></Panel></Later></Show>
+      </Panel></Later></Show>
+      <Later last><Goods npc={npc} /></Later>
     </Scroll>
   );
 }
 
 export function NpcsPage() {
   const pylon = () => PYLONS.find((entry) => entry.id === app.pylonId()) ?? PYLONS[0]!;
-  const list = createMemo(() => TOWN_NPCS.filter((npc) => app.npcMod() === "all" || npc.modKey === app.npcMod()));
+  const list = createMemo(() => TOWN_NPCS.filter((npc) => !app.npcMods().length || app.npcMods().includes(npc.mod)));
   const npc = () => list().find((entry) => entry.name === app.npcName()) ?? list()[0]!;
   const [npcShown, pylonShown] = [nextFrame(npc), nextFrame(pylon)];
   return (
     <VStack grow={1} spacing={14}>
       <TabBar options={[["list", `全部 NPC (${TOWN_NPCS.length})`], ["pylons", "晶塔最佳室友"]] as const} value={app.npcMode()} onSelect={(mode) => { playClick(); app.setNpcMode(mode); }}>
-        <Label text={`已入住 ${TOWN_NPCS.filter((entry) => home(entry.name)).length} / ${TOWN_NPCS.length}`} />
+        <Label text={`已入住 ${RESIDENTS.filter((entry) => home(entry.name)).length} / ${RESIDENTS.length}`} />
       </TabBar>
       <Views ids={["list", "pylons"]} value={app.npcMode()} ahead={app.warm()}>
         {(mode) => mode === "list" ? (
         <HStack grow={1} spacing={16} align="stretch">
           <VStack width={236} spacing={9}>
-            <Select id="npcs.source" label="来源" options={MOD_FILTER} value={chosen(app.npcMod())} onChange={([mod]) => app.setNpcMod(mod ?? "all")} />
+            <ModSelect id="npcs.source" wide mods={NPC_MODS} value={app.npcMods()} onChange={app.setNpcMods} />
             <Shelf grow={1}>
               <Gradual each={list()} step={2}>
                 {(entry) => (
-                  <Entry icon={<NpcIcon name={entry.name} size={28} />} title={entry.name} mod={MODS[entry.modKey]} selected={npc() === entry} dim={home(entry.name)}
+                  <Entry icon={<NpcIcon name={entry.name} size={28} />} title={entry.name} mod={modNamed(entry.mod)} selected={npc() === entry} dim={home(entry.name)}
                     trailing={<Show when={home(entry.name)}><Label text="✓" face={F.strong} tone="good" /></Show>} onPress={() => app.openNpc(entry.name)} />
                 )}
               </Gradual>

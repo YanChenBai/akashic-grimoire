@@ -239,6 +239,8 @@ interface NativeAkashicApi {
   monsterSearch?(query: string, mods: string[], kind: MonsterKind, limit: number): string;
   monster?(id: string): string;
   droppers?(itemType: number): string;
+  townNpcs?(): string;
+  townGoods?(npcType: number): string;
   monsterNamed?(name: string): string;
   monsterOfBoss?(bossId: string): string;
   monstersIn?(text: string): number[];
@@ -287,6 +289,32 @@ export function setPending(pending: boolean) {
 }
 
 export const unseen = (): boolean => api()?.unseen?.() ?? false;
+
+/** 游戏里导出的一位城镇 NPC。 */
+export interface TownFacts {
+  type: number;
+  name: string;
+  mod: string;
+  /** 模组写的入住条件，原版的没有 */
+  arrive: string;
+  /** 有没有地图头像 */
+  head: boolean;
+  love: string[];
+  like: string[];
+  dislike: string[];
+  hate: string[];
+  biomes: string[];
+  avoid: string[];
+}
+export interface Offer extends ItemRef {
+  name: string;
+  /** 用特别的货币买时为空 */
+  price: string;
+  condition: string;
+}
+/** 装着的模组里所有的城镇 NPC。旧版资料里没有，得到空表。 */
+export const getTownNpcs = () => JSON.parse(api()?.townNpcs?.() ?? "[]") as TownFacts[];
+export const getTownGoods = (npcType: number) => JSON.parse(api()?.townGoods?.(npcType) ?? "[]") as Offer[];
 
 /** 告诉日志现在开着哪一页。 */
 export function setPage(name: string) {
