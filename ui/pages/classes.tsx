@@ -1,12 +1,12 @@
 // 职业流派：总览对比表，和每个职业的阶段装备、武器分支、平衡须知。
 import { createMemo, For, Show } from "solid-js";
 import { HStack, Scroll, VStack } from "@pocketjs/framework/ui";
-import { itemRef, playClick } from "../bridge.ts";
-import { CLASS_GUIDES, CLASS_STAGES, recommendedStageForDefeated, WHUMMUS_GLOBAL_NOTES, type ClassGuideEntry } from "../classes.ts";
+import { itemRef, playClick, searchItems } from "../bridge.ts";
+import { CLASS_GUIDES, CLASS_STAGES, COMMON_GEAR, PACK_CLASS_NOTES, recommendedStageForDefeated, type ClassGuideEntry } from "../classes.ts";
 import { F } from "../fonts.ts";
 import { nextFrame } from "../frames.ts";
-import { ChipStacks, Entry, Gradual, Label, Later, ModTag, Plate, Rich, Section, Segments, Shelf, Stars, type Child } from "../kit.tsx";
-import { MODS } from "../mods.ts";
+import { Button, ChipStacks, Entry, Gradual, Label, Later, ModTag, Plate, Rich, Section, Segments, Shelf, Stars, Wrap, type Child } from "../kit.tsx";
+import { modNamed, MODS } from "../mods.ts";
 import { ItemIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
 
@@ -31,7 +31,45 @@ const TableCell = (props: { width: number; children: Child }) => (
   </HStack>
 );
 
+/** 正在看的阶段：自己选过就用选的，没选过跟着打过的首领走。 */
+function useStage() {
+  const recommended = createMemo(() => recommendedStageForDefeated(app.defeated()));
+  return { recommended, stage: () => app.stageId() ?? recommended() };
+}
+type Stage = ReturnType<typeof useStage>;
+const StageTabs = (props: Stage) => (
+  <Segments
+    options={CLASS_STAGES.map((item) => [item.id, item.shortLabel + (item.id === props.recommended() ? " · 当前" : "")] as const)}
+    value={props.stage()}
+    onSelect={(id) => { playClick(); app.setStageId(id); }}
+  />
+);
+const rangeOf = (id: string) => CLASS_STAGES.find((item) => item.id === id)!.range;
+
+const counted = new Map<string, readonly { label: string; open: () => void }[]>();
+/** 这个职业有多少武器，每个模组又改了它多少件，点一下就在图鉴里列出来。 */
+function parts(kind: ClassGuideEntry["id"]) {
+  let list = counted.get(kind);
+  if (!list) {
+    const total = (category: string, changedBy: readonly string[]) => searchItems("", [], category, 0, 1, kind, changedBy).total;
+    list = [
+      { label: `全部武器 ${total("weapon", [])} 件`, open: () => app.showItems({ category: "weapon", kind }) },
+      ...app.changingMods
+        .map(({ id }) => ({ id, count: total("all", [id]) }))
+        .filter(({ count }) => count)
+        .sort((a, b) => b.count - a.count)
+        .map(({ id, count }) => ({ label: `${modNamed(id).label}改了 ${count} 件`, open: () => app.showItems({ changedBy: [id], kind }) })),
+    ];
+    counted.set(kind, list);
+  }
+  return list;
+}
+const Parts = (props: { kind: ClassGuideEntry["id"] }) => (
+  <Wrap gap={9}><For each={parts(props.kind)}>{(part) => <Button label={`${part.label} · 去看`} onPress={part.open} />}</For></Wrap>
+);
+
 function Overview() {
+  const at = useStage();
   return (
     <>
       <Later><Plate icon={icon("泰拉刃", 46)} title="全职业对比总览" sub={<Label text="点任意一行看详细路线" tone="muted" />} /></Later>
@@ -57,9 +95,17 @@ function Overview() {
           )}
         </Gradual>
       </VStack>
+      <Later>
+        <Section title="各职业通用" note={rangeOf(at.stage())} />
+        <StageTabs {...at} />
+      </Later>
+      <VStack spacing={14}>
+        <Later><Row label="鞋、盾和项链" names={COMMON_GEAR[at.stage()].items} /></Later>
+        <Later><Rich text={`思路：${COMMON_GEAR[at.stage()].tip}`} /></Later>
+      </VStack>
       <Later last>
-        <Section title="整合包平衡须知" />
-        <Notes list={WHUMMUS_GLOBAL_NOTES} />
+        <Section title="这套模组的职业规则" />
+        <Notes list={PACK_CLASS_NOTES} />
       </Later>
     </>
   );
@@ -69,9 +115,8 @@ const Row = (props: { label: string; names: readonly string[] }) => <VStack spac
 
 function Guide(props: { entry: ClassGuideEntry }) {
   const { entry } = props;
-  const recommended = createMemo(() => recommendedStageForDefeated(app.defeated()));
-  const stage = () => app.stageId() ?? recommended();
-  const loadout = () => entry.loadouts.find((item) => item.stageId === stage()) ?? entry.loadouts[0]!;
+  const at = useStage();
+  const loadout = () => entry.loadouts.find((item) => item.stageId === at.stage()) ?? entry.loadouts[0]!;
   const branch = () => entry.branches[app.branch()] ?? entry.branches[0]!;
   return (
     <>
@@ -83,12 +128,13 @@ function Guide(props: { entry: ClassGuideEntry }) {
       <Later><Rich text={entry.summary} face={F.lead} /></Later>
       <HStack spacing={14}><Label text="核心资源" tone="muted" /><Label text={entry.coreResource} /></HStack>
 
-      <Section title="阶段装备" />
-      <Later><Segments options={CLASS_STAGES.map((item) => [item.id, item.shortLabel + (item.id === recommended() ? " · 当前" : "")] as const)} value={stage()} onSelect={(id) => { playClick(); app.setStageId(id); }} /></Later>
+      <Section title="阶段装备" note={rangeOf(at.stage())} />
+      <Later><StageTabs {...at} /></Later>
       {/* 换阶段时一件件换，不会先空一下 */}
       <VStack spacing={14}>
-        <Later><Row label="盔甲" names={loadout().armors} /></Later>
+        <Later><Row label="头盔（其他部位配同一套）" names={loadout().armors} /></Later>
         <Later><Row label="武器" names={loadout().weapons} /></Later>
+        <Show when={loadout().healing}>{(names) => <Later><Row label="治疗法术" names={names()} /></Later>}</Show>
         <Later><Row label="饰品" names={loadout().accessories} /></Later>
         <Later><Rich text={`思路：${loadout().tip}`} /></Later>
       </VStack>
@@ -97,12 +143,13 @@ function Guide(props: { entry: ClassGuideEntry }) {
       <Later last><Segments options={entry.branches.map((item, index) => [index, item.name] as const)} value={app.branch()} onSelect={(index) => { playClick(); app.setBranch(index); }} /></Later>
       <VStack spacing={14}>
         <Later last><HStack align="start" spacing={12}><VStack padding={[2, 0, 0, 0]}><Label text={branch().shortTag} face={F.strong} tone="warn" /></VStack><Rich grow={1} text={branch().playstyle} /></HStack></Later>
-        <Later last><Row label="代表武器" names={branch().weapons} /></Later>
+        <Later last><Row label={entry.id === "healer" && branch().name === "治疗与复活" ? "代表法术" : "代表武器"} names={branch().weapons} /></Later>
         <Show when={branch().synergyItems?.length}><Later last><Row label="联动饰品" names={branch().synergyItems ?? []} /></Later></Show>
       </VStack>
 
-      <Section title="平衡须知" />
+      <Section title="这套模组里的不同" />
       <Later last><Notes list={entry.balanceNotes} /></Later>
+      <Later last><Parts kind={entry.id} /></Later>
     </>
   );
 }

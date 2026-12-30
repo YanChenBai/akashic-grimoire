@@ -1,19 +1,15 @@
-// 阿卡西魔典 · 7 大可玩职业与多模组平衡流派指南
-// 严格对齐本整合包已安装模组：原版 / 灾厄 / 瑟银 / ThrowerUnification / CalamityBardHealer /
-// RagnarokMod / ThoriumRework / InfernalEclipseWeaponsDLC / WHummusMultiModBalancing /
-// CalamityCrossmodVulnerabilities / SummonersAssociation（不含未安装模组内容）。
+// 职业流派：每个职业各阶段的装备、武器分支和要注意的规则。
+// 阶段按这套模组合起来的配方和掉落排，不是单个模组的攻略：很多饰品和始源装备被往后挪了。
 
 export type ClassStageId = "pre-hm" | "early-hm" | "plant-ml" | "post-ml" | "endgame";
 
 export interface ClassStageMeta {
   id: ClassStageId;
-  label: string;
   shortLabel: string;
   range: string;
 }
 
 export interface WeaponBranch {
-  id: string;
   name: string;
   shortTag: string;
   playstyle: string;
@@ -23,22 +19,20 @@ export interface WeaponBranch {
 
 export interface StageLoadout {
   stageId: ClassStageId;
+  /** 只写头盔：同一套盔甲靠头盔分职业 */
   armors: string[];
   weapons: string[];
   accessories: string[];
+  /** 牧师的治疗法术，不造成伤害所以不算武器 */
+  healing?: string[];
   tip: string;
 }
 
 export interface ClassGuideEntry {
-  id: string;
+  id: "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
   name: string;
   enName: string;
   iconItem: string;
-  accentBg: string;
-  tintBg: string;
-  tintBorder: string;
-  tintInk: string;
-  shortSubclasses: string;
   badges: string[];
   summary: string;
   suitableFor: string;
@@ -55,30 +49,37 @@ export interface ClassGuideEntry {
 }
 
 export const CLASS_STAGES: readonly ClassStageMeta[] = [
-  { id: "pre-hm", label: "肉前开荒", shortLabel: "肉前", range: "史莱姆王 ~ 血肉墙" },
-  { id: "early-hm", label: "肉后初期", shortLabel: "肉后初", range: "三机械 ~ 灾厄之影" },
-  { id: "plant-ml", label: "花后至月总", shortLabel: "花后~月总", range: "世纪之花 ~ 月亮领主" },
-  { id: "post-ml", label: "月后至神吞", shortLabel: "月后~神吞", range: "亵渎天神 ~ 神明吞噬者" },
-  { id: "endgame", label: "终局圣金源", shortLabel: "终局圣金源", range: "始源三巨头 ~ 至尊灾厄" },
+  { id: "pre-hm", shortLabel: "肉前", range: "开局到血肉墙" },
+  { id: "early-hm", shortLabel: "肉后初", range: "血肉墙之后到世纪之花" },
+  { id: "plant-ml", shortLabel: "花后~月总", range: "世纪之花之后到月亮领主" },
+  { id: "post-ml", shortLabel: "月后~神吞", range: "月亮领主之后到神明吞噬者" },
+  { id: "endgame", shortLabel: "神吞之后", range: "始生灾灵、犽戎、星流巨械到至尊灾厄" },
 ];
 
-export const WHUMMUS_GLOBAL_NOTES: readonly string[] = [
-  "WHummus 多模组平衡已将原版/灾厄/瑟银的鞋子、盾牌、鲨牙项链、魔力花、箭袋、近战手套及各职业核心饰品合成树打通融合。",
-  "ThrowerUnification 与 WHummus 已把瑟银「投手」和灾厄「盗贼」彻底合并为同一盗贼职业，瑟银投掷武器全面支持潜伏条与潜行攻击。",
-  "ThoriumRework 与 WHummus 将瑟银「始源三巨头」后置到神明吞噬者 (DoG) 后，圣金源锭及始源毕业套已对齐灾厄终局进度。",
-  "CalamityCrossmodVulnerabilities 让瑟银 Boss 同步接入灾厄元素/减益弱点系统，善用火/冰/毒/电等属性减益收益明显。",
+export const PACK_CLASS_NOTES: readonly string[] = [
+  "鞋、盾、鲨牙项链和每个职业的饰品都合并成了一条升级线，灾厄、瑟银和原版的材料混着用。合成前先在图鉴里看配方，低级的别卖。",
+  "各职业最后一件融合饰品（元素之握、破界者行囊、空灵护符、核子之源、纳米技术、环星扩音器、元素之花）都要神明吞噬者之后的材料，月后先用低一级的。",
+  "始生灾灵排在神明吞噬者和犽戎之间，是必打的。始源盔甲还要圣金源锭，所以打完犽戎才做得出来。",
+  "打完堕落注视者会同时长出地脉矿和虚金矿，两种装备都不用秘银砧，是打机械三王前的好过渡。",
+  "瑟银的投手和灾厄的盗贼是同一个职业，两边的盔甲、武器和饰品可以混搭。",
 ];
 
-/** Maps live defeated boss ids to the player's current recommended gear stage. */
+/** 不分职业的鞋、盾和项链，一条线往上升。 */
+export const COMMON_GEAR: Readonly<Record<ClassStageId, { items: string[]; tip: string }>> = {
+  "pre-hm": { items: ["泰拉闪耀靴", "克苏鲁护盾", "鲨牙项链", "再生手环"], tip: "泰拉闪耀靴是后面所有跑鞋的底子，肉前就值得做。" },
+  "early-hm": { items: ["天使之靴", "宝光盾牌", "血浆哥布林鲨牙项链", "十字章护盾"], tip: "天使之靴要机械三王的魂。血浆哥布林鲨牙项链由血月的恐惧鹦鹉螺掉落。" },
+  "plant-ml": { items: ["元素粒子加速靴", "阿斯加德之英勇", "界元之庇佑", "旱海鲨牙项链"], tip: "除了阿斯加德之英勇，其他三件都要远古操纵机，打完拜月教邪教徒再做。" },
+  "post-ml": { items: ["元素之灵头盔", "月亮行者翼靴", "虚空翼靴", "极乐之庇护"], tip: "元素之灵套不分职业，换职业时不用重做。极乐之庇护由亵渎天神掉落。" },
+  endgame: { items: ["炽天使翼靴", "阿斯加德之庇护", "神之壁垒"], tip: "神之壁垒把界元之庇佑和守护者斗篷合在一起，要圣金源锭和星流棱晶。" },
+};
+
+/** 按打败过的首领，推荐现在该看哪个阶段。 */
 export function recommendedStageForDefeated(defeated: Record<string, boolean>): ClassStageId {
-  if (defeated["dog"] || defeated["yharon"] || defeated["exo-mechs"]) return "endgame";
-  if (defeated["moon_lord"] || defeated["providence"] || defeated["polterghast"]) return "post-ml";
-  if (defeated["plantera"] || defeated["golem"] || defeated["lunatic_cultist"]) {
-    return "plant-ml";
-  }
-  if (defeated["wall_of_flesh"] || defeated["mech_bosses"] || defeated["cryogen"]) {
-    return "early-hm";
-  }
+  const any = (...ids: string[]) => ids.some((id) => defeated[id]);
+  if (any("dog", "primordials", "yharon", "exo_mechs", "supreme_calamitas")) return "endgame";
+  if (any("moon_lord", "providence", "polterghast")) return "post-ml";
+  if (any("plantera", "golem", "lunatic_cultist")) return "plant-ml";
+  if (any("wall_of_flesh", "mech_bosses", "cryogen")) return "early-hm";
   return "pre-hm";
 }
 
@@ -88,91 +89,29 @@ export const CLASS_GUIDES: readonly ClassGuideEntry[] = [
     name: "战士",
     enName: "Melee",
     iconItem: "泰拉刃",
-    accentBg: "#9e2a2b",
-    tintBg: "#fbe8e8",
-    tintBorder: "#9e2a2b",
-    tintInk: "#8c1d1f",
-    shortSubclasses: "剑气 / 真近战 / 连枷 / 长矛 / 悠悠球",
     badges: ["前排抗伤", "开荒最稳"],
-    summary: "高防御与高容错的前排主力，中后期拥有大量中远程剑气与贴脸爆发手段，单人联机皆稳健。",
-    suitableFor: "新手首选 · 稳健开荒 · 联机前排拉仇恨",
-    coreResource: "高防御 / 剑气距离 / 真近战爆发",
+    summary: "防御最高的职业，剑气能打中远程，贴身挥砍伤害更高。单人和联机都稳。",
+    suitableFor: "第一次玩 · 稳健开荒 · 联机站前排",
+    coreResource: "防御、攻速和贴身伤害",
     ratings: { difficulty: 2, survivability: 5, solo: 5, coop: 4 },
     balanceNotes: [
-      "WHummus 融合了跨模组近战手套与盾牌合成树，前期堆叠攻速与减伤的过渡更平滑。",
-      "InfernalEclipseWeaponsDLC 补齐了连枷核心（黑洞/寰星连枷核心）与矛尖（冰封/炙焱矛尖），冷门近战分支也能打到终局。",
-      "灾厄机制下「真近战」武器（刀身直击）拥有极高单发倍率，搭配冲刺盾牌与无敌帧可瞬间融化 Boss。",
+      "刀身直接砍中算「真近战」。永夜刃这类武器只吃真近战加成，元素之握会再加 20% 真近战伤害。",
+      "永夜刃的挥砍间隔从 25 帧减到 16 帧，肉前非常强。它的升级版在中文补丁里叫「原版永夜刃」，用来合成泰拉刃。",
+      "天顶剑伤害提高到 310，但配方多了圣金源锭，只能在犽戎之后做。",
+      "地狱蚀武器补上了连枷核心和矛尖，用连枷或长矛时各带一件，弹幕会多很多。",
     ],
     branches: [
-      {
-        id: "melee-sword",
-        name: "剑气与阔剑",
-        shortTag: "万金油主线",
-        playstyle: "最均衡的战士主线，肉后即可稳定中远程倾泻剑气，清怪与攻坚无缝衔接。",
-        weapons: ["永夜刃", "泰拉刃", "破碎方舟", "元素方舟", "鸿蒙方舟", "天顶剑"],
-        synergyItems: ["烈火手套", "元素之握"],
-      },
-      {
-        id: "melee-true",
-        name: "真近战爆发",
-        shortTag: "贴脸高伤",
-        playstyle: "依赖本体刀刃直接命中目标，风险更高但享有灾厄真近战超高倍率与特殊格挡/斩击机制。",
-        weapons: ["原版永夜刃", "鬼妖村正", "星流之刃"],
-        synergyItems: ["阿斯加德之庇护", "极乐之庇护"],
-      },
-      {
-        id: "melee-flail",
-        name: "连枷与链球",
-        shortTag: "核心强化",
-        playstyle: "可蓄力旋转护身或抛掷重击；借助瑟银与地狱蚀的连枷核心饰品，每次命中都会额外溅射强力弹幕。",
-        weapons: ["太极连枷", "蒸汽连枷"],
-        synergyItems: ["铁连枷核心", "咒炎连枷核心", "黑洞连枷核心", "寰星连枷核心"],
-      },
-      {
-        id: "melee-spear",
-        name: "长矛与悠悠球",
-        shortTag: "穿透 / 绕障",
-        playstyle: "长矛擅长直线穿透压制，悠悠球可隔墙绕障碍安全输出，开荒地牢与洞穴极舒适。",
-        weapons: ["瑟银长矛", "蘑菇长矛", "冰雪悠悠球", "泰拉悠悠球", "三尖回旋镖"],
-        synergyItems: ["冰封矛尖", "炙焱矛尖"],
-      },
+      { name: "剑", shortTag: "主线", playstyle: "剑气负责中远程，方舟系列还能用右键格挡。升级线最完整，不知道选什么就走这条。", weapons: ["永夜刃", "原版永夜刃", "泰拉刃", "元素方舟", "鸿蒙方舟", "天顶剑"], synergyItems: ["机械手套", "烈火手套", "元素之握"] },
+      { name: "真近战", shortTag: "贴身高伤", playstyle: "贴着首领砍，伤害最高也最危险。配带冲刺的盾牌，撞过去时不受伤。", weapons: ["圣时之锤", "全能之刃", "圣火之刃", "巨龙之怒"], synergyItems: ["阿斯加德之英勇", "极乐之庇护", "阿斯加德之庇护"] },
+      { name: "连枷", shortTag: "带核心", playstyle: "甩在身边能挡近身的敌人，扔出去命中时由核心放出尖球。核心从铁连枷核心一路升上去。", weapons: ["太极连枷", "蒸汽连枷", "脉冲龙链枷"], synergyItems: ["铁连枷核心", "咒炎连枷核心", "寰星连枷核心", "黑洞连枷核心"] },
+      { name: "长矛与悠悠球", shortTag: "保持距离", playstyle: "长矛穿透一条直线，矛尖会多放一次弹幕。悠悠球能绕过障碍，自己站在安全的地方。", weapons: ["流能风暴长戟", "虚金矛", "天元一矛", "泰拉悠悠球"], synergyItems: ["冰封矛尖", "炙焱矛尖"] },
     ],
     loadouts: [
-      {
-        stageId: "pre-hm",
-        armors: ["天蓝战盔", "熔岩头盔"],
-        weapons: ["永夜刃", "瑟银长矛", "冰雪悠悠球"],
-        accessories: ["铁连枷核心", "泰拉闪耀靴"],
-        tip: "先做天蓝套过渡机动，下地狱合熔岩套与永夜刃即可稳过血肉墙。",
-      },
-      {
-        stageId: "early-hm",
-        armors: ["泰坦面甲", "代达罗斯战盔"],
-        weapons: ["破碎方舟", "太极连枷", "蘑菇长矛"],
-        accessories: ["烈火手套", "咒炎连枷核心", "冰封矛尖"],
-        tip: "肉后优先补机械/烈火手套，打完三机械即可着手升级方舟与泰拉刃线。",
-      },
-      {
-        stageId: "plant-ml",
-        armors: ["甲虫铠甲", "渊泉战盔"],
-        weapons: ["泰拉刃", "泰拉悠悠球", "元素方舟"],
-        accessories: ["阿斯加德之英勇", "炙焱矛尖", "烈火手套"],
-        tip: "甲虫壳偏减伤、甲虫铠甲偏爆发；打月总前合出泰拉刃或方舟线手感极佳。",
-      },
-      {
-        stageId: "post-ml",
-        armors: ["龙蒿战盔", "弑神者面具"],
-        weapons: ["元素方舟", "鬼妖村正"],
-        accessories: ["元素之握", "极乐之庇护", "黑洞连枷核心"],
-        tip: "神明吞噬者后解锁始源三巨头与更高阶真近战斩击，注意保持冲刺盾无敌节奏。",
-      },
-      {
-        stageId: "endgame",
-        armors: ["古圣金源盔甲", "元素之灵头盔"],
-        weapons: ["鸿蒙方舟", "星流之刃", "天顶剑"],
-        accessories: ["阿斯加德之庇护", "元素之握", "寰星连枷核心", "炽天使翼靴"],
-        tip: "圣金源套搭配阿斯加德之庇护正面硬刚星流巨械与至尊灾厄，容错全职业最高。",
-      },
+      { stageId: "pre-hm", armors: ["天蓝战盔", "斯塔提斯头盔", "熔岩头盔"], weapons: ["暗钢阔剑", "花岗岩折返标", "流能风暴长戟", "破碎方舟", "永夜刃"], accessories: ["决斗者剑鞘", "英灵的反击之盾", "铁连枷核心"], tip: "破碎方舟和永夜刃都要史莱姆之神的纯净凝胶，打完它再打血肉墙会轻松很多。" },
+      { stageId: "early-hm", armors: ["精金头盔", "代达罗斯战盔", "神圣面具", "泰坦头盔"], weapons: ["虚金矛", "太极连枷", "石约与胜利之剑", "圣时之锤", "原版永夜刃", "泰坦剑"], accessories: ["战士徽章", "机械手套", "血蠕虫围巾", "咒炎连枷核心", "冰封矛尖"], tip: "机械三王前先用虚金矛或太极连枷，拿到三种魂后做原版永夜刃，它是泰拉刃的材料。" },
+      { stageId: "plant-ml", armors: ["甲虫头盔", "渊泉战盔", "恐惧颅骨"], weapons: ["泰拉刃", "全能之刃", "远古方舟", "元素誓约之剑", "天元一矛", "日耀喷发剑"], accessories: ["烈火手套", "至高统治之盾", "炙焱矛尖"], tip: "烈火手套多了熔渣锭，石巨人之后才能做。元素开头的武器要远古操纵机。" },
+      { stageId: "post-ml", armors: ["耀斑头盔", "龙蒿战盔", "血碾溃阵盔"], weapons: ["元素方舟", "泰拉悠悠球", "灭点", "圣火之刃", "银河"], accessories: ["烈火手套", "勇气勋章"], tip: "元素方舟月后就能做，用到神明吞噬者都够。勇气勋章要龙蒿锭，亵渎天神之后才有。" },
+      { stageId: "endgame", armors: ["弑神者头盔", "洪流逆潮者头盔", "金源耀日盔"], weapons: ["宇宙暗流", "巨龙之怒", "鸿蒙方舟", "天顶剑", "星流之刃"], accessories: ["元素之握", "寰星连枷核心"], tip: "先用宇宙锭做弑神者套和元素之握，打完犽戎换金源套，再做鸿蒙方舟和天顶剑。" },
     ],
   },
   {
@@ -180,91 +119,29 @@ export const CLASS_GUIDES: readonly ClassGuideEntry[] = [
     name: "射手",
     enName: "Ranged",
     iconItem: "幻影弓",
-    accentBg: "#2f6e49",
-    tintBg: "#e6f4ea",
-    tintBorder: "#2f6e49",
-    tintInk: "#1f5938",
-    shortSubclasses: "弓弩 / 枪械 / 发射器 / 喷火器",
-    badges: ["稳定风筝", "持续输出"],
-    summary: "依靠安全距离与精准弹幕压制 Boss，配合特种弹药灵活针对弱点，操作直觉且输出曲线平滑。",
-    suitableFor: "喜欢精准走位 · 稳定风筝 Boss · 不爱贴脸",
-    coreResource: "弹药搭配 / 暴击穿透 / 射程优势",
+    badges: ["远程风筝", "持续输出"],
+    summary: "站在远处持续输出，靠换弹药应付不同的首领。身板比战士薄，要会走位。",
+    suitableFor: "喜欢走位 · 不爱贴身 · 单人打首领",
+    coreResource: "弹药、暴击和射程",
     ratings: { difficulty: 2, survivability: 3, solo: 5, coop: 4 },
     balanceNotes: [
-      "WHummus 融合了跨模组箭袋与弹药包合成树（如虚无箭袋），提供 20% 省弹药与命中/击杀返弹。",
-      "WHummus 为多把原版/瑟银弓箭补齐了木箭自动转换效果，使用普通木箭也能触发强力特殊箭矢。",
-      "瑟银「狙击之王目镜」会标记最近敌怪令其多受 10% 全来源伤害，联机中对全队也有显著增伤收益。",
+      "英灵的三元圣弓伤害 40 → 60，射击间隔 18 帧，木箭会变成元素箭，肉前不用准备好箭。",
+      "破界者行囊是箭袋和胸针的终点：+15% 远程伤害、20% 几率不耗弹药，要宇宙锭。",
+      "狙击之王目镜是头盔，不是饰品。戴上后最近的敌人会被标记，受到所有人的伤害多 10%。",
+      "黑洞炮在这套模组里是法师武器，别按射手的装备配它。",
     ],
     branches: [
-      {
-        id: "ranged-bow",
-        name: "弓与连弩",
-        shortTag: "箭雨爆发",
-        playstyle: "高单发伤害与多重箭雨覆盖，搭配魔法箭袋/虚无箭袋的弹速与伤害加成贯穿全流程。",
-        weapons: ["蜂膝弓", "代达罗斯风暴弓", "海啸", "幻影弓", "天堂之风", "赤陨霸龙弓"],
-        synergyItems: ["魔法箭袋", "虚无箭袋"],
-      },
-      {
-        id: "ranged-gun",
-        name: "枪械与狙击",
-        shortTag: "精准点射",
-        playstyle: "子弹飞行极快、走位拉扯最舒服，可随 Boss 切换叶绿弹追踪、灵液弹破甲或弑神弹。",
-        weapons: ["玛瑙爆破枪", "巨兽鲨", "星旋机枪", "暴政之终"],
-        synergyItems: ["步枪瞄准镜", "神射手胸针", "狙击之王目镜"],
-      },
-      {
-        id: "ranged-launcher",
-        name: "发射器与重炮",
-        shortTag: "范围轰炸",
-        playstyle: "大范围爆炸清事件与多体节 Boss 极爽，注意选择不破坏地形的火箭弹种。",
-        weapons: ["火箭发射器", "毒刺发射器", "黑洞炮"],
-        synergyItems: ["神射手胸针"],
-      },
-      {
-        id: "ranged-flame",
-        name: "喷火器与元素远程",
-        shortTag: "穿透灼烧",
-        playstyle: "高频穿透并稳定挂上火系/元素减益，完美吃满跨模组敌怪的元素易伤倍率。",
-        weapons: ["火焰喷射器", "星火解离者"],
-        synergyItems: ["神射手胸针"],
-      },
+      { name: "弓", shortTag: "箭雨", playstyle: "一次射出多支箭，单发伤害高。箭袋能加箭速和伤害，虚无箭袋的力场让穿过的箭多 75% 伤害。", weapons: ["蜂膝弓", "英灵的三元圣弓", "代达罗斯风暴弓", "海啸", "幻影弓", "天堂之风"], synergyItems: ["魔法箭袋", "虚无箭袋", "破界者行囊"] },
+      { name: "枪", shortTag: "连射", playstyle: "子弹快、射速高，走位最舒服。打单体用高速子弹，打长条首领用会弹射或爆炸的子弹。", weapons: ["猎象枪", "玛瑙爆破枪", "巨兽鲨", "星旋机枪", "天使圣火炮", "暴政之终"], synergyItems: ["狙击镜", "神射手胸针"] },
+      { name: "发射器", shortTag: "范围", playstyle: "爆炸范围大，打事件和多节的首领很快。注意选不炸地形的火箭。", weapons: ["毒刺发射器", "“标枪”火箭发射器", "集束火箭", "小鸡大炮"], synergyItems: ["神射手胸针"] },
+      { name: "喷火器", shortTag: "穿透", playstyle: "射程短但能穿透一片敌人，还能一直挂着减益。灾厄的敌人和首领对不同减益有强弱，见图鉴。", weapons: ["火焰喷射器", "地核之炎", "星火解离者"], synergyItems: ["神射手胸针"] },
     ],
     loadouts: [
-      {
-        stageId: "pre-hm",
-        armors: ["化石头盔", "天蓝头套"],
-        weapons: ["蜂膝弓", "玛瑙爆破枪"],
-        accessories: ["泰拉闪耀靴"],
-        tip: "肉前拿到蜂膝弓配合木箭即可轻松推平骷髅王与血肉墙。",
-      },
-      {
-        stageId: "early-hm",
-        armors: ["代达罗斯面具"],
-        weapons: ["代达罗斯风暴弓", "巨兽鲨", "火焰喷射器"],
-        accessories: ["魔法箭袋"],
-        tip: "代达罗斯风暴弓+圣箭仍是肉后三机械神器，打完机械补巨兽鲨走枪械线。",
-      },
-      {
-        stageId: "plant-ml",
-        armors: ["蘑菇矿头盔", "渊泉头饰"],
-        weapons: ["海啸", "幻影弓", "星旋机枪", "火箭发射器"],
-        accessories: ["步枪瞄准镜", "魔法箭袋", "狙击之王目镜"],
-        tip: "蘑菇矿头饰/面具/头盔按弓/枪/炮对应选择，月总前海啸与幻影弓输出极高。",
-      },
-      {
-        stageId: "post-ml",
-        armors: ["星旋头盔", "龙蒿面罩", "血碾溃阵盔", "弑神者头盔"],
-        weapons: ["黑洞炮", "天堂之风"],
-        accessories: ["虚无箭袋", "神射手胸针"],
-        tip: "优先合出 WHummus 融合后的虚无箭袋与神射手胸针，大幅提升暴击与省弹效率。",
-      },
-      {
-        stageId: "endgame",
-        armors: ["古圣金源盔甲", "元素之灵头盔"],
-        weapons: ["暴政之终", "星火解离者", "赤陨霸龙弓"],
-        accessories: ["虚无箭袋", "神射手胸针", "炽天使翼靴"],
-        tip: "终局阶段弓、枪、喷火三线均有顶级毕业武器，按个人手感与 Boss 体型切换即可。",
-      },
+      { stageId: "pre-hm", armors: ["化石头盔", "天蓝兜帽", "死灵头盔", "斯塔提斯头饰"], weapons: ["花岗岩弩", "暗钢弩", "英灵的三元圣弓", "蜂膝弓", "凝胶弓", "猎象枪"], accessories: ["翡翠戒指"], tip: "英灵遗骸掉的三元圣弓和蜂王掉的蜂膝弓都能用木箭，拿到任意一把就能一路打到血肉墙。" },
+      { stageId: "early-hm", armors: ["虚金头盔", "精金面具", "代达罗斯头罩", "泰坦面具"], weapons: ["彗星十字火", "虚金弓", "玛瑙爆破枪", "代达罗斯风暴弓", "巨兽鲨", "枪神"], accessories: ["游侠徽章", "魔法箭袋"], tip: "代达罗斯风暴弓从天上落箭，配圣箭打毁灭者很快。想用枪就从玛瑙爆破枪过渡到巨兽鲨。" },
+      { stageId: "plant-ml", armors: ["蘑菇矿头盔", "渊泉头饰"], weapons: ["海啸", "蘑菇机枪", "毒刺发射器", "元素长弓", "星旋机枪", "幻影弓"], accessories: ["魔法箭袋", "狙击镜", "神射手胸针"], tip: "蘑菇矿头盔、面具和头饰各加强一类武器，按手里的弓、枪或发射器选。" },
+      { stageId: "post-ml", armors: ["星旋头盔", "龙蒿面罩", "血弑魔颅盔"], weapons: ["太空海豚机枪", "湮灭千星", "地核之炎", "天使圣火炮", "发条弓"], accessories: ["虚无箭袋", "神射手胸针"], tip: "湮灭千星、地核之炎和发条弓都是天堂之风的材料，做了别丢。" },
+      { stageId: "endgame", armors: ["弑神者头套", "弓弩大师兜帽", "狙击之王目镜", "金兜铁面盔"], weapons: ["末日星河", "赤陨霸龙弓", "煌晖御流炮", "暴政之终", "星火解离者", "天堂之风"], accessories: ["破界者行囊"], tip: "弓弩大师兜帽适合弓，狙击之王目镜适合枪。天堂之风要奇迹物质，打完星流巨械才能做。" },
     ],
   },
   {
@@ -272,91 +149,29 @@ export const CLASS_GUIDES: readonly ClassGuideEntry[] = [
     name: "法师",
     enName: "Mage",
     iconItem: "终极棱镜",
-    accentBg: "#24638c",
-    tintBg: "#e5f1f8",
-    tintBorder: "#24638c",
-    tintInk: "#1b4f73",
-    shortSubclasses: "法杖 / 魔法书 / 射线棱镜 / 范围法术",
-    badges: ["爆发极高", "清场之王"],
-    summary: "拥有全职业最华丽的弹幕与爆发伤害，但身板较脆，需要兼顾魔力续航与灵活走位。",
-    suitableFor: "喜欢高爆发与华丽特效 · 擅长闪避弹幕",
-    coreResource: "魔力值 / 魔力再生 / 魔力病控制",
+    badges: ["爆发高", "清场快"],
+    summary: "弹幕多、范围大、爆发高，但防御最低，还要管好魔力。",
+    suitableFor: "喜欢高爆发 · 会躲弹幕",
+    coreResource: "魔力上限和魔力药水",
     ratings: { difficulty: 3, survivability: 2, solo: 5, coop: 4 },
     balanceNotes: [
-      "WHummus 融合了跨模组魔力花系列饰品，并新增「每第六次施法免蓝返还」等续航增益。",
-      "注意：ThoriumRework 与 CalamityBardHealer 已将部分原版/灾厄魔法乐器（如魔法竖琴、星光曲）调整为吟游诗人音波武器，别做错职业！",
-      "幽灵套双头盔（兜帽吸血 / 面具增伤）与灾厄空灵护符是中后期爆发与续航的分水岭。",
+      "黑曜石法杖改成黑曜石加坠落之星，不用打首领就能做，是肉前最早的好武器。",
+      "幽冥刃从花后挪到肉前，用骷髅王之后的末灵合成，命中会回魔力。",
+      "魔法竖琴、阿娜希塔琶音这些灾厄和原版的魔法乐器都有诗人的版本，配方里能互相转换，图鉴里看好职业再做。",
+      "空灵护符把灾厄符章和魔力花合在一起，还要化神魂精，神明吞噬者之后才有。",
     ],
     branches: [
-      {
-        id: "mage-staff",
-        name: "法杖与魔杖",
-        shortTag: "追踪连发",
-        playstyle: "手感轻快、弹道类型丰富，包含追踪弹与分裂弹，日常探索与打 Boss 都很顺手。",
-        weapons: ["裂天剑", "夜光", "恒"],
-        synergyItems: ["魔力花", "空灵护符"],
-      },
-      {
-        id: "mage-tome",
-        name: "魔法书",
-        shortTag: "弹射 / 穿透",
-        playstyle: "独特反弹、穿墙与大范围旋风弹幕，在封闭地形与多目标事件中表现极其夸张。",
-        weapons: ["水矢", "恶魔锄刀", "利刃台风", "归元漩涡"],
-        synergyItems: ["魔力斗篷", "空灵护符"],
-      },
-      {
-        id: "mage-beam",
-        name: "射线与棱镜",
-        shortTag: "极限持续 DPS",
-        playstyle: "引导聚焦光束瞬间蒸发 Boss 血条，极其依赖魔力药水与空灵护符的减耗续航。",
-        weapons: ["终极棱镜", "亚利姆水晶"],
-        synergyItems: ["空灵护符", "魔力花"],
-      },
-      {
-        id: "mage-aoe",
-        name: "范围轰炸法术",
-        shortTag: "阵地压制",
-        playstyle: "大范围星雨、漩涡与松针齐射，面对大型体节 Boss（如毁灭者、神明吞噬者）伤害爆炸。",
-        weapons: ["剃刀松", "虚空漩涡"],
-        synergyItems: ["空灵护符"],
-      },
+      { name: "法杖", shortTag: "顺手", playstyle: "弹幕直接、会追踪或分裂，平时探索和打首领都好用。", weapons: ["黑曜石法杖", "裂天剑", "虚金法杖", "夜光", "大元素圣使法杖"], synergyItems: ["魔力花", "空灵护符"] },
+      { name: "魔法书", shortTag: "穿透", playstyle: "弹幕会弹射、穿墙或铺满一片，地形窄的地方和事件里特别强。泰坦头饰在魔力低时会加强魔法书。", weapons: ["水矢", "恶魔锄刀", "利刃台风", "虚空先兆", "归元漩涡"], synergyItems: ["天界手铐", "魔力花"] },
+      { name: "光束", shortTag: "单体", playstyle: "一直按住照着首领，单体伤害很高，魔力也掉得很快，要带自动喝魔力药水的饰品。", weapons: ["终极棱镜", "耀界之光", "亚利姆水晶"], synergyItems: ["魔力花", "空灵护符"] },
+      { name: "范围法术", shortTag: "铺场", playstyle: "从天上或四周砸下大片弹幕，打毁灭者和神明吞噬者这种长条首领最划算。", weapons: ["剃刀松", "月耀", "命运神启", "虚空漩涡"], synergyItems: ["灾厄符章"] },
     ],
     loadouts: [
-      {
-        stageId: "pre-hm",
-        armors: ["丛林帽", "天蓝帽"],
-        weapons: ["水矢", "恶魔锄刀"],
-        accessories: ["魔力花"],
-        tip: "开局地牢书架摸水矢、下地狱刷恶魔锄刀，配合丛林套减蓝即可横扫肉前。",
-      },
-      {
-        stageId: "early-hm",
-        armors: ["代达罗斯面罩"],
-        weapons: ["裂天剑"],
-        accessories: ["魔力斗篷"],
-        tip: "肉后早点做裂天剑，高暴击三连光剑打三机械与灾厄之影非常舒服。",
-      },
-      {
-        stageId: "plant-ml",
-        armors: ["幽灵兜帽", "渊泉面具"],
-        weapons: ["剃刀松", "利刃台风", "夜光"],
-        accessories: ["魔力斗篷", "魔力花"],
-        tip: "幽灵套建议背包常备兜帽+面具两个头，掉血切兜帽回满再切面具输出。",
-      },
-      {
-        stageId: "post-ml",
-        armors: ["星云头盔", "龙蒿头盔", "血魇九头盔", "始源林海头盔"],
-        weapons: ["终极棱镜", "归元漩涡", "虚空漩涡"],
-        accessories: ["空灵护符"],
-        tip: "打完月亮领主优先做出空灵护符，魔力减耗与法伤全面起飞。",
-      },
-      {
-        stageId: "endgame",
-        armors: ["古圣金源盔甲", "元素之灵头盔"],
-        weapons: ["亚利姆水晶", "恒", "归元漩涡"],
-        accessories: ["空灵护符", "炽天使翼靴"],
-        tip: "终局法术耗蓝极快，记得备足超级/至尊魔力药水，并用始源林海或金源套保命。",
-      },
+      { stageId: "pre-hm", armors: ["丛林帽", "流星头盔", "天蓝帽", "斯塔提斯帽子"], weapons: ["黑曜石法杖", "水矢", "骨龙椎", "狱火法杖", "恶魔锄刀", "幽冥刃"], accessories: ["魔力花", "天界手铐", "潮汐之石"], tip: "开局先做黑曜石法杖，再去地狱刷恶魔锄刀。" },
+      { stageId: "early-hm", armors: ["精金头饰", "代达罗斯兜帽", "神圣头饰", "泰坦头饰"], weapons: ["虚金法杖", "寒牙法杖", "裂天剑", "双子之怒", "神圣法杖", "SHPC"], accessories: ["巫士徽章", "天界徽章", "魔力斗篷"], tip: "裂天剑只要光明之魂和光明碎块，进肉后马上能做，够打机械三王。" },
+      { stageId: "plant-ml", armors: ["幽灵面具", "渊泉面具"], weapons: ["利刃台风", "剃刀松", "夜光", "天堂之泪", "大元素圣使法杖", "星云烈焰"], accessories: ["灾厄符章", "魔力斗篷"], tip: "天堂之泪是归元漩涡的材料，别分解。" },
+      { stageId: "post-ml", armors: ["星云头盔", "龙蒿面具", "血魇九头盔", "始源林海兜帽"], weapons: ["终极棱镜", "月耀", "终结裂空戟", "命运神启", "虚空先兆", "黑洞边缘"], accessories: ["灾厄符章"], tip: "终极棱镜伤害被灾厄降到 57，仍然能打，但不再是一把用到底。" },
+      { stageId: "endgame", armors: ["神惧者头盔", "炎法头巾", "金虚万象盔"], weapons: ["奥密克戎", "虚空漩涡", "耀界之光", "亚利姆水晶", "归元漩涡", "恒"], accessories: ["空灵护符"], tip: "归元漩涡和恒都要奇迹物质。耗魔很快，魔力药水要带够。" },
     ],
   },
   {
@@ -364,83 +179,28 @@ export const CLASS_GUIDES: readonly ClassGuideEntry[] = [
     name: "召唤师",
     enName: "Summoner",
     iconItem: "泰拉棱镜",
-    accentBg: "#643ca3",
-    tintBg: "#f0e8fa",
-    tintBorder: "#643ca3",
-    tintInk: "#532c8f",
-    shortSubclasses: "仆从 + 鞭子 / 哨兵炮台 / 召唤师协会",
-    badges: ["专注走位", "安逸强力"],
-    summary: "召唤大军自动索敌，玩家可把全部精力放在闪避弹幕与挥鞭叠伤上，开荒和联机体验都极其舒适。",
-    suitableFor: "手残友好 · 喜欢专注躲弹幕 · 挂机刷怪党",
-    coreResource: "仆从栏位 / 哨兵栏位 / 鞭子召唤标记",
+    badges: ["专心走位", "省心"],
+    summary: "仆从自己找目标，你只管躲弹幕和挥鞭子。盔甲防御低，靠仆从栏位变强。",
+    suitableFor: "想专心躲弹幕 · 喜欢一堆仆从",
+    coreResource: "仆从栏位、哨兵栏位和鞭子标记",
     ratings: { difficulty: 2, survivability: 3, solo: 5, coop: 4 },
     balanceNotes: [
-      "WHummus 统一补全了跨模组鞭子的召唤标记机制，并对瑟银「熔岩占卜者面具」额外强化了 +20% 鞭子攻速与 +2 仆从/哨兵栏。",
-      "WHummus 融合了跨模组哨兵饰品：支持哨兵永久存在、随时间叠伤、减半非主手召唤惩罚，并可在左右拖动 4 个对称悬浮哨兵平台。",
-      "整合包内置 SummonersAssociation（召唤师协会），可随时查看当前仆从/哨兵上限并一键集火或召回。",
+      "灾厄规定：手里拿着别的职业的武器时，仆从伤害会降低。打首领时一直拿着鞭子或召唤武器。",
+      "泰坦面甲让仆从和哨兵能暴击，还加 3 个仆从栏，是肉后初期最好的头盔之一。",
+      "熔岩占卜者面具：+50% 召唤伤害、+6 仆从栏、+2 哨兵栏，要圣金源锭。",
+      "斯塔提斯的祝福 → 斯塔提斯的诅咒，和玷星之源一起合成核子之源。它们的效果不叠加，只戴最高的一件。",
     ],
     branches: [
-      {
-        id: "summon-whip",
-        name: "仆从 + 鞭子主攻流",
-        shortTag: "高上限主流",
-        playstyle: "手持召唤武器可避免灾厄跨职业召唤惩罚；用鞭子挂召唤标记并引导仆从集火，伤害天花板极高。",
-        weapons: ["荆鞭", "鞭炮", "冷鞭", "万花筒", "泰拉棱镜", "星尘之龙法杖"],
-        synergyItems: ["甲虫莎草纸", "核子之源"],
-      },
-      {
-        id: "summon-minion",
-        name: "纯仆从机动流",
-        shortTag: "极致躲弹幕",
-        playstyle: "全程保持远距离拉扯走位，靠海量高 AI 仆从自动追击，打高弹幕 Boss 最省心。",
-        weapons: ["钨钢控制器", "史莱姆法杖", "星尘之龙法杖", "阿瑞斯外骨骼", "归虚之灵"],
-        synergyItems: ["斯塔提斯的祝福", "斯塔提斯的诅咒", "核子之源"],
-      },
-      {
-        id: "summon-sentry",
-        name: "哨兵与悬浮堡垒流",
-        shortTag: "WHummus 强化",
-        playstyle: "利用 WHummus 哨兵饰品融合线搭建永久悬浮炮台，搭配高哨兵栏位装备打阵地压制。",
-        weapons: ["哨兵的魔杖", "阿瑞斯外骨骼"],
-        synergyItems: ["熔岩占卜者面具", "斯塔提斯的诅咒"],
-      },
+      { name: "鞭子加仆从", shortTag: "伤害最高", playstyle: "用鞭子抽中的敌人会被标记，仆从集中打它并多造成伤害。换着用两根鞭子，标记可以叠。", weapons: ["荆鞭", "脊柱骨鞭", "冷鞭", "迪朗达尔", "暗黑收割", "万花筒"], synergyItems: ["甲虫莎草纸", "核子之源"] },
+      { name: "只用仆从", shortTag: "最安全", playstyle: "站得远远的，只躲不打。适合弹幕密的首领。", weapons: ["钨钢控制器", "蜘蛛法杖", "泰拉棱镜", "塞拉斯蒂娅之军", "归虚之灵", "阿瑞斯外骨骼"], synergyItems: ["斯塔提斯的祝福", "斯塔提斯的诅咒", "核子之源"] },
+      { name: "哨兵", shortTag: "守一片", playstyle: "先摆好哨兵再开打，适合守在一块地方。哨兵栏位和仆从栏位分开算，泰坦面甲和熔岩占卜者面具都会加。", weapons: ["蜘蛛女王法杖", "脉冲炮塔遥控装置", "七彩水晶法杖", "幽冥统御", "擎天军用信标"], synergyItems: ["斯塔提斯的祝福", "核子之源"] },
     ],
     loadouts: [
-      {
-        stageId: "pre-hm",
-        armors: ["蜜蜂头饰", "黑曜石风衣"],
-        weapons: ["钨钢控制器", "史莱姆法杖", "荆鞭"],
-        accessories: ["泰拉闪耀靴"],
-        tip: "开局打钨钢怪做钨钢控制器，配丛林荆鞭与黑曜石风衣即可稳过肉前。",
-      },
-      {
-        stageId: "early-hm",
-        armors: ["蜘蛛面具"],
-        weapons: ["鞭炮", "冷鞭"],
-        accessories: ["斯塔提斯的祝福"],
-        tip: "肉后立刻下蜘蛛洞做蜘蛛套，配鞭炮或冷鞭清三机械非常快。",
-      },
-      {
-        stageId: "plant-ml",
-        armors: ["阴森头盔", "渊泉兜帽"],
-        weapons: ["万花筒", "星尘之龙法杖", "泰拉棱镜"],
-        accessories: ["甲虫莎草纸", "斯塔提斯的诅咒"],
-        tip: "拿到万花筒与白天光女的泰拉棱镜后，召唤师迎来全期最大质变。",
-      },
-      {
-        stageId: "post-ml",
-        armors: ["星尘头盔", "龙蒿面具", "血弑魔颅盔", "神惧者头盔"],
-        weapons: ["泰拉棱镜", "星尘之龙法杖"],
-        accessories: ["核子之源", "斯塔提斯的诅咒"],
-        tip: "神惧者套兼顾高回血与霜冻抗性，配合核子之源大幅扩充仆从栏位。",
-      },
-      {
-        stageId: "endgame",
-        armors: ["古圣金源盔甲", "熔岩占卜者面具", "元素之灵头盔"],
-        weapons: ["阿瑞斯外骨骼", "归虚之灵"],
-        accessories: ["核子之源", "炽天使翼靴"],
-        tip: "记住手持召唤/鞭子武器避免灾厄召唤伤害衰减，阿瑞斯外骨骼与归虚之灵堪称终局神兵。",
-      },
+      { stageId: "pre-hm", armors: ["钨钢工程帽", "天蓝头盔", "蜜蜂头饰", "黑曜石逃犯帽"], weapons: ["钨钢控制器", "小雷鹰法杖", "荆鞭", "流星头法杖", "脊柱骨鞭"], accessories: ["矮人项链", "暗蚀之颅"], tip: "开局用钨钢废料做控制器和工程帽，再拿丛林的荆鞭。暗蚀之颅要用掉矮人项链，后面合斯塔提斯的祝福也要它。" },
+      { stageId: "early-hm", armors: ["蜘蛛面具", "代达罗斯面具", "神圣兜帽", "泰坦面甲"], weapons: ["蜘蛛法杖", "冷鞭", "黑鹰遥控器", "代达罗斯守卫法杖", "迪朗达尔"], accessories: ["召唤师徽章", "水晶蝎", "蒸汽守卫之表"], tip: "肉后先去蜘蛛洞做整套蜘蛛装备。水晶蝎和蒸汽守卫之表后面都是融合饰品的材料。" },
+      { stageId: "plant-ml", armors: ["提基面具", "阴森头盔", "渊泉头盔"], weapons: ["乌鸦法杖", "暗黑收割", "瘟疫控制器", "万花筒", "泰拉棱镜", "星尘之龙法杖"], accessories: ["甲虫莎草纸", "斯塔提斯的祝福", "玷星之源"], tip: "光之女皇掉万花筒和泰拉棱镜，这两件拿到后伤害会涨一大截。" },
+      { stageId: "post-ml", armors: ["星尘头盔", "龙蒿角盔", "血戮狂龙盔", "始源林海头盔"], weapons: ["七彩水晶法杖", "塞拉斯蒂娅之军", "战术瘟疫引擎", "幽冥统御", "幽花之主"], accessories: ["斯塔提斯的诅咒", "玷星之源"], tip: "两件饰品一起戴，神明吞噬者之后再合成核子之源。" },
+      { stageId: "endgame", armors: ["神惧者头盔", "熔岩占卜者面具", "金宇星界盔", "魔影头盔"], weapons: ["冰洋九头龙", "宙极毒蝰引擎", "巨龙七星灯", "擎天军用信标", "归虚之灵", "阿瑞斯外骨骼"], accessories: ["核子之源", "圣天誓盟"], tip: "魔影头盔要至尊灾厄和星流巨械的材料，是最后一套。" },
     ],
   },
   {
@@ -448,83 +208,29 @@ export const CLASS_GUIDES: readonly ClassGuideEntry[] = [
     name: "盗贼 / 投手",
     enName: "Rogue & Thrower",
     iconItem: "超新星",
-    accentBg: "#8a4b14",
-    tintBg: "#fbf0de",
-    tintBorder: "#a36617",
-    tintInk: "#804e0d",
-    shortSubclasses: "潜行爆发 / 连发速投 / 炸弹药剂 / 飞刀战锤",
-    badges: ["已融合瑟银投手", "潜行刺客"],
-    summary: "本整合包已将瑟银「投手」与灾厄「盗贼」合二为一！兼顾潜行一击爆发与高频飞刀倾泻，灵动飘逸。",
-    suitableFor: "喜欢节奏爆发 · 高机动刺客 · 想体验跨模组融合",
-    coreResource: "统一潜伏条 (Stealth) + 技巧值",
+    badges: ["两职业合一", "潜伏爆发"],
+    summary: "灾厄的盗贼和瑟银的投手合成了一个职业。可以攒满潜伏值打一发大的，也可以一直扔。",
+    suitableFor: "喜欢节奏 · 机动灵活 · 想用两边的装备",
+    coreResource: "潜伏值和技巧值",
     ratings: { difficulty: 3, survivability: 3, solo: 5, coop: 4 },
     balanceNotes: [
-      "ThrowerUnification + WHummus（ThrowerRogueMerge）已将全部瑟银投掷武器转为「盗贼伤害」，支持灾厄潜伏条与专属潜行攻击！",
-      "WHummus 自动为非灾厄投掷武器补齐「化境」重铸，并融合盗贼/投手饰品合成树与三大瑟银技巧（引敌诱饵 / 绽血莲华 / 匿踪迷弹）。",
-      "瑟银护甲（瘟疫医生、暗影大师、白矮星、洪流逆潮者王冠）全部保留高投掷收益与技巧值，与灾厄盗贼套无缝穿插！",
+      "瑟银的消耗型投掷武器都改成了不消耗，做一把就能一直扔。配方要的材料多了，比如谐魂斧要 60 根骨头。",
+      "只有戴带潜伏值的盔甲才能打出潜伏攻击。没有专门效果的瑟银武器，潜伏攻击也会多 75% 的伤害、速度或两者。",
+      "有技巧值的瑟银盔甲（瘟疫医生、暗影大师、白矮星、洪流逆潮者）可以用秘技卷轴。",
+      "投手大师指南第二卷挪到世纪之花之后，第三卷挪到亵渎天神之后。",
+      "暗影焰刀是战士武器，不吃盗贼加成。",
     ],
     branches: [
-      {
-        id: "rogue-stealth",
-        name: "潜行一击爆发流",
-        shortTag: "蓄满打大招",
-        playstyle: "停手等待潜伏条蓄满后甩出质变潜行攻击，单发爆发极高且常带追踪、分裂或范围轰炸。",
-        weapons: ["青铜投斧", "超新星", "绯红恶魔", "星神之杀"],
-        synergyItems: ["精准手套", "血染手套", "污秽手套", "日蚀魔镜"],
-      },
-      {
-        id: "rogue-spam",
-        name: "连发速投流",
-        shortTag: "高频倾泻",
-        playstyle: "按住左键持续倾泻飞刀与弹幕，不靠停手等潜伏条，配合高弹速与暴击饰品操作更轻松。",
-        weapons: ["钨钢飞刀", "晶体飞刀", "暗影焰刀", "泰拉飞刀", "纳米黑死神"],
-        synergyItems: ["鲁莽手套", "纳米技术", "吸血鬼符咒"],
-      },
-      {
-        id: "rogue-consumable",
-        name: "消耗投掷与技巧流",
-        shortTag: "瑟银融合特色",
-        playstyle: "穿戴瘟疫医生/暗影大师/白矮星（33% 不消耗 + 最大技巧值），结合瑟银技巧技能打出爆发与保命无敌帧。",
-        weapons: ["青铜投斧", "晶体飞刀", "泰拉飞刀"],
-        synergyItems: ["吸血鬼符咒", "纳米技术"],
-      },
+      { name: "潜伏攻击", shortTag: "攒满再扔", playstyle: "停手让潜伏值涨满，再扔出一发强化的。站着不动涨得更快，日蚀魔镜让每次只花一半。", weapons: ["青铜投斧", "极寒之牙", "幽影掠墓者", "秘封奇点", "星神之杀", "绯红恶魔"], synergyItems: ["精准手套", "电击手套", "日蚀魔镜"] },
+      { name: "连续投掷", shortTag: "一直扔", playstyle: "按住不放，不管潜伏值。看重攻速和弹速，操作简单。", weapons: ["钨钢飞刀", "晶体飞刀", "秘银飞刀", "碎魂飞刀", "纳米黑死神"], synergyItems: ["鲁莽手套", "吸血鬼符咒", "纳米技术"] },
+      { name: "瑟银大招武器", shortTag: "看疲劳", playstyle: "威力大，但用太多会疲惫，伤害大降；击杀敌人能恢复一些。和普通武器换着用。", weapons: ["断钢短剑", "泰拉飞刀", "波元飞刀", "天使之陨", "命运三叉戟"], synergyItems: ["投手大师指南", "投手大师指南：卷二", "投手大师指南：卷三"] },
     ],
     loadouts: [
-      {
-        stageId: "pre-hm",
-        armors: ["青铜头盔", "天蓝兜帽", "斯塔提斯头盔"],
-        weapons: ["钨钢飞刀", "青铜投斧", "晶体飞刀"],
-        accessories: ["血染手套", "污秽手套"],
-        tip: "肉前即可把瑟银青铜投斧当盗贼潜行武器玩！血染/污秽手套决定你走潜行流还是连发流。",
-      },
-      {
-        stageId: "early-hm",
-        armors: ["瘟疫医生面具", "代达罗斯兜帽"],
-        weapons: ["暗影焰刀", "泰拉飞刀"],
-        accessories: ["精准手套", "鲁莽手套"],
-        tip: "潜行流选精准手套，连发流选鲁莽手套；瑟银瘟疫医生套提供技巧值与高暴击。",
-      },
-      {
-        stageId: "plant-ml",
-        armors: ["暗影大师面具", "渊泉头盔"],
-        weapons: ["泰拉飞刀", "暗影焰刀"],
-        accessories: ["吸血鬼符咒", "精准手套"],
-        tip: "吸血鬼符咒让盗贼获得珍贵的命中吸血能力，暗影大师套弹速极快手感顺滑。",
-      },
-      {
-        stageId: "post-ml",
-        armors: ["白矮星面具", "龙蒿角盔", "弑神者头套", "蚀日头盔"],
-        weapons: ["星神之杀", "纳米黑死神"],
-        accessories: ["日蚀魔镜", "纳米技术"],
-        tip: "日蚀魔镜是潜行流灵魂毕业饰品，纳米技术兼顾全流派弹幕复制与吸血。",
-      },
-      {
-        stageId: "endgame",
-        armors: ["洪流逆潮者王冠", "古圣金源盔甲", "元素之灵头盔"],
-        weapons: ["超新星", "绯红恶魔", "星神之杀"],
-        accessories: ["日蚀魔镜", "纳米技术", "炽天使翼靴"],
-        tip: "始源阶段的洪流逆潮者王冠提供每颗球小暴击与 +10% 易伤，配合超新星/绯红恶魔伤害毁天灭地。",
-      },
+      { stageId: "pre-hm", armors: ["飞羽帽子", "青铜头盔", "天蓝头套", "斯塔提斯面具"], weapons: ["钨钢飞刀", "晶体飞刀", "青铜投斧", "英灵的上帝之手", "谐魂斧", "开膛刀"], accessories: ["投手大师指南", "血染手套", "污秽手套", "掠夺者护符"], tip: "钨钢飞刀加钻石和坠落之星就是晶体飞刀。掠夺者护符后面要合成吸血鬼符咒。" },
+      { stageId: "early-hm", armors: ["瘟疫医生面具", "代达罗斯面罩", "神圣兜盔", "泰坦兜帽"], weapons: ["秘银飞刀", "虚金投斧", "极寒之牙", "时域炸弹", "断钢短剑", "幽影掠墓者"], accessories: ["盗贼徽章", "精准手套", "鲁莽手套", "电击手套"], tip: "打潜伏戴精准手套，一直扔戴鲁莽手套，两件都由强盗出售。电击手套要神圣锭。" },
+      { stageId: "plant-ml", armors: ["暗影大师面具", "渊泉兜帽"], weapons: ["泰拉飞刀", "碎魂飞刀", "激流瓶", "波元飞刀", "巫女飞刃", "龙之牙"], accessories: ["吸血鬼符咒", "投手大师指南：卷二", "电击手套"], tip: "吸血鬼符咒的配方变长了，要忍者魔符和诅咒布匹，提前准备。" },
+      { stageId: "post-ml", armors: ["白矮星面具", "龙蒿头盔", "皇天面具", "血饮魔精盔"], weapons: ["折跃流虹", "熔岩切碎者", "月明苦无", "秘封奇点", "天使之陨"], accessories: ["吸血鬼符咒", "投手大师指南：卷三"], tip: "折跃流虹和熔岩切碎者是星神之杀的材料，秘封奇点是超新星的材料。" },
+      { stageId: "endgame", armors: ["弑神者面具", "洪流逆潮者王冠", "金羽十杀盔"], weapons: ["时空交叉刃", "神明妄论", "纳米黑死神", "星神之杀", "超新星", "绯红恶魔"], accessories: ["纳米技术", "日蚀魔镜"], tip: "洪流逆潮者王冠：+40% 投掷伤害，命中的敌人多受 10% 伤害。纳米技术要宇宙锭和元素核心。" },
     ],
   },
   {
@@ -532,185 +238,62 @@ export const CLASS_GUIDES: readonly ClassGuideEntry[] = [
     name: "吟游诗人",
     enName: "Bard",
     iconItem: "铸音神械",
-    accentBg: "#216e75",
-    tintBg: "#e3f5f6",
-    tintBorder: "#216e75",
-    tintInk: "#175157",
-    shortSubclasses: "管乐追踪 / 弦乐反弹 / 打击爆发 / 电子闪电链",
-    badges: ["联机神职", "灾厄全阶段"],
-    summary: "一边用四大乐器打出高额音波伤害，一边为全队叠加移速、攻速、暴击、减伤等多重咒音增幅光环！",
-    suitableFor: "联机必带核心 · 团队增益引擎 · 节奏控玩家",
-    coreResource: "灵感值 (Inspiration) + 咒音增幅 (Empowerment)",
+    badges: ["给全队加成", "联机强力"],
+    summary: "用乐器打伤害，同时给附近队友加上咒音增幅：伤害、速度、防御都有。",
+    suitableFor: "联机 · 喜欢辅助又想输出",
+    coreResource: "灵感值和咒音增幅",
     ratings: { difficulty: 3, survivability: 3, solo: 4, coop: 5 },
     balanceNotes: [
-      "【WHummus 严规】BardMultiClassNerf 已启用：一旦使用非吟游诗人武器，会立即清除你身上的所有咒音增幅！请务必纯诗人输出。",
-      "CalamityBardHealer + RagnarokMod + InfernalEclipseWeaponsDLC 已补全灾厄全阶段诗人头盔与 70+ 把高阶乐器，直通终局至尊灾厄。",
-      "ThoriumRework 提供的「脉冲扬声器」与「粉丝捐款」大幅强化四大乐器特性，且已将原版/灾厄魔法乐器转为音波武器。",
-      "WHummus 优先启用 CalamityBardHealer 版灾厄头盔；如需 Ragnarok 同名头盔，可在墓地环境制作。",
+      "用别的职业的武器造成伤害会清掉你身上的咒音增幅，打首领时只用乐器。",
+      "灵感上限按灵感碎片、灵感碎块、灵感水晶、灵感精髓、灵感奇点的顺序提高，每级都要吃。",
+      "大型乐器要跟着提示按，按错会多扣 5 点灵感。",
+      "灾厄盔甲的诗人头盔有两套同名的。默认能合成的是灾厄诗人牧师那套，想要诸神黄昏那套就在墓地里转换。",
+      "双膛动能管 34 → 55、动感电唱盘 105 → 190，瑟银乐器大多加了伤害；铸音神械 211 → 140。",
     ],
     branches: [
-      {
-        id: "bard-wind",
-        name: "管乐器 (Wind)",
-        shortTag: "追踪省心",
-        playstyle: "管乐器普遍具备极佳追踪范围与高攻速，打高速移动的灾厄 Boss（如硫磺火、神吞）最稳。",
-        weapons: ["林野陶笛", "冰川短笛", "北极冰管", "喷嗝萨克斯", "洲际弹道口哨", "I-PLS：等离子陶笛"],
-        synergyItems: ["史诗吹口", "自动调谐器"],
-      },
-      {
-        id: "bard-string",
-        name: "弦乐器 (String)",
-        shortTag: "反弹加速",
-        playstyle: "装备「粉丝捐款」后，穿透弦乐每次命中加速且无伤害衰减，撞怪也能触发撞墙特效！",
-        weapons: ["原声吉他", "阳炎吉他", "阿娜希塔琶音", "星际古琴", "I-LSR：红外电吉他", "铸音神械"],
-        synergyItems: ["粉丝捐款", "环星扩音器"],
-      },
-      {
-        id: "bard-percussion",
-        name: "打击乐器 (Percussion)",
-        shortTag: "重击落锤",
-        playstyle: "单发高爆发，搭配「粉丝捐款」攻击时会在敌人头顶额外降下重锤造成追加伤害。",
-        weapons: ["邦戈手鼓", "大爆鸣钹", "魔骸丧钟", "金源手摇鼓"],
-        synergyItems: ["粉丝捐款", "神域音场"],
-      },
-      {
-        id: "bard-electronic",
-        name: "电子乐器 (Electronic)",
-        shortTag: "高速闪电链",
-        playstyle: "搭配「脉冲扬声器 / 粉丝捐款」大幅提升弹速，首击必挂感电并向附近敌怪弹射闪电链。",
-        weapons: ["黑胶唱片", "乌檀电琴", "病毒智慧律动键盘", "I-PMA：机械增强电音蝌蚪"],
-        synergyItems: ["脉冲扬声器", "粉丝捐款", "亚利姆音响"],
-      },
+      { name: "管乐", shortTag: "会追踪", playstyle: "戴上史诗吹口后，弹幕会追着敌人跑，本来就会追的跑得更快。打移动快的首领最省心。", weapons: ["林野陶笛", "秘银口风琴", "流星风笛", "元素之歌", "I-PLS：等离子陶笛", "洲际弹道口哨"], synergyItems: ["史诗吹口", "环星扩音器"] },
+      { name: "铜管", shortTag: "穿透", playstyle: "戴上金属弱音器后，暴击会放出一阵穿透的能量，打一堆敌人很好用。", weapons: ["热力号角", "血肉号角", "双足翼龙之啸", "极乐之歌", "旧日公爵的箴言", "末日洗涤"], synergyItems: ["金属弱音器", "环星扩音器"] },
+      { name: "弦乐", shortTag: "会反弹", playstyle: "吉他拨爪让弹幕多反弹 3 次。戴上粉丝捐款后，每穿过一个敌人都会加速，伤害也不再降。", weapons: ["尤克里里", "原声吉他", "噬天花藤琴", "I-LSR：红外电吉他", "流影掠星爆破吉他", "圣龙之力"], synergyItems: ["吉他拨爪", "粉丝捐款", "环星扩音器"] },
+      { name: "打击乐", shortTag: "单发重", playstyle: "一下打得重，戴上数码调谐器后暴击会眩晕敌人。粉丝捐款会在命中时再扔一把锤子。", weapons: ["邦戈手鼓", "黑胶唱片", "北极冰管", "大爆鸣钹", "寒钢律钟", "金源手摇鼓"], synergyItems: ["数码调谐器", "粉丝捐款"] },
+      { name: "电子乐", shortTag: "速度快", playstyle: "脉冲扬声器让弹幕快很多，肉前就能做。", weapons: ["双膛动能管", "神圣喇叭", "动感电唱盘", "乌檀电琴", "琶音器", "铸音神械"], synergyItems: ["脉冲扬声器", "粉丝捐款"] },
     ],
     loadouts: [
-      {
-        stageId: "pre-hm",
-        armors: ["贵族帽", "天蓝礼帽"],
-        weapons: ["林野陶笛", "原声吉他", "邦戈手鼓", "黑胶唱片"],
-        accessories: ["自动调谐器", "史诗吹口"],
-        tip: "轮流切 2~3 种不同类型乐器演奏即可叠满多种咒音增幅，联机开荒全队移速攻速直接起飞。",
-      },
-      {
-        stageId: "early-hm",
-        armors: ["代达罗斯头巾", "大师假发"],
-        weapons: ["冰川短笛", "阳炎吉他", "大爆鸣钹"],
-        accessories: ["数码调谐器", "脉冲扬声器"],
-        tip: "肉后优先做出 CalamityBardHealer 的代达罗斯头巾与脉冲扬声器，电子乐闪电链清事件极爽。",
-      },
-      {
-        stageId: "plant-ml",
-        armors: ["渊泉帽", "流影掠星帽"],
-        weapons: ["北极冰管", "阿娜希塔琶音", "喷嗝萨克斯", "魔骸丧钟"],
-        accessories: ["粉丝捐款", "环星扩音器"],
-        tip: "流影掠星套每多一种咒音增幅都会提升音波伤害与灵感回复，配粉丝捐款全乐器质变。",
-      },
-      {
-        stageId: "post-ml",
-        armors: ["龙蒿礼帽", "血耀鬼鸣盔", "弑神者兜帽"],
-        weapons: ["星际古琴", "乌檀电琴", "洲际弹道口哨", "病毒智慧律动键盘"],
-        accessories: ["神域音场", "宇宙耳机", "粉丝捐款"],
-        tip: "乌檀电琴的黄色噪声可按伤害吸血，神域音场与宇宙耳机大幅拉长增幅范围与时间。",
-      },
-      {
-        stageId: "endgame",
-        armors: ["金羽迅音盔", "元素之灵头盔"],
-        weapons: ["铸音神械", "I-LSR：红外电吉他", "I-PLS：等离子陶笛", "金源手摇鼓"],
-        accessories: ["亚利姆音响", "神域音场", "粉丝捐款", "炽天使翼靴"],
-        tip: "铸音神械自带两台星流扬声器自动协同攻击+吸血+回灵感，是诗人终局必合神器！",
-      },
+      { stageId: "pre-hm", armors: ["传讯员帽", "天蓝耳机帽", "贵族帽", "斯塔提斯耳饰"], weapons: ["尤克里里", "林野陶笛", "花岗岩音响", "热力号角", "邦戈手鼓", "双膛动能管"], accessories: ["仪仗靴", "振动调谐器", "乐团配件", "脉冲扬声器"], tip: "带两三件不同种类的乐器换着用，咒音增幅才会叠起来。" },
+      { stageId: "early-hm", armors: ["仪仗队军帽", "代达罗斯风帽", "神圣帽", "赛博朋克帽"], weapons: ["黑胶唱片", "原声吉他", "血肉号角", "北极冰管", "神圣喇叭", "午夜低音冲击波"], accessories: ["颂歌徽章", "史诗吹口", "数码调谐器", "吉他拨爪", "金属弱音器"], tip: "颂歌徽章能做成四种饰品，分别加强管乐、打击乐、弦乐和铜管，还能用微光互相转换。" },
+      { stageId: "plant-ml", armors: ["华贵帽", "大师假发", "渊泉帽"], weapons: ["噬天花藤琴", "圣诞铃铛", "双足翼龙之啸", "动感电唱盘", "I-LSR：红外电吉他", "元素自动竖琴"], accessories: ["头戴式耳机", "残酷世界的印记", "粉丝捐款"], tip: "粉丝捐款挪到了拜月教邪教徒之后，戴上后所有乐器命中都会爆炸，值得优先做。" },
+      { stageId: "post-ml", armors: ["流影掠星帽", "龙蒿礼帽", "血耀鬼鸣盔"], weapons: ["流影掠星爆破吉他", "大爆鸣钹", "元素之歌", "乌檀电琴", "病毒智慧律动键盘"], accessories: ["宇宙耳机", "界元音箱", "粉丝捐款"], tip: "乌檀电琴的黄色噪声能按伤害的 10% 回血。宇宙耳机和界元音箱是环星扩音器的材料。" },
+      { stageId: "endgame", armors: ["弑神者兜帽", "狂想独奏帽", "狂想启迪盔", "金羽迅音盔"], weapons: ["I-PLS：等离子陶笛", "琶音器", "金源手摇鼓", "寒钢律钟", "洲际弹道口哨", "铸音神械"], accessories: ["环星扩音器", "神域音场", "亚利姆音响"], tip: "想自己输出戴狂想独奏帽，想给队友加成戴狂想启迪盔。" },
     ],
   },
   {
     id: "healer",
-    name: "牧师 / 圣职者",
+    name: "牧师",
     enName: "Healer",
     iconItem: "二元圣镰",
-    accentBg: "#9b2c6b",
-    tintBg: "#fae8f2",
-    tintBorder: "#9b2c6b",
-    tintInk: "#7a1d52",
-    shortSubclasses: "旋转/投掷镰刀 / 重镰刀 / 暗黑光辉 / 纯奶护盾",
-    badges: ["联机救星", "吸血战神"],
-    summary: "可奶可盾可复活的团队守护神，同时拥有光辉镰刀与暗黑光辉双输出路线，单人靠灵魂精华回血同样硬核！",
-    suitableFor: "联机团队核心 · 喜欢辅助保人 · 高吸血近中程输出",
-    coreResource: "光辉伤害 (Radiant) + 灵魂精华 + 生命护盾",
+    badges: ["治疗队友", "也能输出"],
+    summary: "给队友治疗、加护盾和复活，也能用镰刀和光辉法术打伤害。",
+    suitableFor: "联机核心 · 喜欢照顾队友",
+    coreResource: "治疗加成和灵魂精华",
     ratings: { difficulty: 3, survivability: 5, solo: 4, coop: 5 },
     balanceNotes: [
-      "【WHummus 严规】RadiantMultiClassNerf 已启用：造成非光辉伤害后 10 秒内触发「破碎之誓」（光辉伤害减半、治疗降低）；装备「新月护身符 / 正式契约」可移除伤害惩罚！",
-      "WHummus 为镰刀新增右键弧线投掷（+20% 伤害）并附加「圣光耀目」（敌怪易伤 +15%）；CalamityBardHealer 新增「重镰刀」，直击必掉灵魂精华！",
-      "联机开荒建议备好「梦境捕捉器」或「绽花盾」兜底防团灭，全阶段已补齐灾厄头盔（龙蒿圣冠→血焱祭颅盔→始源林海护盔→金圣武神盔）。",
-      "单人游玩可走「暗黑光辉 / 镰刀输出流」，穿术士套/低语者套/梦境编织者头盔并配恶魔之舌，伤害毫不逊色主流输出。",
+      "用别的职业的武器造成伤害后 10 秒内，光辉伤害减半、额外治疗 −10。新月护身符和它的升级能免掉伤害减半。",
+      "牧师盔甲会降低非光辉伤害，新月护身符也能取消这一条，肉前就能做。",
+      "灾厄诗人牧师加了「重镰」：往前挥而不是绕身转，每次直接命中都会得到灵魂精华。",
+      "镰刀和光辉武器大多加了伤害：虚金重镰 35 → 100，动能镰刀 75 → 160，圣神祝福 35 → 90。",
+      "治疗法术不造成伤害，图鉴里归在「材料」类，用名字搜。",
     ],
     branches: [
-      {
-        id: "healer-scythe",
-        name: "旋转与投掷镰刀",
-        shortTag: "右键弧线 +20%",
-        playstyle: "近中程环绕切割并收集灵魂精华回血；WHummus 右键投掷镰刀可享 +20% 伤害并挂 15% 圣光耀目易伤。",
-        weapons: ["蝙蝠镰刀", "黑曜石镰刀", "神圣镰刀", "泰拉镰刀", "动能镰刀", "灭世之镰"],
-        synergyItems: ["新月护身符", "正式契约"],
-      },
-      {
-        id: "healer-heavy-scythe",
-        name: "重镰刀 (Heavy Scythe)",
-        shortTag: "直击必掉精华",
-        playstyle: "CalamityBardHealer 专属重型挥砍分支：攻速略慢但每次直接命中 100% 产出灵魂精华，满血配新月护身符直接转护盾！",
-        weapons: ["二元圣镰", "异教毁灭者"],
-        synergyItems: ["正式契约", "元素之花"],
-      },
-      {
-        id: "healer-dark",
-        name: "光辉与暗黑法术",
-        shortTag: "中远程输出",
-        playstyle: "用暗能量污染增幅光辉法术，大幅拉高远程光辉直伤与暴击，适合不爱贴脸的单人/副输出牧师。",
-        weapons: ["辉光圣十字", "金辉狱火杖", "诅咒者簿录"],
-        synergyItems: ["恶魔之舌", "大恶魔之咒", "元素之花"],
-      },
-      {
-        id: "healer-support",
-        name: "纯奶 / 护盾 / 复活支援",
-        shortTag: "联机不死防线",
-        playstyle: "高频群体回血、持续生成生命护盾并在致命伤时原地复活队友，联机打高难 Boss 容错翻倍。",
-        weapons: ["治疗之雾", "遗失十字架", "C-TSL：雷击除颤器", "梦境捕捉器"],
-        synergyItems: ["绽花盾", "绽花圣女雕像", "正式契约"],
-      },
+      { name: "旋转镰刀", shortTag: "近身", playstyle: "镰刀绕着自己转，打中敌人得到灵魂精华来回血。二元圣镰这类能用右键扔出去，伤害多 20%。", weapons: ["蝙蝠镰刀", "二元圣镰", "神圣镰刀", "泰拉镰刀", "动能镰刀", "弑神收割"], synergyItems: ["新月护身符", "刽子手协议", "正式契约"] },
+      { name: "重镰", shortTag: "往前挥", playstyle: "比旋转镰刀慢，但距离远、单下更重。", weapons: ["虚金重镰", "夺命硫炎", "死亡蝰蛇", "终局神使", "凤凰之喙"], synergyItems: ["新月护身符", "元素之花"] },
+      { name: "光辉法术", shortTag: "远程", playstyle: "站远处施法。恶魔之舌和大恶魔之咒会用暗能量强化一部分法术，有的法术会消耗自己的生命。", weapons: ["黑暗瘟疫", "神圣火焰", "心灵溶解者", "诅咒者簿录", "洞察之月", "金辉狱火杖"], synergyItems: ["恶魔之舌", "大恶魔之咒", "元素之花"] },
+      { name: "治疗与复活", shortTag: "只管队友", playstyle: "治疗量主要看「额外治疗」加成，所以盔甲和饰品都选加治疗的，武器用什么不要紧。", weapons: ["生命之礼", "回生术", "治疗之雾", "殉道者圣杯", "梦境捕捉器", "救赎之恩"], synergyItems: ["圣天使之心", "遗失十字架", "绽花圣女雕像"] },
     ],
     loadouts: [
-      {
-        stageId: "pre-hm",
-        armors: ["珊瑚头盔", "天蓝耳机帽"],
-        weapons: ["蝙蝠镰刀", "黑曜石镰刀", "治疗之雾", "遗失十字架"],
-        accessories: ["绽花盾", "恶魔之舌"],
-        tip: "千万别顺手切弓/剑补刀以免触发 10 秒「破碎之誓」；纯奶选绽花盾，输出选恶魔之舌。",
-      },
-      {
-        stageId: "early-hm",
-        armors: ["术士兜帽", "代达罗斯风帽"],
-        weapons: ["神圣镰刀", "辉光圣十字", "异教毁灭者"],
-        accessories: ["大恶魔之咒", "新月护身符"],
-        tip: "拿到新月护身符后，满血吃灵魂精华会自动转护盾，同时解除「破碎之誓」伤害惩罚！",
-      },
-      {
-        stageId: "plant-ml",
-        armors: ["渊泉防毒面具", "低语者兜帽", "天界冠冕"],
-        weapons: ["泰拉镰刀", "动能镰刀", "诅咒者簿录"],
-        accessories: ["正式契约", "绽花圣女雕像"],
-        tip: "动能镰刀右键放能量镰刀后再旋转会自动追踪，正式契约是牧师中后期核心质变饰品。",
-      },
-      {
-        stageId: "post-ml",
-        armors: ["龙蒿圣冠", "血焱祭颅盔", "始源林海护盔"],
-        weapons: ["二元圣镰", "金辉狱火杖", "C-TSL：雷击除颤器"],
-        accessories: ["元素之花", "正式契约"],
-        tip: "元素之花随战斗持续叠加至多 200% 光辉伤害强度，兼顾高奶量与高输出。",
-      },
-      {
-        stageId: "endgame",
-        armors: ["金圣武神盔", "梦境编织者头盔", "梦境编织者兜帽"],
-        weapons: ["灭世之镰", "二元圣镰", "梦境捕捉器"],
-        accessories: ["元素之花", "正式契约", "炽天使翼靴"],
-        tip: "梦境编织者按 WHummus 已对齐圣金源阶段：输出选头盔、纯奶保队友选兜帽，进场先摆梦境捕捉器防猝死。",
-      },
+      { stageId: "pre-hm", armors: ["珊瑚头盔", "黑檀兜帽", "圣殿骑士头环", "天蓝礼帽"], weapons: ["棕榈十字架", "蝙蝠镰刀", "骨镰", "黑暗瘟疫", "二元圣镰", "鲜血丰收"], healing: ["生命之礼", "圣殿骑士恩典", "明胶疗法"], accessories: ["新月护身符", "医疗包", "恶魔之舌", "心灵之火"], tip: "二元圣镰和黑暗瘟疫都用史莱姆之神的凝胶做，能用到肉后。" },
+      { stageId: "early-hm", armors: ["崇圣头盔", "代达罗斯头巾", "神圣头巾", "生物工程兜帽"], weapons: ["虚金重镰", "神圣火焰", "神圣镰刀", "圣神祝福", "泰坦镰刀", "心灵溶解者"], healing: ["回生术", "太阳之环", "治疗之雾"], accessories: ["救赎徽章", "新月护身符", "圣天使之心", "大恶魔之咒"], tip: "带上回生术能直接复活队友。圣天使之心加治疗，大恶魔之咒加伤害，都由救赎徽章合成。" },
+      { stageId: "plant-ml", armors: ["生命束缚者面具", "低语者兜帽", "渊泉防毒面具"], weapons: ["泰拉镰刀", "动能镰刀", "夺命硫炎", "圣诞祝福", "诅咒者簿录", "元素圣镰"], healing: ["殉道者圣杯", "冷冻疗法"], accessories: ["遗失十字架", "圣天使之心", "大恶魔之咒", "刽子手协议"], tip: "殉道者圣杯让被治疗的队友无敌 3 秒。刽子手协议挪到了拜月教邪教徒之后。" },
+      { stageId: "post-ml", armors: ["天界冠冕", "龙蒿圣冠", "血焱祭颅盔", "始源林海护盔"], weapons: ["生死轮转", "洞察之月", "死亡蝰蛇", "亵渎之镰", "元素收割者"], healing: ["渎神圣容"], accessories: ["绽花圣女雕像", "刽子手协议"], tip: "绽花圣女雕像同时要圣天使之心和大恶魔之咒，两件都留着。" },
+      { stageId: "endgame", armors: ["梦境编织者头盔", "梦境编织者兜帽", "金圣武神盔"], weapons: ["弑神收割", "圣裁之镰: Mark 05", "终局神使", "凤凰之喙", "金辉狱火杖"], healing: ["救赎之恩", "梦境捕捉器", "无羁幻想"], accessories: ["元素之花", "正式契约"], tip: "输出戴梦境编织者头盔，治疗戴兜帽。开打前先放好梦境捕捉器，里面的人受到致命伤时会回满血。" },
     ],
   },
 ];

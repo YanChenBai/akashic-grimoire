@@ -310,7 +310,7 @@ export const Chips = (props: { names: readonly string[]; kind?: ChipKind }) => (
   <Wrap gap={9}><Gradual each={props.names} step={2}>{(name) => <Chip kind={props.kind} target={name} />}</Gradual></Wrap>
 );
 export const ChipStacks = (props: { names: readonly string[] }) => (
-  <Wrap gap={9}><Gradual each={props.names} step={2}>{(name) => <Chip target={name} form="stack" />}</Gradual></Wrap>
+  <Wrap gap={9} even><Gradual each={props.names} step={2}>{(name) => <Chip target={name} form="stack" />}</Gradual></Wrap>
 );
 
 /** 正文。提到的物品、怪物、Boss、NPC、晶塔自动变成条目。`monsters` 是已知会提到的怪物，不同模组有同名怪时以它为准。 */

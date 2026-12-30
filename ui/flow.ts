@@ -52,6 +52,8 @@ export interface WrapProps extends BoxProps {
   /** 横向和纵向间距 */
   gap?: number;
   gapY?: number;
+  /** 同一行一样高，不是居中 */
+  even?: boolean;
   children?: UINode;
 }
 
@@ -69,7 +71,10 @@ class WrapInstance extends Tiled {
     let wide = 0;
     let from = 0;
     const settle = () => {
-      for (let i = from; i < tiles.length; i++) tiles[i]!.y = y + (tall - tiles[i]!.h) / 2;
+      for (const tile of tiles.slice(from)) {
+        if (this.wrap.even) tile.h = tall;
+        else tile.y = y + (tall - tile.h) / 2;
+      }
       from = tiles.length;
     };
     for (const child of this.list) {

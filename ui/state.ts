@@ -267,14 +267,14 @@ export const app = createRoot(() => {
   const [guide, setGuide] = createSignal(guides[0]!.id);
   /** 每个模组的快捷键，和玩家现在设的键 */
   const [modKeys, setModKeys] = createSignal<Readonly<Record<string, readonly ModKeybind[]>>>({}, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-  /** 打开图鉴，只列这些模组的、被这些模组改过的，或这个职业的物品。 */
-  const showItems = (filter: { mods?: readonly string[]; changedBy?: readonly string[]; kind?: ClassFilterId }) => {
+  /** 打开图鉴，只列这些模组的、被这些模组改过的，或这一类、这个职业的物品。 */
+  const showItems = (filter: { mods?: readonly string[]; changedBy?: readonly string[]; category?: CatId; kind?: ClassFilterId }) => {
     playClick();
     batch(() => {
       items.restart(() => {
         setSources(filter.mods ?? []);
         setChangedBy(filter.changedBy ?? []);
-        setCategory("all");
+        setCategory(filter.category ?? "all");
         setClassFilter(filter.kind ?? "all");
       });
       switchTab("items");
