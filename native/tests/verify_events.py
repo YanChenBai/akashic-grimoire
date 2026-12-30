@@ -56,7 +56,7 @@ def verify_saves(world):
     files = [data / f"{name}.json" for name in (*names.values(), records)]
     try:
         files[0].parent.mkdir(exist_ok=True)
-        files[0].write_bytes(saved)
+        files[0].write_text(json.dumps(sample_goals(), ensure_ascii=False), encoding="utf8")
 
         def join(who, kills=()):
             push({"type": "state", "worldId": world, "enabledMods": [], "defeatedBosses": ["eye_of_cthulhu"], "presentTownNpcs": [],
@@ -144,6 +144,23 @@ def verify_friends(world):
     assert not same(together, frame("friends-bed"), MAP), "The bed is missing"
     marks([])
     assert same(alone, frame(), MAP)
+
+
+def sample_goals():
+    """A goal that has to be crafted and one that is only gathered, whatever this folder has tracked before."""
+    catalog = json.loads((Path(root.decode()) / "data/catalog.json").read_text(encoding="utf8"))
+    items = {item["name"]: item for item in reversed(catalog["items"])}
+
+    def part(name, count):
+        return {"id": items[name]["id"], "itemType": items[name]["type"], "name": name, "count": count}
+
+    def goal(name, parts, active):
+        return {"id": items[name]["id"], "itemType": items[name]["type"], "name": name, "materials": parts, "active": active}
+
+    return [
+        goal("黑曜石风衣", [part("丝绸", 1), part("黑曜石", 20), part("暗影鳞片", 10)], True),
+        goal("钻石", [part("钻石", 50)], False),
+    ]
 
 
 def verify_quantity(goals):
@@ -417,9 +434,9 @@ def verify(world):
 if __name__ == "__main__":
     scan = json.loads((Path(root.decode()) / "data/ore_scan.json").read_text(encoding="utf8"))
     goals = Path(root.decode()) / "data/tracked_goals.json"
-    saved = goals.read_bytes()
-    old = json.loads(saved)
-    wrong = next(goal for goal in old if len(goal["materials"]) > 1)
+    saved = goals.read_bytes() if goals.exists() else None
+    old = sample_goals()
+    wrong = old[0]
     wrong["materials"][0]["count"] = 7777
     shown = wrong
     goals.write_text(json.dumps(old, ensure_ascii=False), encoding="utf8")
@@ -433,7 +450,7 @@ if __name__ == "__main__":
         finally:
             dll.akashic_grimoire_shutdown()
             os.dup2(stderr, 2)
-            goals.write_bytes(saved)
+            goals.write_bytes(saved) if saved is not None else goals.unlink()
         log.seek(0)
         errors = log.read().decode("utf8", "replace")
     assert "PocketUI:" not in errors, errors[:1500]
