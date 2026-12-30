@@ -197,6 +197,12 @@ pub extern "C" fn akashic_grimoire_take_craft_request() -> i32 {
     panic::catch_unwind(engine::take_craft_request).unwrap_or(0)
 }
 
+/// The item type whose page is on screen (`0` = none).
+#[unsafe(no_mangle)]
+pub extern "C" fn akashic_grimoire_watched_item() -> i32 {
+    panic::catch_unwind(engine::watched_item).unwrap_or(0)
+}
+
 /// Positive keys are items, negative keys are boss icons, zero means idle.
 #[unsafe(no_mangle)]
 pub extern "C" fn akashic_grimoire_poll_sprite_request() -> i32 {

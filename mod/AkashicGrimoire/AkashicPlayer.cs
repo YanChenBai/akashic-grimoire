@@ -19,7 +19,8 @@ public class AkashicHoverTracker : GlobalItem
 
     public override void ModifyTooltips(Item item, List<TooltipLine> tooltips)
     {
-        if (item != null && !item.IsAir)
+        // 书自己在问说明，不是玩家指着它
+        if (item != null && !item.IsAir && !AkashicTooltip.Asking)
         {
             LastHoveredItem = item;
             LastHoverFrame = Main.GameUpdateCount;
@@ -39,8 +40,8 @@ public class AkashicPlayer : ModPlayer
         if (AkashicAutoExportSystem.Ensure() is { } problem) Main.NewText($"[阿卡西魔典] {problem}", 255, 110, 110);
 
         AkashicLogSystem.EnterWorld();
-        AkashicSaves.EnterWorld();
         AkashicBridge.KnowsWorld = false;
+        AkashicSaves.EnterWorld();
         // Usually under way since the world began to load
         AkashicBridge.PrewarmAsync();
         _lastState = null;
@@ -127,8 +128,8 @@ public class AkashicPlayer : ModPlayer
         // In one message with the progress, so that a first kill is not also seen as a new flag.
         AkashicBridge.PushState(kills.Length == 0 ? state
             : $"{state[..^1]},\"bossKills\":{JsonSerializer.Serialize(kills)}}}");
-    }
         AkashicBridge.KnowsWorld = AkashicBridge.IsReady;
+    }
 
     [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = "modKeybinds")]
     private static extern ref IDictionary<string, ModKeybind> KeybindsOf(KeybindLoader? loader);

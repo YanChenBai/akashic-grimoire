@@ -1,5 +1,5 @@
 // 全书共用的状态：当前页、筛选、库存、清单、世界进度和地脉摘要。页面只读这里、调用这里的动作。
-import { batch, createComputed, createMemo, createRoot, createSignal, on } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createRoot, createSignal, on } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { nextFrame } from "./frames.ts";
 import { onFrame } from "@pocketjs/framework/solid/lifecycle";
@@ -16,6 +16,7 @@ import {
   getMonsterMods,
   getOreScanSummary,
   itemRef,
+  watchItem,
   unseen,
   loadTrackedGoals,
   monsterNamed,
@@ -171,6 +172,9 @@ export const app = createRoot(() => {
   const detailId = nextFrame(selectedId, () => true);
   createComputed(on(detailId, () => detailScroll?.scrollTo(0, false), { defer: true }));
   const detail = createMemo<ItemDetail | null>(() => getItemDetail(detailId()));
+  /** 游戏现算的说明。里面的数字随装备和进度变，导出的资料里只有占位的字 */
+  const [tooltips, setTooltips] = createStore<Record<number, string>>({});
+  createEffect(() => watchItem(tab() === "items" ? detail()?.itemType ?? 0 : 0));
   const droppers = createMemo(() => getDroppers(detail()?.itemType ?? 0));
 
   // ---------- 怪物 ----------
@@ -694,6 +698,8 @@ export const app = createRoot(() => {
       setStock(event.counts);
       setOwned(event.counts);
       staleGoals = goals().map((goal) => goal.id);
+    } else if (event?.type === "tooltip") {
+      setTooltips(event.itemType, event.text);
     } else if (event?.type === "craftable") {
       setCraftable(new Set(event.items));
     } else if (event?.type === "crafted") {
@@ -767,6 +773,8 @@ export const app = createRoot(() => {
     const stale = staleGoals.shift();
     if (stale) refreshGoal(stale);
     receive();
+    // 书合着时没有下一帧可等，悬浮窗又等着用，一次算完
+    if (unseen()) for (const id of staleGoals.splice(0)) refreshGoal(id);
     // 远近只有这两页看得到，在别处走动时先记着；刚切过来的那一帧要留给页面
     const nearby = tab() === "ores" || tab() === "tracker";
     if (moved && nearby && nearbyShown) refreshScan();
@@ -774,12 +782,11 @@ export const app = createRoot(() => {
     keepRecords();
   });
 
-    // 书合着时没有下一帧可等，悬浮窗又等着用，一次算完
-    if (unseen()) for (const id of staleGoals.splice(0)) refreshGoal(id);
   return {
     start, warm, tab, switchTab, toast, say,
     items, itemMods, sources, setSources, changingMods, changedBy, setChangedBy, category, setCategory, classFilter, setClassFilter, menu, setMenu,
     selectedId, detailId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
+    tooltipOf: (itemType: number): string | undefined => tooltips[itemType],
     monsters, monsterMods, monsterSources, setMonsterSources, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
     modVersion, defeated: () => defeated, worldDefeated: () => worldDefeated, toggleStamp, enabledMods, presentNpcs: () => presentNpcs, bestPick, events, setEvents,

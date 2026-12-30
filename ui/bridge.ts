@@ -261,6 +261,7 @@ interface NativeAkashicApi {
   playSfx(mask: number): void;
   requestOreScan(): void;
   requestCraft?(itemType: number): void;
+  watchItem?(itemType: number): void;
   reloadOreScan(): boolean;
   updateOres(json: string): boolean;
   setPlayerPos(x: number, y: number): void;
@@ -464,6 +465,8 @@ export type GameEvent =
   | { type: "crafting_stock"; counts: Record<number, number> }
   /** 站在这里、用身上的材料能合成的物品 */
   | { type: "craftable"; items: number[] }
+  /** 正看着的物品现在的说明，和指着它时看到的一样 */
+  | { type: "tooltip"; itemType: number; text: string }
   /** 一次合成的结果 */
   | { type: "crafted"; text: string }
   /** 开着书时矿被挖掉或放下，只带有变化的几种矿 */
@@ -528,6 +531,11 @@ export function playDivined(): void {
 /** 让游戏合成一次，材料、站台和条件都由游戏判断。 */
 export function requestCraft(itemType: number): void {
   api()?.requestCraft?.(itemType);
+}
+
+/** 正看着哪件物品，游戏会一直送来它现在的说明。0 是没在看。 */
+export function watchItem(itemType: number): void {
+  api()?.watchItem?.(itemType);
 }
 
 export function requestOreScan(): void {

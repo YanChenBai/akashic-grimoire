@@ -692,6 +692,14 @@ impl Guest for AkashicGuest {
                 api.set("requestCraft", f)?;
             }
 
+            // watchItem(itemType) -> the game keeps sending this item's description, 0 stops it
+            {
+                let f = Function::new(ctx.clone(), move |item_type: i32| {
+                    WATCHED_ITEM.store(item_type, Ordering::Release);
+                })?;
+                api.set("watchItem", f)?;
+            }
+
             // reloadOreScan() -> reloads `resources/data/ore_scan.json` after C# scan completes
             {
                 let b = Rc::clone(&bridge);
@@ -1355,6 +1363,8 @@ enum EngineCmd {
 const CLOSED_AFTER: Duration = Duration::from_millis(500);
 /// The pause between frames nobody sees, so that building pages takes a share of one core.
 const BUILD_EVERY: Duration = Duration::from_millis(10);
+/// Closed, the game still sends what the player carries every other second while they gather.
+const COLLECT_EVERY: Duration = Duration::from_secs(30);
 /// Frames without the pointer or a key moving, about three seconds: the reader reads.
 const STILL_FRAMES: u32 = 180;
 
@@ -1363,8 +1373,6 @@ pub(crate) struct SharedFrame {
     /// What the game has not taken yet
     dirty: Area,
 }
-/// Closed, the game still sends what the player carries every other second while they gather.
-const COLLECT_EVERY: Duration = Duration::from_secs(30);
 
 struct WorkerRuntime {
     tx: mpsc::Sender<EngineCmd>,
@@ -1391,6 +1399,7 @@ static INITIALIZED: AtomicBool = AtomicBool::new(false);
 static PENDING_SFX: AtomicU32 = AtomicU32::new(0);
 static ORE_SCAN_REQUESTED: AtomicBool = AtomicBool::new(false);
 static CRAFT_REQUESTED: AtomicI32 = AtomicI32::new(0);
+static WATCHED_ITEM: AtomicI32 = AtomicI32::new(0);
 static TICK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static COMPLETED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
 static CONSUMED_FRAME_GEN: AtomicU64 = AtomicU64::new(0);
@@ -1441,6 +1450,10 @@ fn write_save(path: &Path, json: &str) {
 
 pub(crate) fn take_craft_request() -> i32 {
     CRAFT_REQUESTED.swap(0, Ordering::AcqRel)
+}
+
+pub(crate) fn watched_item() -> i32 {
+    WATCHED_ITEM.load(Ordering::Acquire)
 }
 
 pub(crate) fn take_ore_scan_request() -> bool {
@@ -1525,6 +1538,7 @@ pub(crate) fn init_on_current_thread(
             // Messages come in while the book is closed too; only frames show that it is open
             let mut last_frame = Instant::now();
             let mut closed = false;
+            let mut collected: Option<Instant> = None;
             loop {
                 // Closed, the pages are built to the end here, where it holds up no frame
                 let wait = if !closed {
@@ -1538,12 +1552,13 @@ pub(crate) fn init_on_current_thread(
                     Ok(cmd) => cmd,
                     Err(RecvTimeoutError::Timeout) => {
                         closed = true;
-            let mut collected: Option<Instant> = None;
                         if eng.has_pending_work() {
                             eng.tick_unseen();
                             used = true;
                         } else if used && collected.is_none_or(|at| at.elapsed() > COLLECT_EVERY) {
                             eng.collect_garbage();
+                            collected = Some(Instant::now());
+                            used = false;
                         }
                         continue;
                     }
@@ -1557,8 +1572,6 @@ pub(crate) fn init_on_current_thread(
                     }
                     EngineCmd::Mouse { x, y, pressed } => {
                         if (*x, *y) != pointer || *pressed != was_pressed {
-                            collected = Some(Instant::now());
-                            used = false;
                             pointer = (*x, *y);
                             (still, used) = (0, true);
                         }

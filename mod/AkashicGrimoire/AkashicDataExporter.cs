@@ -634,7 +634,7 @@ public static class AkashicDataExporter
     }
 
     private static readonly Regex IconTag = new(@"\[i[^\]:]*:([^\]]+)\]", RegexOptions.Compiled);
-    private static readonly Regex TextTag = new(@"\[c\w*/[^:\]]+:([^\]]*)\]", RegexOptions.Compiled);
+    private static readonly Regex TextTag = new(@"\[[cC]\w*/[^:\]]+:([^\]]*)\]", RegexOptions.Compiled);
     private static readonly Regex BuffTag = new(@"\[\w*buff\w*:([^\]]+)\]", RegexOptions.Compiled);
     private static readonly Regex KeyTag = new(@"\s*\[KEY\]\s*键", RegexOptions.Compiled);
 

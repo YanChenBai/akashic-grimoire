@@ -430,7 +430,7 @@ function Detail() {
     return now ? [nameOf(CATEGORIES, now.category as CatId), now.classKey ? nameOf(CLASSES, now.classKey as ClassFilterId) : "", now.rarity, ...now.stats].filter(Boolean).join(" · ") : "";
   };
   const summary = () => {
-    const text = item()?.summary ?? "";
+    const text = item() ? app.tooltipOf(item()!.itemType) ?? item()!.summary : "";
     return /物品（ID: \d+）$/.test(text) ? "" : text;
   };
   const ore = () => item() && app.oreNamed(item()!.name);

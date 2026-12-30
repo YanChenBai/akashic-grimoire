@@ -13,7 +13,7 @@ using Terraria.ModLoader;
 namespace AkashicGrimoire;
 
 /// <summary>要分开计时的几段。</summary>
-internal enum Part { 整本书, 合成, 库存, 图标, 上传画面, 悬浮窗, 同步进度, 按键 }
+internal enum Part { 整本书, 合成, 库存, 说明, 图标, 上传画面, 悬浮窗, 同步进度, 按键 }
 
 /// <summary>
 /// 魔典自己的日志，每次启动一个文件，放在 AkashicGrimoireHost/logs，只留最近几份。

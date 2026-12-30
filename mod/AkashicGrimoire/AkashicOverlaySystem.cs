@@ -32,6 +32,7 @@ public partial class AkashicOverlaySystem : ModSystem
 
     private readonly CraftingStock _stock = new();
     private readonly AkashicCrafting _crafting = new();
+    private readonly AkashicTooltip _tooltip = new();
     private Texture2D? _texture;
     /// <summary>整页有 13 MB，分几段传，缓冲只留这么多行。</summary>
     private const int UploadRows = 256;
@@ -247,6 +248,9 @@ public partial class AkashicOverlaySystem : ModSystem
         start = AkashicLog.Start();
         _stock.Update(Main.LocalPlayer, pushToUi: true);
         AkashicLog.Stop(Part.库存, start);
+        start = AkashicLog.Start();
+        _tooltip.Update(AkashicNative.WatchedItem());
+        AkashicLog.Stop(Part.说明, start);
 
         int w = (int)AkashicNative.Width();
         int h = (int)AkashicNative.Height();

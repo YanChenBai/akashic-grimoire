@@ -241,6 +241,26 @@ def verify_closed(goals):
     tick(12)
 
 
+def verify_tooltip():
+    """The game is told which item is on screen, and what it sends takes the place of the exported description."""
+    click(*TABS["catalog"])
+    push({"type": "lookup", "target": {"kind": "item", "name": "黑曜石风衣"}})
+    tick(150)
+    mouse(700, 740)
+    tick(4)
+    kind = sample_goals()[0]["itemType"]
+    assert dll.akashic_grimoire_watched_item() == kind
+    exported = frame("tooltip-exported")
+    push({"type": "tooltip", "itemType": kind + 1, "text": "别的物品"})
+    tick(12)
+    assert same(exported, frame(), PAGE), "The description of another item changes nothing here"
+    push({"type": "tooltip", "itemType": kind, "text": "每秒恢复 7 点生命"})
+    tick(12)
+    assert not same(exported, frame("tooltip-live"), PAGE), "The live description must show"
+    click(*TABS["events"])
+    assert dll.akashic_grimoire_watched_item() == 0, "Nobody looks at an item on another page"
+
+
 def verify(world):
     tick(30)
     state(world["worldId"])
@@ -435,6 +455,8 @@ def verify(world):
     push({"type": "ore_scan_state", "busy": False})
     tick(20)
     assert not same(busy, frame("back"), MAP)
+
+    verify_tooltip()
 
     # Removing the goal on screen, then all of them.
     click(*TABS["tracker"])
