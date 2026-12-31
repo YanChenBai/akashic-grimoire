@@ -121,7 +121,7 @@ public static class AkashicOreScanner
         // Look at each touched tile once and report what differs from the lists.
         internal List<Change> Compare(IEnumerable<int> dirty)
         {
-            var touched = dirty.Order().ToArray();
+            var touched = dirty.Distinct().Order().ToArray();
             var now = Array.ConvertAll(touched, at => Lookup(Main.tile[at / height, at % height]));
             var changes = new List<Change>();
             for (int i = 0; i < ores.Length; i++)

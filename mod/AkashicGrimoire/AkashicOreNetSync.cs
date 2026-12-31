@@ -48,18 +48,20 @@ public sealed class AkashicOreNetSync : ModSystem
 {
     private const int Chunk = 48 * 1024;
     private static AkashicOreNetSync Instance => ModContent.GetInstance<AkashicOreNetSync>();
-    private readonly HashSet<int> dirty = new();
+    private readonly DirtyTiles dirty = new();
     private readonly MemoryStream incoming = new();
     private CancellationTokenSource? lifetime;
-    private WorldIndex? index;
+    private volatile WorldIndex? index;
     private Snapshot? current;
     private byte[]? compressed;
     private Task<(Snapshot Snapshot, byte[]? Bytes)>? scan;
     private const int MostFailures = 3;
     private const int FullPublishGap = 30_000;
-    private int rescanIn, flushIn, revision, scanFailures, publishFailures;
+    private const int SnapshotRetryGap = 5_000;
+    private RescanSchedule rescan;
+    private int flushIn, activityTicks, revision, scanFailures, publishFailures;
     private bool publishing, scanned, unpublished, published, bookWasOpen, busyShown;
-    private long nextRequest, nextPublish, awaitingUntil;
+    private long nextRequest, nextSnapshotRequest, nextPublish, awaitingUntil;
     /// <summary>上次写底图时站在哪。</summary>
     private Vector2 drawnFrom;
     private readonly record struct Progress(bool HardMode, int Altars, bool Eye, bool EvilBoss,
@@ -76,9 +78,12 @@ public sealed class AkashicOreNetSync : ModSystem
     public override void OnWorldLoad()
     {
         lifetime = new();
-        revision = rescanIn = scanFailures = publishFailures = 0;
+        revision = scanFailures = publishFailures = activityTicks = 0;
+        rescan.Reset();
+        dirty.Reset();
+        incoming.SetLength(0);
         publishing = scanned = unpublished = published = bookWasOpen = false;
-        nextRequest = nextPublish = awaitingUntil = 0;
+        nextRequest = nextSnapshotRequest = nextPublish = awaitingUntil = 0;
         flushIn = 120;
     }
 
@@ -98,13 +103,15 @@ public sealed class AkashicOreNetSync : ModSystem
         compressed = null;
         index = null;
         scan = null;
-        dirty.Clear();
+        rescan.Reset();
+        dirty.Reset();
         incoming.SetLength(0);
+        nextSnapshotRequest = 0;
     }
 
     internal static void EnterWorld()
     {
-        if (Main.netMode == NetmodeID.MultiplayerClient) Request(Message.RequestSnapshot);
+        if (Main.netMode == NetmodeID.MultiplayerClient) Instance.RequestSnapshot(force: true);
         else Instance.StartScan();
     }
 
@@ -113,6 +120,14 @@ public sealed class AkashicOreNetSync : ModSystem
         Instance.scanFailures = 0;
         if (Main.netMode == NetmodeID.MultiplayerClient) Request(Message.RequestRescan);
         else Instance.StartScan();
+    }
+
+    private void RequestSnapshot(bool force = false)
+    {
+        long now = Environment.TickCount64;
+        if (!force && now < nextSnapshotRequest) return;
+        nextSnapshotRequest = now + SnapshotRetryGap;
+        Request(Message.RequestSnapshot);
     }
 
     private static void Request(Message message)
@@ -133,18 +148,16 @@ public sealed class AkashicOreNetSync : ModSystem
     {
         if (Main.netMode == NetmodeID.MultiplayerClient || WorldGen.gen ||
             (uint)x >= Main.maxTilesX || (uint)y >= Main.maxTilesY) return;
-        var sync = Instance;
-        if (sync.index is not { } lookup || !lookup.Tracks(type)) return;
+        if (Instance is not { index: { } lookup } sync || !lookup.Tracks(type)) return;
         int at = x * Main.maxTilesY + y;
-        sync.dirty.Add(at);
         // Any quarter of a 2x2 object may be hit; only its top-left tile is listed.
-        if (type is not (TileID.Heart or TileID.LifeFruit or TileID.PlanteraBulb) || x == 0 || y == 0) return;
-        sync.dirty.Add(at - 1);
-        sync.dirty.Add(at - Main.maxTilesY);
-        sync.dirty.Add(at - Main.maxTilesY - 1);
+        if (type is TileID.Heart or TileID.LifeFruit or TileID.PlanteraBulb && x > 0 && y > 0)
+            sync.dirty.AddSquare(at, Main.maxTilesY);
+        else
+            sync.dirty.Add(at);
     }
 
-    internal static void Schedule() => Instance.rescanIn = 120;
+    internal static void Schedule() => Instance.rescan.Schedule();
 
     public override void PostUpdateWorld()
     {
@@ -159,18 +172,47 @@ public sealed class AkashicOreNetSync : ModSystem
         if (Main.dayTime && !wasDay) Schedule();
         wasDay = Main.dayTime;
         // 打完血肉墙，新的地形由另一个线程铺上好一会儿，铺完才算数
-        if (WorldGen.IsGeneratingHardMode) rescanIn = 120;
-        if (rescanIn > 0 && --rescanIn == 0) StartScan();
+        if (WorldGen.IsGeneratingHardMode) rescan.Hold();
+        if (++activityTicks >= 60)
+        {
+            activityTicks = 0;
+            rescan.NoteBurst(dirty.TakeMarks());
+        }
+        if (rescan.Tick()) StartScan();
         if (--flushIn > 0) return;
         flushIn = 120;
-        if (scan != null || current == null || index == null || dirty.Count == 0) return;
-        var changes = index.Compare(dirty);
-        dirty.Clear();
-        if (changes.Count == 0) return;
-        Apply(current, changes);
-        compressed = null;
-        if (Main.dedServ) Send(Message.Delta, Encode(changes), -1);
-        else Refresh(changes);
+        if (scan != null || current == null || index is not { } lookup) return;
+        dirty.Drain(batch =>
+        {
+            rescan.NoteBurst(batch.Count);
+            var changes = lookup.Compare(batch);
+            if (changes.Count == 0) return;
+            byte[]? payload = null;
+            try
+            {
+                if (Main.dedServ) payload = Encode(changes);
+                else ValidateChanges(changes);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                AkashicLog.Warn("矿物增量编码异常，放弃本次增量并重新占卜", ex);
+                StartScan();
+                return;
+            }
+            Apply(current, changes);
+            compressed = null;
+            if (Main.dedServ) Send(Message.Delta, payload!, -1);
+            else Refresh(changes);
+        });
+    }
+
+    private static void ValidateChanges(List<Change> changes)
+    {
+        foreach (var change in changes)
+        {
+            if (!OreTiles.IsStrictlyIncreasing(change.Added) || !OreTiles.IsStrictlyIncreasing(change.Removed))
+                throw new ArgumentException("Tile list must be non-negative and strictly increasing.");
+        }
     }
 
     private void StartScan()
@@ -178,9 +220,10 @@ public sealed class AkashicOreNetSync : ModSystem
         if (lifetime == null || Main.netMode == NetmodeID.MultiplayerClient) return;
         if (scan != null)
         {
-            rescanIn = 120;
+            rescan.Schedule();
             return;
         }
+        rescan.Reset();
         var token = lifetime.Token;
         var lookup = index = new WorldIndex();
         dirty.Clear();
@@ -207,8 +250,9 @@ public sealed class AkashicOreNetSync : ModSystem
         {
             AkashicLog.Error("占卜失败", done.Exception);
             index = null;
+            dirty.Clear();
             // Try again after 2, 4 and 8 seconds, then wait for a boss kill or the button.
-            if (scanFailures < MostFailures) rescanIn = 120 << scanFailures++;
+            if (scanFailures < MostFailures) rescan.Schedule(120 << scanFailures++);
             return false;
         }
         scanFailures = 0;
@@ -374,7 +418,18 @@ public sealed class AkashicOreNetSync : ModSystem
             if (kind == Message.RequestSnapshot) AkashicMapMarks.SendAll(who);
             if (kind == Message.RequestSnapshot && sync.FinishScan()) return;
             if (kind == Message.RequestSnapshot && sync.current != null)
-                sync.Send(Message.Full, sync.compressed ??= Encode(sync.current), who);
+            {
+                try
+                {
+                    sync.Send(Message.Full, sync.compressed ??= Encode(sync.current), who);
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                {
+                    AkashicLog.Warn("矿物快照编码异常，重新占卜", ex);
+                    sync.compressed = null;
+                    sync.StartScan();
+                }
+            }
             else if (kind == Message.RequestRescan && Environment.TickCount64 >= sync.nextRequest)
             {
                 sync.nextRequest = Environment.TickCount64 + 2000;
@@ -394,27 +449,55 @@ public sealed class AkashicOreNetSync : ModSystem
         int offset = reader.ReadInt32(), size = reader.ReadInt32();
         if (world != Main.worldID || size <= 0 || size > 16 * 1024 * 1024) return;
         if (offset == 0) incoming.SetLength(0);
-        if (offset != incoming.Length || offset >= size) return;
+        if (offset != incoming.Length || offset >= size)
+        {
+            incoming.SetLength(0);
+            RequestSnapshot();
+            return;
+        }
         int length = Math.Min(Chunk, size - offset);
-        incoming.Write(reader.ReadBytes(length));
+        byte[] chunk = reader.ReadBytes(length);
+        if (chunk.Length != length)
+        {
+            incoming.SetLength(0);
+            RequestSnapshot();
+            return;
+        }
+        incoming.Write(chunk);
         if (incoming.Length != size) return;
         incoming.Position = 0;
-        using var gzip = new GZipStream(incoming, CompressionMode.Decompress, true);
-        if (kind == Message.Full)
+        try
         {
-            current = JsonSerializer.Deserialize<Snapshot>(gzip, Json);
-            revision = generation;
-            awaitingUntil = 0;
-            Refresh();
-            return;
+            using var gzip = new GZipStream(incoming, CompressionMode.Decompress, true);
+            if (kind == Message.Full)
+            {
+                var snapshot = JsonSerializer.Deserialize<Snapshot>(gzip, Json);
+                if (snapshot == null) throw new JsonException("Empty ore snapshot");
+                current = snapshot;
+                revision = generation;
+                awaitingUntil = 0;
+                Refresh();
+                return;
+            }
+            if (current == null || generation != revision)
+            {
+                RequestSnapshot();
+                return;
+            }
+            var changes = JsonSerializer.Deserialize<List<Change>>(gzip, Json);
+            if (changes == null || changes.Any(c => (uint)c.Ore >= (uint)current.Ores.Length))
+                throw new JsonException("Invalid ore delta");
+            Apply(current, changes);
+            Refresh(changes);
         }
-        if (current == null || generation != revision)
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException)
         {
-            Request(Message.RequestSnapshot);
-            return;
+            AkashicLog.Warn($"矿物{(kind == Message.Full ? "快照" : "增量")}解码失败，重新请求全量快照", ex);
+            RequestSnapshot();
         }
-        var changes = JsonSerializer.Deserialize<List<Change>>(gzip, Json)!;
-        Apply(current, changes);
-        Refresh(changes);
+        finally
+        {
+            incoming.SetLength(0);
+        }
     }
 }
