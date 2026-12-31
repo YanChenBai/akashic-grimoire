@@ -165,6 +165,16 @@ const LOOKS: Record<string, Look> = {
 };
 
 function button(s: PartState): Paint {
+  if (s.variant === "nav") {
+    return { fill: s.pressed ? "#e6cf9f" : s.hovered ? "#fbf0d6" : "#f5e6c8", bevel: s.pressed ? PRESSED : RAISED, ink: { text: "#3a2312" }, ...nudged(s) };
+  }
+  if (s.variant === "nav.off") {
+    return {
+      fill: "#d8c5a0",
+      bevel: { outerLight: "#6d4e2d", outerDark: "#422a15", innerLight: "#e7d8ba", innerDark: "#bca47a", width: 1 },
+      ink: { text: "#947854" },
+    };
+  }
   const under: Layer[] = s.pressed || s.disabled ? [] : [{ l: 1, r: -1, b: -1, h: 1, fill: "#00000033" }];
   if (s.variant === "filled") {
     if (s.disabled) return { fill: "#8d8578", bevel: RAISED, ink: { text: "#d9d2c4" } };

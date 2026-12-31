@@ -15,9 +15,7 @@ const icon = (name: string, size: number) => <ItemIcon itemType={itemRef(name)?.
 const RATINGS = [["difficulty", "上手难度"], ["survivability", "生存容错"], ["solo", "单人"], ["coop", "联机价值"]] as const;
 const open = (id: string) => {
   playClick();
-  app.setClassId(id);
-  app.setStageId(null);
-  app.setBranch(0);
+  app.openClass(id);
 };
 
 const Notes = (props: { list: readonly string[] }) => (

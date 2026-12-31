@@ -183,7 +183,7 @@ export function TrackerPage() {
             <Label text="地点追踪" face={F.strong} />
             <Tracked on label="已追踪"><Entry roomy icon={<ItemIcon itemType={place()!.itemType} size={36} />} title={place()!.name} selected={onPlace()}
               sub={<Label text={app.placeWay() ? wayText(app.placeWay()!) : "正在找路"} face={F.small} tone="muted" />}
-              onPress={() => { playClick(); app.setGoalId(PLACE_GOAL); }} /></Tracked>
+              onPress={() => { if (onPlace()) return; playClick(); app.setGoalId(PLACE_GOAL); }} /></Tracked>
             <Label text="物品清单" face={F.strong} />
           </Show>
           <Shelf grow={1}>
@@ -197,7 +197,7 @@ export function TrackerPage() {
                       <Label text={progressOf(goal)} face={F.small} tone="muted" />
                     </HStack>
                   }
-                  onPress={() => { playClick(); app.setGoalId(goal.id); }} /></Tracked>
+                  onPress={() => { if (!onPlace() && chosen() === goal) return; playClick(); app.setGoalId(goal.id); }} /></Tracked>
               )}
             </Gradual>
           </Shelf>

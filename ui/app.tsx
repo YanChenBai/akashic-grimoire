@@ -55,6 +55,17 @@ function TabButton(props: { tab: Tab }) {
   );
 }
 
+function NavButton(props: { step: -1 | 1; label: string }) {
+  const enabled = () => app.canTravel(props.step);
+  const { down, press } = atOnce(() => app.travel(props.step));
+  return (
+    <HStack part="button" variant={enabled() ? "nav" : "nav.off"} width={30} height={40} padding={[0, 0, 19, 0]} justify="center"
+      onDown={enabled() ? down : undefined} onPress={enabled() ? press : undefined}>
+      <Label text={props.label} face={F.strong} />
+    </HStack>
+  );
+}
+
 export default function App() {
   app.start();
   const ui = useUI();
@@ -70,6 +81,10 @@ export default function App() {
     <ZStack width={1080} height={760}>
       <HStack anchor="topLeading" height={56} padding={[0, 0, 0, 78]} align="end" spacing={3}>
         <For each={TAB_IDS}>{(id) => <TabButton tab={TABS[id]} />}</For>
+      </HStack>
+      <HStack anchor="topTrailing" height={56} padding={[0, 78, 0, 0]} align="end" spacing={3}>
+        <NavButton step={-1} label="←" />
+        <NavButton step={1} label="→" />
       </HStack>
       {/* 底色要铺满纸面的合成区域（y 56–686），内容再往里收 4 */}
       <VStack padding={[56, 76, 74, 77]}>

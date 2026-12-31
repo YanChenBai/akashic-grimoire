@@ -1,5 +1,5 @@
 // 事件：查询、讨伐、入住、占卜的记录，每条都能直接走下一步。
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, Show } from "solid-js";
 import { HStack, Scroll, VStack, ZStack } from "@pocketjs/framework/ui";
 import { getItemDetail, itemRef, playClick } from "../bridge.ts";
 import { ALL_BOSSES, bossOf } from "../data/bosses.ts";
@@ -16,7 +16,6 @@ const KINDS: Record<EventKind, { mark: string; label: string; fill: string; edge
   home: { mark: "住", label: "入住", fill: "#3f6b47", edge: "#1f3d26" },
   scan: { mark: "占", label: "占卜", fill: "#6b4a94", edge: "#3b2458" },
 };
-const [filter, setFilter] = createSignal<"all" | EventKind>("all");
 
 interface Told {
   icon: Child;
@@ -89,11 +88,11 @@ function Row(props: { event: EventRecord }) {
 }
 
 export function EventsPage() {
-  const list = createMemo(() => app.events().filter((event) => filter() === "all" || event.kind === filter()));
+  const list = createMemo(() => app.events().filter((event) => app.eventFilter() === "all" || event.kind === app.eventFilter()));
   const tabs = () => [["all", `全部 (${app.events().length})`], ...(Object.keys(KINDS) as EventKind[]).map((kind) => [kind, `${KINDS[kind].label} (${app.events().filter((event) => event.kind === kind).length})`] as const)] as (readonly ["all" | EventKind, string])[];
   return (
     <VStack grow={1} spacing={12}>
-      <TabBar options={tabs()} value={filter()} onSelect={(kind) => { playClick(); setFilter(kind); }}>
+      <TabBar options={tabs()} value={app.eventFilter()} onSelect={(kind) => { playClick(); app.setEventFilter(kind); }}>
         <Show when={app.events().length}><Button label="清空记录" onPress={() => { playClick(); app.setEvents([]); }} /></Show>
       </TabBar>
       <Show when={list().length} fallback={

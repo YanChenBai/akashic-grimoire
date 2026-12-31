@@ -44,8 +44,6 @@ function SearchBar() {
   let editor: { clear(): void } | undefined;
   return (
     <HStack part="card" variant="well" height={38} padding={[0, 6, 0, 6]} spacing={6}>
-      <Button label="←" disabled={!app.trail.canGo(-1)} onPress={() => app.travel(-1)} />
-      <Button label="→" disabled={!app.trail.canGo(1)} onPress={() => app.travel(1)} />
       <VStack part="well" grow={1} height={26} justify="center" padding={[0, 9, 0, 9]}>
         <TextEditor ui={ui} singleLine handle={(handle) => { editor = handle; app.items.bind(handle); }} initial={{ text: app.items.query() }}
           placeholder="搜索物品名、拼音、英文名或描述" onChange={(snapshot) => app.items.type(snapshot.text)} />

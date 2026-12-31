@@ -23,12 +23,8 @@ function SearchBar() {
     const query = source.query();
     if (editor && editor.model.value().text !== query) editor.model.setValue(query);
   });
-  const trail = app.monsterTrail;
-  const go = (step: -1 | 1) => { playClick(); trail.go(step); };
   return (
     <HStack part="card" variant="well" height={38} padding={[0, 6, 0, 6]} spacing={6}>
-      <Button label="←" disabled={!trail.canGo(-1)} onPress={() => go(-1)} />
-      <Button label="→" disabled={!trail.canGo(1)} onPress={() => go(1)} />
       <VStack part="well" grow={1} height={26} justify="center" padding={[0, 9, 0, 9]}>
         <TextEditor ui={ui} singleLine handle={(handle) => { editor = handle; source.bind(handle); }} initial={{ text: source.query() }}
           placeholder="搜索怪物名、拼音、英文名或出没地" onChange={(snapshot) => source.type(snapshot.text)} />
@@ -157,7 +153,7 @@ export function MonstersPage() {
       <VStack grow={1} spacing={10}>
         <Later><SearchBar /></Later>
         <HStack grow={1} spacing={14} align="stretch">
-          <SearchShelf source={app.monsters} selected={app.monsterTrail.current()} empty="没有找到匹配的怪物" hint="试试缩短关键词，或把来源换成“全部”" onOpen={app.openMonster}
+          <SearchShelf source={app.monsters} selected={app.monsterSelectedId()} empty="没有找到匹配的怪物" hint="试试缩短关键词，或把来源换成“全部”" onOpen={app.openMonster}
             icon={(item) => <MonsterIcon npcType={item()?.npcType ?? 0} size={28} />} />
           <Later><Detail /></Later>
         </HStack>

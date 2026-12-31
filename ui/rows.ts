@@ -104,18 +104,31 @@ export function createSearchRows<T>(search: (query: string, limit: number) => Fo
   };
 }
 
-/** 看过的条目，可以前后翻。 */
-export function createTrail(first: string) {
-  const [trail, setTrail] = createSignal({ ids: [first], at: 0 });
+/** 看过的页面与条目，可以连续前后翻。 */
+export function createTrail<T>(first: T, equals: (a: T, b: T) => boolean = Object.is, limit = 60) {
+  const [trail, setTrail] = createSignal({ items: [first], at: 0 });
   return {
-    current: () => trail().ids[trail().at] ?? "",
-    canGo: (step: -1 | 1) => trail().ids[trail().at + step] !== undefined,
-    push(id: string) {
-      const { ids, at } = trail();
-      if (id === ids[at]) return;
-      const next = [...ids.slice(0, at + 1), id].slice(-25);
-      setTrail({ ids: next, at: next.length - 1 });
+    current: () => trail().items[trail().at]!,
+    canGo: (step: -1 | 1) => trail().items[trail().at + step] !== undefined,
+    push(entry: T) {
+      const { items, at } = trail();
+      if (equals(entry, items[at]!)) return;
+      const next = [...items.slice(0, at + 1), entry].slice(-limit);
+      setTrail({ items: next, at: next.length - 1 });
     },
-    go: (step: -1 | 1) => setTrail(({ ids, at }) => ({ ids, at: at + step })),
+    replace(entry: T) {
+      const { items, at } = trail();
+      if (equals(entry, items[at]!)) return;
+      const next = items.slice();
+      next[at] = entry;
+      setTrail({ items: next, at });
+    },
+    go(step: -1 | 1): T | undefined {
+      const { items, at } = trail();
+      const target = items[at + step];
+      if (target === undefined) return undefined;
+      setTrail({ items, at: at + step });
+      return target;
+    },
   };
 }

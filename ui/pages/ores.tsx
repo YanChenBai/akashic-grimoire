@@ -231,7 +231,7 @@ export function OresPage() {
   return (
     <VStack grow={1} spacing={14}>
       <TabBar options={[["ores", `矿脉分布 (${app.summary().ores.length})`], ["structures", `遗迹结构 (${app.summary().structures.length})`], ["biomes", `地形分布 (${app.summary().biomes.length})`]] as const} value={app.oreMode()}
-        onSelect={(mode) => pick(() => { app.setOreMode(mode); })}>
+        onSelect={(mode) => { if (mode !== app.oreMode()) pick(() => app.openOreMode(mode)); }}>
         <Show when={app.summary().available}><Label text={`当前 ${app.summary().playerCoord}`} tone="muted" /></Show>
         <Button label={app.scanning() ? "占卜中…" : "重新占卜"} disabled={app.scanning()} onPress={app.divine} />
       </TabBar>
@@ -247,7 +247,7 @@ export function OresPage() {
             <Select id="ores.source" label="来源" options={mods()} value={chosen(app.oreMod())} onChange={([mod]) => { app.resetView(); app.setOreMod(mod ?? "all"); }} />
             <Views ids={["ores", "structures", "biomes"]} value={app.oreMode()} ahead={app.warm()}>
               {(mode) => <Shelf grow={1}><Gradual each={listOf(mode)} step={2}>
-                {(ore) => <Entry icon={<HStack spacing={6}><Show when={mode === "biomes"}><VStack width={6} height={28} background={ore.color} borderColor="#2b1609" borderWidth={1} /></Show><ItemIcon itemType={iconType(ore)} size={28} /></HStack>} title={ore.name} mod={modStyle(ore.modKey)} selected={current() === ore} onPress={() => pick(() => { app.setOreId(ore.id); })} />}
+                {(ore) => <Entry icon={<HStack spacing={6}><Show when={mode === "biomes"}><VStack width={6} height={28} background={ore.color} borderColor="#2b1609" borderWidth={1} /></Show><ItemIcon itemType={iconType(ore)} size={28} /></HStack>} title={ore.name} mod={modStyle(ore.modKey)} selected={current() === ore} onPress={() => { if (current() !== ore) pick(() => { app.setOreId(ore.id); }); }} />}
               </Gradual></Shelf>}
             </Views>
           </VStack>

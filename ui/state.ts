@@ -56,7 +56,7 @@ import { placeId, placesOf } from "./data/biomes.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
 import { type FlowId } from "./data/flows.ts";
 import { guidePages } from "./data/guides.ts";
-import { npcOf, PYLONS } from "./data/npcs.ts";
+import { npcOf, PYLONS, TOWN_NPCS } from "./data/npcs.ts";
 import { prefetchFonts } from "./fonts.ts";
 import { linkOf } from "./links.ts";
 import { createSearchRows, createTrail } from "./rows.ts";
@@ -69,6 +69,17 @@ export type TabId = typeof TAB_IDS[number];
 export type CatId = "all" | "weapon" | "accessory" | "tool" | "material";
 export type ClassFilterId = "all" | "melee" | "ranged" | "mage" | "summoner" | "rogue" | "bard" | "healer";
 export type EventKind = "look" | "boss" | "home" | "scan";
+
+export type NavEntry =
+  | { tab: "items"; id: string }
+  | { tab: "monsters"; id: string }
+  | { tab: "flows"; flowId: FlowId; bossId?: string; orePick?: { kind: "ore" | "pick"; name: string } }
+  | { tab: "classes"; classId: string; stageId: ClassStageId | null; branch: number }
+  | { tab: "guides"; guide: string }
+  | { tab: "ores"; mode: OreMode; id: string }
+  | { tab: "npcs"; mode: "list" | "pylons"; npcName?: string; pylonId?: string; combo?: number }
+  | { tab: "tracker"; goalId: string }
+  | { tab: "events"; filter: "all" | EventKind };
 
 export interface EventRecord {
   key: number;
@@ -151,23 +162,17 @@ export const app = createRoot(() => {
   const items = createSearchRows((query, limit) => searchItems(query, sources(), category(), 0, limit, classFilter(), changedBy()));
 
   const first = (itemRef("永夜刃") ?? itemRef("天顶剑"))?.id ?? "";
-  const trail = createTrail(first);
-  const selectedId = trail.current;
+  const [selectedId, setSelectedId] = createSignal(first);
   const openItem = (id: string | undefined | null) => {
     if (!id) return say("图鉴里没有这件物品");
     playClick();
     batch(() => {
       setTab("items");
-      trail.push(id);
+      setSelectedId(id);
     });
     if (detailId() === id) detailScroll?.scrollTo(0, false);
   };
   const openItemNamed = (name: string) => openItem(itemRef(name)?.id);
-  const travel = (step: -1 | 1) => {
-    if (!trail.canGo(step)) return;
-    playClick();
-    trail.go(step);
-  };
   /** 详情里这一件，比列表的高亮慢一帧 */
   const detailId = nextFrame(selectedId, () => true);
   createComputed(on(detailId, () => detailScroll?.scrollTo(0, false), { defer: true }));
@@ -182,15 +187,15 @@ export const app = createRoot(() => {
   const [monsterKind, setMonsterKind] = createSignal<MonsterKind>("all");
   const monsters = createSearchRows((query, limit) => searchMonsters(query, monsterSources(), monsterKind(), limit));
   const monsterMods = getMonsterMods();
-  const monsterTrail = createTrail(monsters.rows()[0]?.id ?? "");
-  const monsterId = nextFrame(monsterTrail.current, () => true);
+  const [monsterSelectedId, setMonsterSelectedId] = createSignal(monsters.rows()[0]?.id ?? "");
+  const monsterId = nextFrame(monsterSelectedId, () => true);
   const monster = createMemo(() => getMonster(monsterId()));
   const openMonster = (id: string | undefined | null) => {
     if (!id) return say("图鉴里没有这种怪物");
     playClick();
     batch(() => {
       setTab("monsters");
-      monsterTrail.push(id);
+      setMonsterSelectedId(id);
     });
   };
 
@@ -208,6 +213,7 @@ export const app = createRoot(() => {
 
   // 事件和手动盖的章按世界存盘
   const [events, setEvents] = createSignal<EventRecord[]>([]);
+  const [eventFilter, setEventFilter] = createSignal<"all" | EventKind>("all");
   let eventKey = 0;
   let recordsFile = "";
   let kept = "";
@@ -267,6 +273,11 @@ export const app = createRoot(() => {
   const [classId, setClassId] = createSignal("overview");
   const [stageId, setStageId] = createSignal<ClassStageId | null>(null);
   const [branch, setBranch] = createSignal(0);
+  const openClass = (id: string) => batch(() => {
+    setClassId(id);
+    setStageId(null);
+    setBranch(0);
+  });
   const installedMods = getInstalledMods();
   const guides = guidePages(installedMods);
   const [guide, setGuide] = createSignal(guides[0]!.id);
@@ -306,7 +317,7 @@ export const app = createRoot(() => {
   const [npcMode, setNpcMode] = createSignal<"pylons" | "list">("list");
   const [pylonId, setPylonId] = createSignal(PYLONS[0]!.id);
   const [combo, setCombo] = createSignal(0);
-  const [npcName, setNpcName] = createSignal("");
+  const [npcName, setNpcName] = createSignal(TOWN_NPCS[0]?.name ?? "");
   /** 只看这些模组的 NPC，空着是全部 */
   const [npcMods, setNpcMods] = createSignal<readonly string[]>([], { equals: same });
   const openPylon = (id: string, group = 0) => {
@@ -339,6 +350,10 @@ export const app = createRoot(() => {
   const [oreMode, setOreMode] = createSignal<OreMode>("ores");
   const [oreMod, setOreMod] = createSignal<"all" | ModKey>("all");
   const [oreId, setOreId] = createSignal("");
+  const openOreMode = (mode: OreMode) => batch(() => {
+    setOreMode(mode);
+    setOreId("");
+  });
   const [focused, setFocused] = createSignal(-1);
   const [view, applyView] = createSignal({ zoom: 1, x: 0.5, y: 0.5 });
   let scanFrames = 0;
@@ -657,45 +672,150 @@ export const app = createRoot(() => {
   /** 到头后从另一头接着走。 */
   const stepTab = (by: number) => switchTab(TAB_IDS[(TAB_IDS.indexOf(tab()) + by + TAB_IDS.length) % TAB_IDS.length]!);
 
+  // ---------- 全局浏览历史 ----------
+  const currentNav = (): NavEntry => {
+    switch (tab()) {
+      case "items": return { tab: "items", id: selectedId() };
+      case "monsters": return { tab: "monsters", id: monsterSelectedId() };
+      case "flows": {
+        const current = flowId();
+        if (current === "bosses") return { tab: "flows", flowId: current, bossId: bossId() };
+        if (current === "ores") return { tab: "flows", flowId: current, orePick: orePick() };
+        return { tab: "flows", flowId: current };
+      }
+      case "classes": return { tab: "classes", classId: classId(), stageId: stageId(), branch: branch() };
+      case "guides": return { tab: "guides", guide: guide() };
+      case "ores": return { tab: "ores", mode: oreMode(), id: oreId() };
+      case "npcs": return npcMode() === "pylons"
+        ? { tab: "npcs", mode: "pylons", pylonId: pylonId(), combo: combo() }
+        : { tab: "npcs", mode: "list", npcName: npcName() };
+      case "tracker": return { tab: "tracker", goalId: goalId() };
+      case "events": return { tab: "events", filter: eventFilter() };
+    }
+  };
+  const applyNav = (entry: NavEntry) => {
+    setMenu(null);
+    switch (entry.tab) {
+      case "items":
+        setSelectedId(entry.id);
+        break;
+      case "monsters":
+        setMonsterSelectedId(entry.id);
+        break;
+      case "flows":
+        setFlowId(entry.flowId);
+        if (entry.flowId === "bosses") {
+          const id = entry.bossId ?? "";
+          setBossId(id);
+          const boss = ALL_BOSSES.find((one) => one.id === id);
+          if (boss && !flowShows(boss.modKey as PlayMod)) setFlowMods((mods) => [...mods, boss.modKey as PlayMod]);
+        } else if (entry.flowId === "ores") {
+          setOrePick(entry.orePick);
+        }
+        break;
+      case "classes":
+        setClassId(entry.classId);
+        setStageId(entry.stageId);
+        setBranch(entry.branch);
+        break;
+      case "guides":
+        setGuide(entry.guide);
+        break;
+      case "ores":
+        if (oreMode() !== entry.mode || oreId() !== entry.id) resetView();
+        setOreMode(entry.mode);
+        setOreId(entry.id);
+        if (entry.id && oreMod() !== "all") {
+          const hit = scan.summary[entry.mode].find((one) => one.id === entry.id);
+          if (hit && hit.modKey !== oreMod()) setOreMod("all");
+        }
+        if (!scan.summary.available && !scanning()) divine();
+        break;
+      case "npcs":
+        setNpcMode(entry.mode);
+        if (entry.mode === "pylons") {
+          setPylonId(entry.pylonId ?? PYLONS[0]!.id);
+          setCombo(entry.combo ?? 0);
+        } else {
+          const name = entry.npcName ?? "";
+          setNpcName(name);
+          if (name && npcMods().length && !npcMods().includes(npcOf(name)?.mod ?? "")) setNpcMods([]);
+        }
+        break;
+      case "tracker":
+        setGoalId(entry.goalId);
+        break;
+      case "events":
+        setEventFilter(entry.filter);
+        break;
+    }
+    setTab(entry.tab);
+  };
+  const nav = createMemo(currentNav, undefined, { equals: same });
+  const history = createTrail<NavEntry>(nav(), same, 60);
+  let historyGuard: "ignore" | "replace" | undefined;
+  createComputed(on(nav, (entry) => {
+    if (historyGuard === "ignore") return;
+    if (historyGuard === "replace") history.replace(entry);
+    else history.push(entry);
+  }, { defer: true }));
+  const canTravel = (step: -1 | 1) => history.canGo(step);
+  const travel = (step: -1 | 1) => {
+    const target = history.go(step);
+    if (!target) return;
+    playClick();
+    historyGuard = "ignore";
+    try {
+      batch(() => applyNav(target));
+    } finally {
+      historyGuard = undefined;
+    }
+  };
+
   // ---------- 每帧 ----------
   const receive = () => {
     const event = pollGameEvent();
     if (event?.type === "state") {
-      batch(() => {
-        const goalsNow = event.saves?.goals ?? SHARED_GOALS;
-        const placeNow = event.saves?.place ?? "";
-        const joined = world !== event.worldId || goalsNow !== goalsFile || placeNow !== placeFile;
-        world = event.worldId;
-        setModVersion(event.modVersion ?? "旧版");
-        if (joined) {
-          keepRecords();
-          loadRecords(event.saves?.records ?? "");
-          loadGoals(goalsNow);
-          loadPlace(placeNow);
-        } else if ((event.placeEnded ?? 0) !== placeEnded) setPlace(undefined);
-        placeEnded = event.placeEnded ?? 0;
-        if (event.enabledMods) setEnabledMods(event.enabledMods);
-        if (event.modKeys) setModKeys(event.modKeys);
-        if (event.defeatedBosses) {
-          const before = { ...worldDefeated };
-          const kills = event.bossKills ?? [];
-          let rank = Object.keys(before).length;
-          // 进世界时的进度是旧事，那时分不出哪个是第一次打
-          const first = joined ? [] : event.defeatedBosses.filter((id) => !before[id]);
-          const ranks = new Map(first.map((id) => [id, ++rank]));
-          for (const { boss, part, time, day } of kills) record("boss", boss, { time, day, part: part ?? undefined, rank: ranks.get(boss) });
-          // 进度变了却没收到击杀：几个都打完才算的，或者击杀发生在别处
-          for (const id of first) if (!events().some((one) => one.kind === "boss" && one.subject === id)) record("boss", id, { rank: ranks.get(id) });
-          setWorldDefeated(Object.fromEntries(event.defeatedBosses.map((id) => [id, true])));
-        }
-        if (event.presentTownNpcs) {
-          const before = { ...presentNpcs };
-          if (!joined) for (const name of event.presentTownNpcs) if (!before[name] && npcOf(name)) record("home", name);
-          setPresentNpcs(Object.fromEntries(event.presentTownNpcs.map((name) => [name, true])));
-        }
-        setBestPick(event.bestPick);
-        if (joined) refreshScan();
-      });
+      historyGuard = "replace";
+      try {
+        batch(() => {
+          const goalsNow = event.saves?.goals ?? SHARED_GOALS;
+          const placeNow = event.saves?.place ?? "";
+          const joined = world !== event.worldId || goalsNow !== goalsFile || placeNow !== placeFile;
+          world = event.worldId;
+          setModVersion(event.modVersion ?? "旧版");
+          if (joined) {
+            keepRecords();
+            loadRecords(event.saves?.records ?? "");
+            loadGoals(goalsNow);
+            loadPlace(placeNow);
+          } else if ((event.placeEnded ?? 0) !== placeEnded) setPlace(undefined);
+          placeEnded = event.placeEnded ?? 0;
+          if (event.enabledMods) setEnabledMods(event.enabledMods);
+          if (event.modKeys) setModKeys(event.modKeys);
+          if (event.defeatedBosses) {
+            const before = { ...worldDefeated };
+            const kills = event.bossKills ?? [];
+            let rank = Object.keys(before).length;
+            // 进世界时的进度是旧事，那时分不出哪个是第一次打
+            const first = joined ? [] : event.defeatedBosses.filter((id) => !before[id]);
+            const ranks = new Map(first.map((id) => [id, ++rank]));
+            for (const { boss, part, time, day } of kills) record("boss", boss, { time, day, part: part ?? undefined, rank: ranks.get(boss) });
+            // 进度变了却没收到击杀：几个都打完才算的，或者击杀发生在别处
+            for (const id of first) if (!events().some((one) => one.kind === "boss" && one.subject === id)) record("boss", id, { rank: ranks.get(id) });
+            setWorldDefeated(Object.fromEntries(event.defeatedBosses.map((id) => [id, true])));
+          }
+          if (event.presentTownNpcs) {
+            const before = { ...presentNpcs };
+            if (!joined) for (const name of event.presentTownNpcs) if (!before[name] && npcOf(name)) record("home", name);
+            setPresentNpcs(Object.fromEntries(event.presentTownNpcs.map((name) => [name, true])));
+          }
+          setBestPick(event.bestPick);
+          if (joined) refreshScan();
+        });
+      } finally {
+        historyGuard = undefined;
+      }
     } else if (event?.type === "crafting_rules") {
       setRules(event);
     } else if (event?.type === "crafting_stock") {
@@ -787,17 +907,17 @@ export const app = createRoot(() => {
   });
 
   return {
-    start, warm, tab, switchTab, toast, say,
+    start, warm, tab, switchTab, canTravel, travel, toast, say,
     items, itemMods, sources, setSources, changingMods, changedBy, setChangedBy, category, setCategory, classFilter, setClassFilter, menu, setMenu,
-    selectedId, detailId, trail, openItem, openItemNamed, travel, detail, droppers, plan, materials,
+    selectedId, detailId, openItem, openItemNamed, detail, droppers, plan, materials,
     tooltipOf: (itemType: number): string | undefined => tooltips[itemType],
-    monsters, monsterMods, monsterSources, setMonsterSources, monsterKind, setMonsterKind, monsterTrail, monster, openMonster,
+    monsters, monsterMods, monsterSources, setMonsterSources, monsterKind, setMonsterKind, monsterSelectedId, monster, openMonster,
     setDetailScroll: (handle: ScrollHandle) => { detailScroll = handle; },
-    modVersion, defeated: () => defeated, worldDefeated: () => worldDefeated, toggleStamp, enabledMods, presentNpcs: () => presentNpcs, bestPick, events, setEvents,
+    modVersion, defeated: () => defeated, worldDefeated: () => worldDefeated, toggleStamp, enabledMods, presentNpcs: () => presentNpcs, bestPick, events, setEvents, eventFilter, setEventFilter,
     flowId, setFlowId, flowMods, setFlowMods, flowShows, bossId, setBossId, openBoss, orePick, setOrePick, openSteps, setOpenSteps,
-    classId, setClassId, stageId, setStageId, branch, setBranch, guides, guide, setGuide, modKeys, showItems, showMonsters, showNpcs,
+    classId, setClassId, openClass, stageId, setStageId, branch, setBranch, guides, guide, setGuide, modKeys, showItems, showMonsters, showNpcs,
     npcMode, setNpcMode, pylonId, setPylonId, combo, setCombo, npcName, setNpcName, npcMods, setNpcMods, openPylon, openNpc,
-    summary: () => scan.summary, scanRevision, marksRevision, friendCount, scanning, divine, oreMode, setOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
+    summary: () => scan.summary, scanRevision, marksRevision, friendCount, scanning, divine, oreMode, setOreMode, openOreMode, oreMod, setOreMod, oreId, setOreId, focused, setFocused,
     view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, showOnMap, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
     canCraft: (itemType: number) => craftable().has(itemType), craft,
     stock, have, goals, goalOf, goalId, setGoalId, isGathering, addGoal, trackOre, removeGoal, setActiveGoal, navigateGoal, quantityOf, setQuantity, clearGoals,
