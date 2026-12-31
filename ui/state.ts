@@ -601,12 +601,16 @@ export const app = createRoot(() => {
     const saved = file ? readSave<TrackedPlace>(file) : null;
     setPlace(saved?.id && saved.worldId === world ? saved as TrackedPlace : undefined);
   };
-  const goPlace = (kind: TrackedPlace["kind"], ore: OreSummaryItem, spot: OreSpot, itemType: number) => {
+  const goPlaceAt = (kind: TrackedPlace["kind"], ore: OreSummaryItem, x: number, y: number, layer: string, itemType: number) => {
     playClick();
-    const { worldId, tilesX, tilesY } = scan.summary;
-    savePlace({ worldId, kind, id: ore.id, name: ore.name, itemType, x: Math.round(spot.normX * tilesX), y: Math.round(spot.normY * tilesY), layer: spot.layer });
+    const { worldId } = scan.summary;
+    savePlace({ worldId, kind, id: ore.id, name: ore.name, itemType, x, y, layer });
     setGoalId(PLACE_GOAL);
     say(`已追踪：${ore.name}`);
+  };
+  const goPlace = (kind: TrackedPlace["kind"], ore: OreSummaryItem, spot: OreSpot, itemType: number) => {
+    const { tilesX, tilesY } = scan.summary;
+    goPlaceAt(kind, ore, Math.round(spot.normX * tilesX), Math.round(spot.normY * tilesY), spot.layer, itemType);
   };
   const endPlace = () => {
     playClick();
@@ -797,6 +801,6 @@ export const app = createRoot(() => {
     view, setView, moveView, mapWide, resetView, player, oreNamed, oreFor, showOre, showOnMap, pin, showPlace, monstersAt, blockOf, trackBlock, untrackBlock,
     canCraft: (itemType: number) => craftable().has(itemType), craft,
     stock, have, goals, goalOf, goalId, setGoalId, isGathering, addGoal, trackOre, removeGoal, setActiveGoal, navigateGoal, quantityOf, setQuantity, clearGoals,
-    place, goPlace, endPlace, placeWay, isPlace,
+    place, goPlace, goPlaceAt, endPlace, placeWay, isPlace,
   };
 });

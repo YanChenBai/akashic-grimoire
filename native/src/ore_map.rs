@@ -439,15 +439,98 @@ impl OreMapStore {
         Some((atlas, index, tile))
     }
 
+    /// The tile of a numbered pin `(1..=3)` whose disc or tip lies under `(u, v)`.
+    fn pin_under(
+        &self,
+        atlas: &Atlas,
+        view: MapViewport,
+        spots: &[Spot],
+        u: f32,
+        v: f32,
+    ) -> Option<(f32, f32)> {
+        let (px, py) = (u * MAP_W as f32, v * MAP_H as f32);
+        for spot in spots {
+            let (tx, tip) = view.to_px(spot.norm_x, spot.norm_y);
+            let cy = raster::pin_center(tip);
+            let on_disc = (px - tx as f32).hypot(py - cy as f32) <= 24.0;
+            let on_tip = (px - tx as f32).hypot(py - tip as f32) <= 14.0;
+            if on_disc || on_tip {
+                return Some(atlas.scan.tile_at(spot.norm_x, spot.norm_y));
+            }
+        }
+        None
+    }
+
+    fn clamp_tile(scan: &RawOreScan, x: f32, y: f32) -> (u32, u32) {
+        (
+            (x.floor().max(0.0) as u32).min(scan.max_tiles_x.saturating_sub(1)),
+            (y.floor().max(0.0) as u32).min(scan.max_tiles_y.saturating_sub(1)),
+        )
+    }
+
     pub(crate) fn pick(&self, u: f32, v: f32) -> Option<(u32, u32)> {
+        let atlas = self.atlas.as_ref()?;
+        let (key, view) = self.drawn.as_ref()?;
+        if let Some(code) = Biomes::code_of(&key.ore) {
+            let biomes = atlas.biomes.as_ref()?;
+            if let Some((x, y)) = self.pin_under(
+                atlas,
+                *view,
+                &atlas.biome_spots(biomes, code, self.player),
+                u,
+                v,
+            ) {
+                return Some(Self::clamp_tile(&atlas.scan, x, y));
+            }
+            let (x0, y0, span_x, span_y) = view.bounds();
+            let (x, y) = atlas.scan.tile_at(x0 + u * span_x, y0 + v * span_y);
+            return (biomes.at(x, y) == Some(code)).then(|| Self::clamp_tile(&atlas.scan, x, y));
+        }
+        let index = atlas.layers.iter().position(|l| l.raw.id == key.ore)?;
+        let layer = &atlas.layers[index];
+        if let Some((x, y)) = self.pin_under(atlas, *view, &atlas.spots(layer, self.player), u, v) {
+            return layer
+                .tiles
+                .nearest(x, y, 2.0)
+                .or_else(|| Some(Self::clamp_tile(&atlas.scan, x, y)));
+        }
         self.tile_under(u, v).map(|(.., tile)| tile)
     }
 
     /// The chosen block, or the closest one left of its vein once it has been mined.
+    /// Biomes and structures keep the exact tile the reader picked.
     pub(crate) fn block(&self, ore_id: &str, x: u32, y: u32) -> Option<Block> {
         let atlas = self.atlas.as_ref()?;
+        if Biomes::code_of(ore_id).is_some() {
+            if x >= atlas.scan.max_tiles_x || y >= atlas.scan.max_tiles_y {
+                return None;
+            }
+            let (px, py) = atlas.scan.tile_at(self.player.0, self.player.1);
+            return Some(Block {
+                x,
+                y,
+                dx: x as i32 - px as i32,
+                dy: y as i32 - py as i32,
+                layer: LAYERS[atlas.scan.layer(y as f32)],
+                count: 0,
+            });
+        }
         let index = atlas.layers.iter().position(|l| l.raw.id == ore_id)?;
         let layer = &atlas.layers[index];
+        if layer.is_structure {
+            if x >= atlas.scan.max_tiles_x || y >= atlas.scan.max_tiles_y {
+                return None;
+            }
+            let (dx, dy) = self.way_to(atlas, layer, (x, y));
+            return Some(Block {
+                x,
+                y,
+                dx,
+                dy,
+                layer: LAYERS[atlas.scan.layer(y as f32)],
+                count: 0,
+            });
+        }
         let reach = if layer.raw.is_point_treasure {
             0.5
         } else {
@@ -488,19 +571,67 @@ impl OreMapStore {
         }
     }
 
-    /// Names the vein under the cursor.
+    /// Names the vein, structure or biome under the cursor.
     pub(crate) fn hover_label(&self, u: f32, v: f32) -> Option<String> {
         if let (Some(atlas), Some((_, view))) = (&self.atlas, &self.drawn)
             && let Some(label) = self.crowd.label(&atlas.scan, *view, u, v)
         {
             return Some(label);
         }
-        if Biomes::code_of(&self.drawn.as_ref()?.0.ore).is_some() {
+        let atlas = self.atlas.as_ref()?;
+        let (key, view) = self.drawn.as_ref()?;
+        if let Some(code) = Biomes::code_of(&key.ore) {
+            let biomes = atlas.biomes.as_ref()?;
+            if let Some((x, y)) = self.pin_under(
+                atlas,
+                *view,
+                &atlas.biome_spots(biomes, code, self.player),
+                u,
+                v,
+            ) {
+                let (px, py) = atlas.scan.tile_at(self.player.0, self.player.1);
+                let (dx, dy) = (x.round() as i32 - px as i32, y.round() as i32 - py as i32);
+                return Some(format!(
+                    "{} · {} {} 格 {} {} 格",
+                    KINDS[usize::from(code)].name,
+                    if dx < 0 { "西" } else { "东" },
+                    dx.abs(),
+                    if dy > 0 { "下" } else { "上" },
+                    dy.abs()
+                ));
+            }
             let id = self.biome_at(u, v)?;
             let kind = KINDS.iter().find(|kind| kind.id == id)?;
+            if id == key.ore {
+                let (x0, y0, span_x, span_y) = view.bounds();
+                let (x, y) = atlas.scan.tile_at(x0 + u * span_x, y0 + v * span_y);
+                let (px, py) = atlas.scan.tile_at(self.player.0, self.player.1);
+                let (dx, dy) = (x.round() as i32 - px as i32, y.round() as i32 - py as i32);
+                return Some(format!(
+                    "{} · {} {} 格 {} {} 格",
+                    kind.name,
+                    if dx < 0 { "西" } else { "东" },
+                    dx.abs(),
+                    if dy > 0 { "下" } else { "上" },
+                    dy.abs()
+                ));
+            }
             return Some(kind.name.to_owned());
         }
-        let (atlas, index, tile) = self.tile_under(u, v)?;
+        let (atlas, index, tile) = match self.tile_under(u, v) {
+            Some(found) => found,
+            None => {
+                let index = atlas.layers.iter().position(|l| l.raw.id == key.ore)?;
+                let layer = &atlas.layers[index];
+                let (x, y) =
+                    self.pin_under(atlas, *view, &atlas.spots(layer, self.player), u, v)?;
+                let tile = layer
+                    .tiles
+                    .nearest(x, y, 2.0)
+                    .unwrap_or_else(|| Self::clamp_tile(&atlas.scan, x, y));
+                (atlas, index, tile)
+            }
+        };
         let layer = &atlas.layers[index];
         let mut label = layer.raw.name.clone();
         if !layer.raw.is_point_treasure && !layer.is_structure {
@@ -1063,5 +1194,59 @@ mod tests {
             vec![entry("iron", &[]), entry("tin", &[(20, 4)])]
         ));
         assert_eq!(totals(&store), [("gold".into(), 2), ("tin".into(), 4)]);
+    }
+
+    #[test]
+    fn picks_and_describes_structures_and_biomes_on_the_map() {
+        let mut runs = Vec::new();
+        // 150 x 50 cells of 8 tiles each = 1200 x 400: sky on top, forest left, jungle right.
+        runs.push((0u8, 150 * 10));
+        for _ in 0..40 {
+            runs.extend([(1u8, 75), (4u8, 75)]);
+        }
+        let mut file = scan_json(vec![]);
+        file["structures"] = serde_json::json!([entry("struct_dungeon", &block(200, 150, 16))]);
+        file["biomes"] = serde_json::json!({ "step": 8, "cells": pack_terrain(&runs) });
+        let atlas = Atlas::new(serde_json::from_value(file).unwrap()).unwrap();
+        let view = MapViewport::clamped(1.0, 0.5, 0.5, 1.5);
+        let key = |ore: &str| RenderKey {
+            ore: ore.to_owned(),
+            rev: 0,
+            player: view.to_px(0.5, 0.25),
+            view: [view.zoom, view.center_x, view.center_y, view.wide].map(f32::to_bits),
+            focus: None,
+            crowd: 0,
+        };
+        let mut store = OreMapStore {
+            resource_root: PathBuf::new(),
+            atlas: Some(atlas),
+            loading: None,
+            player: (0.5, 0.25),
+            rev: 0,
+            textures: [-1; 6],
+            drawn: Some((key("struct_dungeon"), view)),
+            hovered: RefCell::new(None),
+            crowd: Crowd::default(),
+        };
+        // Click a structure tile
+        let picked = store.pick(208.0 / W as f32, 158.0 / H as f32).unwrap();
+        assert!((200..216).contains(&picked.0) && (150..166).contains(&picked.1));
+        let info = store.block("struct_dungeon", picked.0, picked.1).unwrap();
+        assert_eq!((info.x, info.y, info.count), (picked.0, picked.1, 0));
+
+        // Switch drawn view to jungle biome: clicking jungle picks coordinates, clicking forest returns None (so UI switches biome)
+        store.drawn = Some((key("biome_jungle"), view));
+        let jungle = store.pick(900.0 / W as f32, 250.0 / H as f32).unwrap();
+        assert_eq!(jungle, (900, 250));
+        assert_eq!(store.pick(300.0 / W as f32, 250.0 / H as f32), None);
+        assert_eq!(
+            store.biome_at(300.0 / W as f32, 250.0 / H as f32),
+            Some("biome_forest")
+        );
+        let biome_block = store.block("biome_jungle", jungle.0, jungle.1).unwrap();
+        assert_eq!(
+            (biome_block.x, biome_block.y, biome_block.dx, biome_block.dy),
+            (900, 250, 300, 150)
+        );
     }
 }

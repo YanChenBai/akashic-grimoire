@@ -13,7 +13,11 @@ import { Compass, ItemIcon, OreMap } from "../sprite.tsx";
 import { app, ORE_MAP, type OreMode } from "../state.ts";
 import { wayText } from "./tracker.tsx";
 
-const HINTS = { ores: "滚轮缩放 · 左键拖拽 · 点矿块可单独追踪", structures: "滚轮缩放 · 左键拖拽", biomes: "滚轮缩放 · 左键拖拽 · 点别的颜色换地形" };
+const HINTS = {
+  ores: "滚轮缩放 · 左键拖拽 · 点矿块可单独追踪",
+  structures: "滚轮缩放 · 左键拖拽 · 点遗迹可单独追踪",
+  biomes: "滚轮缩放 · 左键拖拽 · 点当前地形可追踪 · 点别的颜色换地形",
+};
 const LAYERS = ["地表", "地下", "洞穴", "地狱"];
 const iconType = (ore: OreSummaryItem) => itemRef(PLACE_ICONS[ore.id] ?? "")?.itemType ?? itemRef(ore.itemName)?.itemType ?? itemRef(ore.name)?.itemType ?? 0;
 
@@ -29,14 +33,14 @@ function heading(spot: OreSpot): string {
   return `${side}${spot.dy > 0 ? "下" : "上"}方`;
 }
 
-function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number }) {
+function SpotCard(props: { ore: OreSummaryItem; spot: OreSpot; index: number; onPick: () => void }) {
   const on = () => app.focused() === props.index;
   const going = () => app.isPlace(props.ore.id, props.spot);
   const angle = () => (Math.atan2(props.spot.dy, props.spot.dx) * 180) / Math.PI;
   const vein = () => app.oreMode() === "ores" && !props.ore.isPointTreasure;
   const way = (label: string, value: number) => <HStack spacing={5}><Label text={label} tone="muted" /><Label text={Math.abs(value)} face={F.strong} /><Label text="格" /></HStack>;
   return (
-    <VStack part="card" variant="spot" selected={on()} grow={1} padding={2} onPress={() => { playClick(); app.setFocused(props.index); app.setView(vein() ? 16 : app.oreMode() === "biomes" ? 4 : 10, props.spot.normX, props.spot.normY); }}>
+    <VStack part="card" variant="spot" selected={on()} grow={1} padding={2} onPress={() => { playClick(); props.onPick(); app.setFocused(props.index); app.setView(vein() ? 16 : app.oreMode() === "biomes" ? 4 : 10, props.spot.normX, props.spot.normY); }}>
       <HStack part="card" variant={on() ? "spotHead.on" : "spotHead"} height={30} padding={[0, 10, 1, 7]} spacing={8}>
         <VStack width={18} height={18} align="center" justify="center" background="#d4a03a"><Label text={props.index + 1} face={F.smallBold} color="#3b2416" /></VStack>
         <Label grow={1} text={heading(props.spot)} face={F.strong} />
@@ -71,34 +75,50 @@ function OreDetail(props: { ore: OreSummaryItem }) {
   onFrame(() => { if (shown()) setHint(oreHoverLabel()); });
   const [picked, setPicked] = createSignal<{ ore: string; x: number; y: number }>();
   const pinned = () => app.oreMode() === "ores" && app.pin()?.ore === props.ore.id ? app.pin() : undefined;
+  const trackedPlace = () => app.oreMode() !== "ores" && app.place()?.id === props.ore.id ? app.place() : undefined;
   const fresh = () => picked()?.ore === props.ore.id ? picked() : undefined;
-  /** 刚点的优先，没有就显示正在追踪的那一块 */
+  /** 刚点的优先，没有就显示正在追踪的那一处 */
   const block = createMemo(() => {
-    const at = fresh() ?? pinned();
+    const at = fresh() ?? pinned() ?? trackedPlace();
     return at && app.blockOf(props.ore.id, at.x, at.y);
   });
   const following = createMemo(() => {
-    const at = pinned();
-    const now = at && app.blockOf(at.ore, at.x, at.y);
-    return Boolean(now && now.x === block()?.x && now.y === block()?.y);
+    if (app.oreMode() === "ores") {
+      const at = pinned();
+      const now = at && app.blockOf(at.ore, at.x, at.y);
+      return Boolean(now && now.x === block()?.x && now.y === block()?.y);
+    }
+    const to = trackedPlace();
+    return Boolean(to && block() && to.x === block()!.x && to.y === block()!.y);
   });
-  const focus = createMemo(() => { const at = block() ?? (app.place()?.id === props.ore.id ? app.place() : undefined); return at && [at.x, at.y]; }, undefined, { equals: (a, b) => a?.[0] === b?.[0] && a?.[1] === b?.[1] });
+  const focus = createMemo(() => { const at = block() ?? trackedPlace(); return at && [at.x, at.y]; }, undefined, { equals: (a, b) => a?.[0] === b?.[0] && a?.[1] === b?.[1] });
   const biome = () => app.oreMode() === "biomes";
   const tap = (u: number, v: number) => {
     const x = u * ORE_MAP.width;
-    if (app.oreMode() === "structures" || (v * ORE_MAP.height < BAR_BOTTOM && (x > ORE_MAP.width - TOOLS_WIDTH || (block() && x < PICK_WIDTH + 8)))) return;
+    if (v * ORE_MAP.height < BAR_BOTTOM && (x > ORE_MAP.width - TOOLS_WIDTH || (block() && x < PICK_WIDTH + 8))) return;
+    const at = pickOre(u, v);
+    if (at) {
+      playClick();
+      const { tilesX, tilesY } = app.summary();
+      const hit = props.ore.spots.findIndex((spot) => Math.hypot(spot.normX * tilesX - at.x, spot.normY * tilesY - at.y) < 16);
+      app.setFocused(hit);
+      setPicked({ ore: props.ore.id, ...at });
+      return;
+    }
     if (biome()) {
       const id = biomeAt(u, v);
-      if (!id || id === props.ore.id) return;
+      if (!id || id === props.ore.id) {
+        setPicked(undefined);
+        return;
+      }
       playClick();
+      setPicked(undefined);
       app.setFocused(-1);
       if (app.oreMod() !== "all") app.setOreMod("all");
       app.setOreId(id);
       return;
     }
-    const at = pickOre(u, v);
-    if (at) playClick();
-    setPicked(at && { ore: props.ore.id, ...at });
+    setPicked(undefined);
   };
   const here = () => biome() && app.summary().here === props.ore.id;
   /** 追踪点中的那一处，没点就去最近的 */
@@ -145,11 +165,20 @@ function OreDetail(props: { ore: OreSummaryItem }) {
             <VStack anchor="topLeading" padding={[8, 0, 0, 8]}>
               <HStack part="card" variant="plate" width={PICK_WIDTH} height={28} padding={[0, 4, 0, 9]} spacing={6}>
                 <Label text={following() ? "◆ 已追踪" : "◆ 已选中"} face={F.smallBold} tone="warn" />
-                <Label grow={1} text={`${wayText(at())}${props.ore.isPointTreasure ? "" : ` · ${at().count >= 999 ? "999+" : at().count} 格`}`} face={F.small} />
-                <Show when={ref()}>
-                  {following()
-                    ? <Button small label="取消指定" onPress={() => { setPicked(undefined); app.untrackBlock(); }} />
-                    : <Button small label="追踪这一处" primary onPress={() => { app.trackBlock(props.ore, at().x, at().y); setPicked(undefined); }} />}
+                <Label grow={1} text={`${wayText(at())}${app.oreMode() !== "ores" || props.ore.isPointTreasure ? "" : ` · ${at().count >= 999 ? "999+" : at().count} 格`}`} face={F.small} />
+                <Show when={app.oreMode() === "ores"} fallback={
+                  following()
+                    ? <Button small label="取消追踪" onPress={() => { setPicked(undefined); app.endPlace(); }} />
+                    : <Button small label="追踪这一处" primary onPress={() => {
+                      app.goPlaceAt(app.oreMode() as "structures" | "biomes", props.ore, at().x, at().y, at().layer, iconType(props.ore));
+                      setPicked(undefined);
+                    }} />
+                }>
+                  <Show when={ref()}>
+                    {following()
+                      ? <Button small label="取消指定" onPress={() => { setPicked(undefined); app.untrackBlock(); }} />
+                      : <Button small label="追踪这一处" primary onPress={() => { app.trackBlock(props.ore, at().x, at().y); setPicked(undefined); }} />}
+                  </Show>
                 </Show>
                 <Show when={!following()}><Button small label="×" width={20} onPress={() => { playClick(); setPicked(undefined); }} /></Show>
               </HStack>
@@ -177,7 +206,7 @@ function OreDetail(props: { ore: OreSummaryItem }) {
         <Section title={app.oreMode() === "structures" ? "遗迹位置" : props.ore.isPointTreasure || biome() ? `最近的 ${props.ore.spots.length} 处` : "推荐矿区"} note="点一下，地图移到那里" />
         <HStack align="stretch" spacing={12}>
           <For each={[0, 1, 2]}>
-            {(index) => <Held when={props.ore.spots[index]} fallback={<VStack grow={1} />}>{(spot) => <SpotCard ore={props.ore} spot={spot()} index={index} />}</Held>}
+            {(index) => <Held when={props.ore.spots[index]} fallback={<VStack grow={1} />}>{(spot) => <SpotCard ore={props.ore} spot={spot()} index={index} onPick={() => setPicked(undefined)} />}</Held>}
           </For>
         </HStack>
       </Show></Later>
