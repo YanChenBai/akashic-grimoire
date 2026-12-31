@@ -1,12 +1,11 @@
 // 流程：Boss 与矿物是流程图，其余三条是步骤列表。
 import { createMemo, Show } from "solid-js";
-import { Scroll, Text, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
+import { Scroll, VStack, type ScrollHandle } from "@pocketjs/framework/ui";
 import { playClick } from "../bridge.ts";
 import { ALL_BOSSES, bossOf } from "../data/bosses.ts";
 import { ORE_TIERS } from "../data/ores.ts";
 import { FLOW_TABS, FLOWS, flowState, type Flow } from "../data/flows.ts";
-import { F } from "../fonts.ts";
-import { Button, Chips, Label, Later, Steps, TabBar, Views, type Step } from "../kit.tsx";
+import { Button, Chips, Label, Later, Note, Steps, TabBar, Views, type Step } from "../kit.tsx";
 import { modEnabled, MODS, stepMod, type PlayMod } from "../mods.ts";
 import { Select } from "../select.tsx";
 import { app } from "../state.ts";
@@ -38,7 +37,7 @@ function Line(props: { flow: Flow }) {
   const initial = () => steps().find((step) => step.eyebrow.startsWith("◆"))?.id;
   return (
     <Scroll grow={1} padding={[4, 6, 10, 0]} spacing={16} handle={(handle) => { scroll = handle; }}>
-      <Text role={F.body} tone="muted">{props.flow.intro}</Text>
+      <Note text={props.flow.intro} />
       <Steps name={props.flow.id} steps={steps()} initial={initial()} scroll={() => scroll} />
     </Scroll>
   );

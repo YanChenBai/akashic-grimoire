@@ -4,6 +4,9 @@ import { PLACE_NAMES } from "./data/biomes.ts";
 import { ALL_BOSSES } from "./data/bosses.ts";
 import { PYLONS, TOWN_NPCS } from "./data/npcs.ts";
 
+/** 只在正文展示时断行，保留分号和已有的段落。 */
+export const breakClauses = (text: string) => text.replace(/([；;])[ \t　]*(?=\S)/g, "$1\n");
+
 export type LinkKind = "item" | "boss" | "npc" | "pylon" | "monster" | "place";
 export interface Link {
   kind: LinkKind;

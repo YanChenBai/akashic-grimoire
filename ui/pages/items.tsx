@@ -1,13 +1,13 @@
 // 物品图鉴：搜索筛选、左侧列表，右侧获取来源、原材料、合成树和向上升级。
 import { batch, createComputed, createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { HStack, Scroll, Text, TextEditor, useUI, VStack, ZStack, type Instance, type ScrollHandle } from "@pocketjs/framework/ui";
+import { HStack, Scroll, TextEditor, useUI, VStack, ZStack, type Instance, type ScrollHandle } from "@pocketjs/framework/ui";
 import { getUpgrades, playClick, type ItemSource, type TreeNode, type Upgrade } from "../bridge.ts";
 import type { Requirement } from "../crafting.ts";
 import { ALL_BOSSES } from "../data/bosses.ts";
 import { F } from "../fonts.ts";
 import { CRAFTING } from "../holdRepeat.ts";
-import { Button, Chip, contentTop, Gradual, Grid, HoldButton, Label, Later, ListButton, Mark, ModTag, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
+import { Button, Chip, contentTop, Gradual, Grid, HoldButton, Label, Later, ListButton, Mark, ModTag, Note, Panel, Plate, Rich, TabBar, type Child } from "../kit.tsx";
 import { SearchShelf } from "../list.tsx";
 import { itemMod, modNamed } from "../mods.ts";
 import { chosen, ModSelect, Select, type Option } from "../select.tsx";
@@ -443,7 +443,7 @@ function Detail() {
         </Plate></Later>
         <Later><TabBar options={sections()} value={section()} onSelect={jump} /></Later>
         <Scroll grow={1} padding={[8, 8, 18, 1]} spacing={26} onScroll={follow} handle={(handle) => { scroll = handle; app.setDetailScroll(handle); }}>
-          <Show when={summary()}><Text role={F.body} tone="muted">{summary()}</Text></Show>
+          <Show when={summary()}><Note text={summary()} /></Show>
           <Later><Sources panel={keep("sources")} /></Later>
           <Show when={crafted()}>
             <Later><Materials panel={keep("materials")} /></Later>

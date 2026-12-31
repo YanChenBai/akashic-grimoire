@@ -11,7 +11,7 @@ import { Grid, Prose, Wrap } from "./flow.ts";
 import { F } from "./fonts.ts";
 import { fillIn, later, restThisFrame, Shown, useShown } from "./frames.ts";
 import { HoldRepeat, type Pace } from "./holdRepeat.ts";
-import { linkify, type LinkKind } from "./links.ts";
+import { breakClauses, linkify, type LinkKind } from "./links.ts";
 import { itemMod, modNamed, modStyle, type ModStyle } from "./mods.ts";
 import { BossIcon, ItemIcon, MonsterIcon, NpcIcon, PlaceIcon } from "./sprite.tsx";
 import { app } from "./state.ts";
@@ -127,6 +127,8 @@ export const Label = (props: { text: string | number; face?: Face; tone?: Tone; 
     {props.text}
   </Text>
 );
+
+export const Note = (props: { text: string }) => <Text role={F.body} tone="muted">{breakClauses(props.text)}</Text>;
 
 /** 没有中文名的模组只有内部名，太长会把旁边的物品名挤没 */
 const brief = (label: string) => label.length > 12 ? `${label.slice(0, 11)}…` : label;
@@ -315,7 +317,7 @@ export const ChipStacks = (props: { names: readonly string[] }) => (
 
 /** 正文。提到的物品、怪物、Boss、NPC、晶塔自动变成条目。`monsters` 是已知会提到的怪物，不同模组有同名怪时以它为准。 */
 export function Rich(props: { text: string; face?: Face; tone?: Tone; leading?: number; self?: string; grow?: number; monsters?: readonly MonsterHit[] }) {
-  const parts = createMemo(() => linkify(props.text, props.self).map((part) => {
+  const parts = createMemo(() => linkify(breakClauses(props.text), props.self).map((part) => {
     if (typeof part === "string") return part;
     const monster = part.kind === "monster" ? props.monsters?.find((one) => one.name === part.target) : undefined;
     return (<Chip kind={part.kind} target={part.target} label={part.label} id={monster?.id} itemType={monster?.npcType} form="inline" />) as unknown as ReturnType<typeof Prose>;

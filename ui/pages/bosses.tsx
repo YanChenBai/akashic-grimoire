@@ -5,11 +5,11 @@ import { getItemDetail, itemRef, monsterOfBoss, playClick } from "../bridge.ts";
 import { bossOf, BOSS_STAGES, type BossEntry, type BossStage } from "../data/bosses.ts";
 import { bossProgress, isGate, visibleRows } from "../data/progress.ts";
 import { nextFrame, useShown } from "../frames.ts";
-import { Button, Chip, Chips, contentTop, Fact, Gradual, Label, Later, ListButton, ModTag, Need, Plate, Rich, Wrap, type Progress } from "../kit.tsx";
+import { Button, Chip, Chips, contentTop, Fact, Gradual, Label, Later, ListButton, ModTag, Need, Note, Plate, Rich, Wrap, type Progress } from "../kit.tsx";
 import { MODS, modStyle } from "../mods.ts";
 import { BossIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
-import { Cell, CellRows, CHART_WIDTH, Divider, Gate, Heading, Note, Rung } from "./flowchart.tsx";
+import { Cell, CellRows, CHART_WIDTH, Divider, Gate, Heading, Rung } from "./flowchart.tsx";
 
 const cellName = (name: string) => name.split("：")[0]!.replace("腐巢意志 /", "腐巢 /");
 

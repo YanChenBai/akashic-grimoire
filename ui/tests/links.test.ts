@@ -9,7 +9,14 @@ const before = host.__akashic;
 host.__akashic = { namesIn: find(items), monstersIn: find(monsters) };
 afterAll(() => { host.__akashic = before; });
 
-const { linkify } = await import("../links.ts");
+const { breakClauses, linkify } = await import("../links.ts");
+test("正文在分号后换行，已有分段和末尾分号不增行", () => {
+  expect(breakClauses("甲；乙; 丙；\n丁；")).toBe("甲；\n乙;\n丙；\n丁；");
+  expect(breakClauses("甲；\r\n\r\n乙")).toBe("甲；\r\n\r\n乙");
+  expect(linkify(breakClauses("恶魔祭坛；猩红祭坛")).map(part => typeof part === "string" ? part : part.label))
+    .toEqual(["恶魔祭坛", "；\n", "猩红祭坛"]);
+});
+
 const links = (text: string, self?: string) => linkify(text, self).filter((part) => typeof part !== "string").map((part) => `${part.kind}:${part.label}`);
 
 test("a monster followed by a drop rate is a link, however short its name", () => {

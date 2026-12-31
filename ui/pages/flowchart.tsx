@@ -1,6 +1,6 @@
 // 流程图骨架：左侧一条主线串起序号牌，每一步是横着的一排格子，阶段之间用贯穿的分隔线。
 import { createMemo, For, Index, Show } from "solid-js";
-import { HStack, Text, VStack, ZStack, type Instance } from "@pocketjs/framework/ui";
+import { HStack, VStack, ZStack, type Instance } from "@pocketjs/framework/ui";
 import { F } from "../fonts.ts";
 import { At, Box, Gradual, Label, Mark, ModTag, type Child, type Progress } from "../kit.tsx";
 import type { ModStyle } from "../mods.ts";
@@ -170,4 +170,3 @@ export function Gate(props: { state: Progress; icon: Child; name: string; mod: M
 }
 
 export const Heading = (props: { text: string }) => <VStack padding={[16, 0, 4, 0]}><Label text={props.text} face={F.h2} /></VStack>;
-export const Note = (props: { text: string }) => <Text role={F.body} tone="muted">{props.text}</Text>;

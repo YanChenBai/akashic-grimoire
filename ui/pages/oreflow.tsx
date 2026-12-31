@@ -6,11 +6,11 @@ import { bossOf } from "../data/bosses.ts";
 import { ORE_TIERS, type FlowOre } from "../data/ores.ts";
 import { F } from "../fonts.ts";
 import { nextFrame, useShown } from "../frames.ts";
-import { Button, Chip, contentTop, Fact, Gradual, Label, Later, ListButton, ModTag, Need, Plate, Rich, Wrap, type Child, type Progress } from "../kit.tsx";
+import { Button, Chip, contentTop, Fact, Gradual, Label, Later, ListButton, ModTag, Need, Note, Plate, Rich, Wrap, type Child, type Progress } from "../kit.tsx";
 import { MODS, modStyle, type PlayMod } from "../mods.ts";
 import { BossIcon, ItemIcon } from "../sprite.tsx";
 import { app } from "../state.ts";
-import { Cell, CellRows, CHART_WIDTH, Divider, Gate, Heading, Note, Rung } from "./flowchart.tsx";
+import { Cell, CellRows, CHART_WIDTH, Divider, Gate, Heading, Rung } from "./flowchart.tsx";
 import { ALL_ORES, allPicks, type TieredPick } from "./pickaxes.ts";
 
 const FEW = 6;

@@ -257,6 +257,13 @@ def verify_tooltip():
     push({"type": "tooltip", "itemType": kind, "text": "每秒恢复 7 点生命"})
     tick(12)
     assert not same(exported, frame("tooltip-live"), PAGE), "The live description must show"
+    clauses = "每秒恢复 7 点生命；移动速度提高 5%; 增加 2 点防御"
+    push({"type": "tooltip", "itemType": kind, "text": clauses})
+    tick(12)
+    wrapped = frame("tooltip-clauses")
+    push({"type": "tooltip", "itemType": kind, "text": "每秒恢复 7 点生命；\n移动速度提高 5%;\n增加 2 点防御"})
+    tick(12)
+    assert same(wrapped, frame(), PAGE), "Semicolons must break lines exactly once"
     click(*TABS["events"])
     assert dll.akashic_grimoire_watched_item() == 0, "Nobody looks at an item on another page"
 
